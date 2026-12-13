@@ -14639,6 +14639,14 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
             throw Error(
               "This definition changed in another design workspace. Reopen its latest configuration.",
             );
+          if (
+            e.basePipelineId &&
+            state.definitions.find((item) => item.id === e.basePipelineId)
+              ?.version !== e.basePipelineVersion
+          )
+            throw Error(
+              "This pipeline changed in another design workspace. Reopen its latest configuration.",
+            );
           if (e.kind === "sample") {
             useReloadedSample();
             return;
@@ -15203,7 +15211,13 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
             // Configure on the open pipeline edits the workbench's design,
             // unsaved changes included.
             if (action === "configure-pipeline" && isOpen) {
-              openConfiguration("pipeline");
+              // Record the saved version the workbench is based on, so a
+              // revision saved meanwhile by another design workspace is not
+              // overwritten.
+              openConfiguration("pipeline", {
+                basePipelineId: id,
+                basePipelineVersion: state.version,
+              });
               return true;
             }
             const next = action === "open-pipeline" ? "open" : "configure";
@@ -17530,10 +17544,10 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
               await click('[data-action="connection-mode"][data-mode="list"]', "List view");
               check("The connections show as a table", () => !!$('table[aria-label="Connections"]'));
               await type("#sources-filter", "rates", "Search connections");
-              check("The search filters the rows", () => $('table[aria-label="Connections"] tbody tr').length === 1);
+              check("The search filters the rows", () => $$('table[aria-label="Connections"] tbody tr').length === 1);
               await click('table[aria-label="Connections"] [data-action="connection-detail"]', "Inspect");
-              check("Inspect opens the connection", () => /Rates service/.test($('[role="dialog"]').textContent));
-              await click('[data-action="close-modal"]', "Close");
+              check("Inspect opens the connection", () => $("#new-source-name")?.value === "Rates service");
+              await click('[data-action="navigate"][data-view="sources"]', "Connections");
               await type("#sources-filter", "", "Search connections");
               await click('[data-action="connection-mode"][data-mode="cards"]', "Cards view");
               check("Cards are back", () => !!$(".connection-card"));
@@ -17567,7 +17581,7 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
               await say("Pipelines lists every saved pipeline, marks the one open in the workbench, and shows its flow, engine and last run.");
               await click('[data-action="navigate"][data-view="pipelines"]', "Pipelines");
               const open = () =>
-                $('table[aria-label="Saved pipelines"] tbody tr').find((r) => /Open in workbench/.test(r.textContent));
+                $$('table[aria-label="Saved pipelines"] tbody tr').find((r) => /Open in workbench/.test(r.textContent));
               check("The open pipeline is marked", () => !!open());
               check("Each row shows its flow", () => /stages →/.test(open().textContent));
               await click(() => open().querySelector('[data-action="open-pipeline"]'), "Open");

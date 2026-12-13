@@ -2154,7 +2154,8 @@ UnifyTests.group("ui");
     ui.click('[data-action="bind-provider"]');
     ui.field("#binding-param-0", "provider-output.csv");
     ui.click('[data-action="config-save"]');
-    assert.match(ui.get(".visual-designer").textContent, /provider-output.csv/);
+    // The Output stage's Destination and format tab shows the configured name.
+    assert.equal(ui.get(".inline-config #binding-param-0").value, "provider-output.csv");
     ui.click('[data-action="save-version"]');
     ui.click('[data-action="confirm-save"]');
     assert.equal(ui.saved().bindings.length, 3);
@@ -4868,6 +4869,8 @@ UnifyTests.group("ui");
     ui.click('[data-action="navigate"][data-view="providers"]');
     assert.equal(ui.get('details[data-catalogue-group="Files"]').open, true);
     const reload = workspace(t, ui.stored());
+    // The restart reopens on Catalogue; the data browser is on the workbench.
+    reload.click('[data-action="navigate"][data-view="workspace"]');
     assert.equal(group(reload, "Files").open, false, "the collapsed state survives a restart");
     files = group(reload, "Files");
     files.open = true;
@@ -4891,8 +4894,10 @@ UnifyTests.group("ui");
     assert.equal(ui.d.querySelectorAll('table[aria-label="Connections"] tbody tr').length, 1);
     assert.match(ui.get('table[aria-label="Connections"]').textContent, /Rates service.*workspace\/rates-reader/s);
     ui.click('table[aria-label="Connections"] [data-action="connection-detail"]');
-    assert.match(ui.get('[role="dialog"]').textContent, /Rates service/);
-    ui.click('[data-action="close-modal"]');
+    // Inspect opens the connection's full-page configuration.
+    assert.match(ui.get("h1").textContent, /Configure connection/);
+    assert.equal(ui.get("#new-source-name").value, "Rates service");
+    ui.click('[data-action="navigate"][data-view="sources"]');
     ui.field("#sources-filter", "no such connection", "input");
     assert.match(ui.get("#source-grid").textContent, /No matching connections/);
     const reload = workspace(t, ui.stored());
