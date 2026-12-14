@@ -1,0 +1,107 @@
+# Unify UI mockup handover — 14 December 2026
+
+The unify UI mockup passes all 417 in-browser tests, which run 100% of its code except one start-up line. The work is committed in `77d5095` on `master`.
+
+The mockup is one HTML file, [ui-mockup/index.html](../ui-mockup/index.html), which holds six inline scripts: core, CSV, config, the SQL engine, the app, and the automated demo. Sample data is in [data.js](../ui-mockup/data.js) and the tests are in [tests.js](../ui-mockup/tests.js). [UI_MOCKUP.md](UI_MOCKUP.md) describes the mockup, but parts of it are out of date (see [Documentation review](#documentation-review)).
+
+The project documents have drifted from the implementation, and one data-loss bug is known and not yet fixed (see [Outstanding work](#outstanding-work)).
+
+## Work completed
+
+The automated demo now passes, the test suite grew from about 130 tests to 417, and about 750 lines of unreachable code were removed. Every bug fix has a test that was confirmed to fail before the fix.
+
+| Area | Change |
+| --- | --- |
+| Demo | Inspect on a connection opens its config page, not a dialog. The demo's lookups now pick the first visible match. A Stage settings helper lets it run at narrow widths. |
+| Editor | The Stage settings button is back in the stage editor's toolbar; at narrow widths there was no other way to reach stage settings. |
+| Saving | Configure pipeline records the version it started from, so a stale save is detected. A rename in Configure pipeline carries through. A failed inline Apply stays unsaved. |
+| Status badge | The draft or saved badge updates in place as soon as something changes. |
+| Storage | When browser storage fails, the app warns once and the footer reads "Saved for this session". |
+| SQL engine | `NOT` binds at the right precedence. Aggregates in `WHERE` are rejected before any rows are filtered. `WHERE` is validated before it runs. A bare `*` outside `SELECT *` or `COUNT(*)` is rejected. |
+| Config | Required and default checks treat empty values consistently. Permitted values are converted before the default is checked. XML output rejects control characters. |
+| Providers | A missing provider shows an "Unavailable provider" notice instead of failing. Cached samples skip blank parameter rows. |
+| CSV | Skipped records are reported. |
+| Run history | The person who started a run is recorded at the start. Versions are listed newest first. |
+| Permissions | Keyboard shortcuts do nothing when signed out. Permission state is re-applied after every partial redraw. |
+| Start-up | A failed start shows an error page (`window.UnifyApp.boot`). The browser panel's width is kept within limits and saved. |
+| Dead code | Removed: catalogue handlers that an earlier handler always intercepted, the expand-SQL dialog, the old visual designer, and other unreachable helpers. |
+
+## Tests and coverage
+
+All 417 tests pass: 66 logic tests and 351 UI tests. Together they run 100% of every script; the UI tests alone run 100% of the app.
+
+| Script | Whole suite | UI tests only | UI tests without the demo test |
+| --- | --- | --- | --- |
+| App | 100% | 100% | 100% |
+| Demo | 100% | 100% | 46.8% |
+| SQL engine | 100% | 67.9% | 67.9% |
+| Config | 100% | 74.5% | 74.5% |
+| CSV | 100% | 71.6% | 71.6% |
+| Core | 100% | 17.1% | 17.1% |
+
+The one line never run is the page's own start-up call, `else window.UnifyApp.page = boot();`. It runs only when the page opens without `?tests`, and `boot()` itself is tested. The libraries score lower in the UI-only runs because the logic tests cover the rest of them directly.
+
+Coverage shows what ran, not what the assertions would catch. A mutation check (break small parts of the code on purpose, count how many the suite catches) would measure that. It has not been run.
+
+### Running the tests
+
+- In a browser: open `ui-mockup/index.html?tests`, or add `=logic` or `=ui` to run one group.
+- Headless: [scripts/run-ui-mockup-tests.ps1](../scripts/run-ui-mockup-tests.ps1) runs Edge at 1600×1000. It takes `logic` or `ui`, `-All`, `-Keep`, `-TimeoutSeconds` and `-Browser`. It exits 0 when all tests pass, 1 when any fail, and 2 when no result comes back.
+- The demo was also checked at 1100 px wide, where it passed 417 of 417. The runner has no option for that width.
+
+The coverage figures came from V8 coverage driven through headless Edge. Those scripts were temporary and are not in the repository.
+
+## Documentation review
+
+The two design documents mostly match what is built, but their status sections are out of date. Everything written for outside readers is badly out of date, and `NOTICE` belongs to another project. No documents other than this one were changed.
+
+| Document | Verdict | Main problems |
+| --- | --- | --- |
+| `NOTICE` | Wrong | It is the notice file of another project (PeeGeeQ), listing components Unify doesn't use. |
+| `README.md` | Badly out of date | It describes 5 modules; there are 10. Two of its four code examples fail: `CSVUtils` doesn't exist and the `Column` constructor doesn't match. It says Java 23; the build targets 17. It claims XPath, JSON schema, REST and MongoDB support that doesn't exist. |
+| `NOTICE.md`, `OPEN_SOURCE_USAGE.md` | Partly accurate | Missing: MySQL Connector/J 8.2.0 (GPLv2 with the Universal FOSS Exception, compile scope in `unify-integration`), DuckDB 1.5.6.0 (MIT) and the PostgreSQL driver 42.7.1 (BSD-2). They list WireMock and MockWebServer, which nothing uses. |
+| `docs/tasks.md` | Stale | At least 15 open tasks are done or no longer apply. Part of a chat transcript is pasted in. |
+| `docs/Are_there_any_performance_considerations.md` | Obsolete | It is an April 2025 note that names removed classes. |
+| `docs/FUNCTIONAL_DESIGN.md` | Mostly aligned | Its "current gaps" section (lines 898–902) predates the new modules and links a deleted file. The code contradicts it on the CSV null token default, built-in engine thresholds, `HH:mm` times, table creation, values put into SQL text, implicit defaults, and the date-time type name. |
+| `docs/TECHNICAL_DESIGN.md` | Mostly aligned | Its baseline says no engines exist, but both do. The engine selection inputs, Logback at compile scope, `unify-coverage` leaving out two modules, a missing engine registry and the module diagram all differ from the code. |
+| `docs/UI_MOCKUP.md` | Mostly aligned | 9 statements no longer match the mockup, and 7 of this session's changes are not described (listed below). |
+| `scripts/README.md` | Partly accurate | 6 of the 8 scripts are undocumented, and the usage it gives for the header scripts is wrong. |
+| mapping `README.md` in `unify-io-common` | Accurate | — |
+
+The mockup changes `UI_MOCKUP.md` doesn't describe:
+
+- the Stage settings dialog at 1200 px wide or less
+- the "No preview yet" state and the start-up error page
+- the one-time storage warning and the "Saved for this session" footer
+- skipped CSV records reported in Issues
+- `NOT` precedence and the rule that `*` is allowed only in `SELECT *` or `COUNT(*)`
+- versions listed newest first
+- the demo's `run({ scenarios })` hook, and a full demo run now taking about 90 seconds
+
+## Outstanding work
+
+The most urgent item is a data-loss bug in the mockup. Most of the rest is documentation, which needs the owner's decisions first.
+
+- [ ] **Fix the data-loss bug.** If the mockup's stored data isn't valid JSON, the mockup treats it as empty without any warning, and the next save overwrites it ([index.html, lines 8416–8421](../ui-mockup/index.html#L8416-L8421)). Stored data that is valid JSON but inconsistent already gets the start-up error page; invalid JSON should probably get the same page.
+- [ ] Update `docs/UI_MOCKUP.md` to match the mockup (see [Documentation review](#documentation-review)).
+- [ ] Replace `NOTICE` with Unify's own, and add MySQL Connector/J, DuckDB and the PostgreSQL driver to the licence files.
+- [ ] Rewrite `README.md`: 10 modules, examples that compile, Java 17, and how to open and test the mockup.
+- [ ] Bring the status sections of `docs/tasks.md`, `docs/FUNCTIONAL_DESIGN.md` and `docs/TECHNICAL_DESIGN.md` up to date. Remove the performance note or mark it obsolete.
+- [ ] Optional: run a mutation check of the test suite to measure how much its assertions catch.
+- [ ] Optional: add coverage scripts to `scripts/`, and give the test runner a narrow-width pass at 1100 px.
+
+### Decisions needed from the owner
+
+- What goes in `NOTICE`.
+- MySQL: Connector/J is GPLv2 with an exception and is a compile dependency, yet the design treats MySQL as unsupported. Should it be kept, moved to an optional dependency, or removed?
+- For each contradiction between the code and FUNCTIONAL_DESIGN (null token, engine thresholds, `HH:mm`, table creation, values in SQL text, implicit defaults, date-time type name): change the code or the requirement?
+- SQL type errors in the mockup appear only when data reaches them, not when the query is checked. Is that intended?
+
+## Gotchas
+
+- **Click handling order.** Clicks go first to the general handler, then the configuration handler, then the catalogue handler. A catalogue handler for an action an earlier handler already handles never runs; that is how the dead code built up.
+- **Line endings.** The working files use LF, while git has `core.autocrlf=true`. Tools that write in Windows text mode turn files into CRLF and make the whole file show as changed.
+- **Exact demo messages.** Some tests check the demo's messages word for word, such as "Couldn't find". Changing that wording breaks them.
+- **Real storage.** Opening `index.html` without `?tests` uses the browser's real localStorage. The tests pass their own in-memory storage to `window.UnifyApp.start({storage})`.
+- **Leftover Edge processes.** Headless Edge runs can be left running if a script stops early. Check for and end leftover `msedge` processes before measuring again.
+- **Commits.** The owner manages commits and pushes.
