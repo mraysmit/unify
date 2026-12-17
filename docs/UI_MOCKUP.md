@@ -9,30 +9,35 @@ The folder contains exactly three files: **index.html**, **data.js**, and **test
 
 ## Automated demo
 
-**Run demo** at the bottom of the sidebar opens a demo panel. Tick scenarios, choose a speed (Slow, Normal, Fast, or Instant for a test run) and press **Run**.
+Open **Run demo** at the bottom of the sidebar. Select **What’s new** for an 11-scenario tour of the updated workflows, choose a speed and press **Run**. The tour starts by taking three CSV holdings through to a saved JSON pipeline. For that journey alone, select **None**, tick **Build a CSV-to-JSON pipeline with Guided setup** and press **Run**.
+
+All 23 scenarios are selected when the panel first opens. Choose Slow, Normal or Fast for a walkthrough, or Instant for automated checks.
+
 - A visible pointer moves to each control and clicks, types or chooses.
-- Its bubble names each action, for example "Click: New connection", and the panel caption narrates the scenario.
-- Each scenario's checks appear with ✓ or ✗ as they run.
+- The pointer labels each action. The panel shows the current scenario, progress, narration and recent checks. It moves away from controls the demo is using.
 - Pause and Stop work at any time, and timeouts don't count paused time.
-- Every scenario is ticked by default; All and None change the selection. The panel can be minimised, or closed when no demo is running.
+- **All** and **None** change the selection. You can minimise the panel during playback or close it once playback stops.
 - When the run ends, the panel shows how many checks passed.
 
 | Scenario | Shows |
 | --- | --- |
-| Preview a pipeline on sample data | Changing a query parameter and previewing every stage without writing to a destination |
-| Configure a reader from a sample | A new JSON reader configured from a sample, previewed and saved without a connection |
-| Bind a reader and preview its data | An explicit binding with its dataset name, SQL alias and chosen connection, then a preview of its records |
-| Join datasets and edit the query | Join configuration on the Join stage's tabs, with a suggested name for a colliding field, then Apply and a stage preview with match counts; inserting a field into SQL and checking the query; renaming a result and seeing the rewritten query |
+| Build a CSV-to-JSON pipeline with Guided setup | Register an example CSV reader, bind the pinned version, pause, resume, preview three rows and save exactly one pipeline v1. |
+| Preview a pipeline on sample data | See why editing a parameter marks a preview as earlier and blocks export and execution. Run a full preview to update it. |
+| Read capped samples and trace dependencies | Set limits of ten rows per input and five for the result. Use the stage picker and Dependencies to trace the join into SQL, then inspect the coverage warning. |
+| Keep and recover a failing validation rule | Find the failing field, keep unapplied edits, resume, correct the minimum and preview the stage. |
+| Configure a reader from a sample | Compare currency codes before and after trimming, filter changed mappings, review and undo a bulk nullability change and register a JSON reader. |
+| Bind a reader and preview its data | Inspect a bound sample independently, review and undo SQL replacement, then add a separate query stage. |
+| Join datasets and edit the query | Compare ten inner-join rows with twelve left-join rows, inspect the two unmatched instruments, check SQL against the sample and see how renaming the join result updates the query. |
 | Prepare output and download a preview sample | JSON output, its serialized preview, and the `preview-` download, with no execution started |
 | Save or discard before starting a new pipeline | The save-or-discard prompt, and discarding unsaved changes |
 | Let Unify choose the engine | Automatic engine selection, its use case, and how a run records it |
-| Execute as a background job | An execution shown Queued, then Running, then Completed in Run history, and repeated. The demo's own app slows the simulated job so each state can be seen |
+| Execute as a background job | Review the version, destination and mode, follow a simulated job through its states, open another pipeline and verify that a repeat still targets the original job. |
 | Validate a connection, then test it | Settings validation kept separate from an explicit, simulated live test |
 | Find a provider in the catalogue | The compact list view and catalogue search |
-| What each role can do | Viewer, Operator, Editor, Publisher and Administrator permissions, including the editing controls an Operator cannot use |
-| Export a bundle and import it under new names | Bundle export, name conflicts, and import with new names |
+| What each role can do | Switch between all five roles. Review a saved version as an Operator without using draft preview counts. |
+| Export a bundle and import it under new names | Inspect missing reader references that block import, then resolve naming conflicts in the complete bundle. |
 | Namespaces keep resources apart | A new namespace with an empty catalogue and no connections, while default keeps its resources |
-| Two design workspaces, one conflict | Separate drafts in two workspaces, and a stale save refused after the other workspace saved a newer version |
+| Two design workspaces, one conflict | Compare a stale draft with the newer revision, save the local work as a separate v1 and verify both designs survived. |
 | Collapse data browser categories | Collapsing a category, a search opening it, and the collapse returning when the search is cleared |
 | See connections as a list | The Connections list view, its search, and Inspect from a row |
 | Browse the organisation structure as a tree | Organisations with their Namespaces and Design workspaces branches, collapsing and expanding a branch |
@@ -84,24 +89,36 @@ These are local configuration boundaries in a mockup. They do not implement auth
 
 Each expanded category displays up to 50 entries per page, with stable name ordering, counts, Previous, and Next. Search covers all matching entries across every category and page, including collapsed categories; matching categories expand during search. Capability and connector filters narrow the results. View mode, filters, page selection, and collapsed panels are retained per design workspace and namespace. This bounds rendered entries per category; production-scale server search and pagination are outside this local mockup.
 
+## Guided setup
+
+Choose **Guided setup** from Pipelines or an empty Workbench. You can reuse an existing reader as an Editor. Creating a new one requires publishing rights. For a first CSV transfer, choose **New reader → CSV**, select the records, map the columns and preview before registering the reader. Choose **Use as first input** on the saved reader, select a compatible connection and add the binding.
+
+The first input creates an unsaved Source and Output draft. Use **Prepare output** to check the default JSON destination and create-new mode. Apply the settings, preview the full pipeline and choose **Create pipeline v1**. Give it a unique name. Going back to review a step does not create another resource.
+
+**Finish later** keeps the setup in this workspace and namespace. Reopen the workspace and choose **Resume setup**. Reload any requested sample from its original file. Readers and connections already saved remain in the namespace. **Continue in Workbench** hides the guide and keeps the same draft. Direct creation through **New pipeline** still saves v1 from the chosen template.
+
 ## Configuration review
+
+**Join help** lives on the Join stage’s Match keys and fields tab. Expand **Help me match records** to choose row retention, inspect key types and see example misses. The sample uses the direct editor’s join type, key pairs and relationship. Capped samples give provisional evidence.
+
+**Field mappings** show the selected record before and after conversion. Filter to changed fields, included fields or errors on the selected record. Bulk nullable changes affect visible, included fields only. Review the affected names and use Undo before the next edit. Rule grids show the selected record in rule order. The complete configured preview still checks the other sampled rows.
 
 **Pipeline stages are configured on the workbench.** Selecting a stage shows its configuration as tabs in the stage editor; there is no separate Configure stage screen. Edits are held until they are applied:
 - A bar under the editor shows **Unapplied changes** with **Apply** and **Revert**.
-- Unapplied changes are also applied automatically before Preview this stage, Preview pipeline, Execute, Save version (including Ctrl+Enter and Ctrl+S), selecting another stage, adding, moving or removing a stage, Review output, export, and leaving the workbench.
+- Unapplied changes are also applied automatically before Preview stage, Preview pipeline, Execute, Save version (including Ctrl+Enter and Ctrl+S), selecting another stage, adding, moving or removing a stage, Review output, export, and leaving the workbench.
 - Creating a connection from a stage tab (a binding's or the output's connection) opens the full-page connection editor; saving or leaving it returns to the stage tab with the unapplied edits kept and the new connection selected.
-- Applying runs the same checks as saving a configuration. If they fail, nothing changes, the edits are kept and the error is shown in the editor.
+- Applying runs the same checks as saving a configuration. If they fail, nothing changes, the edits are kept and the error is shown in the editor. **Fix now** focuses the editor. **Keep draft and leave** parks the unapplied edits separately so you can resume them after a reload. Reverting returns to the last applied settings.
 - Applied changes are part of the pipeline draft until **Save version**.
 
 **Everything else opens in a full-page workspace:** readers, connections, definitions, new input bindings, writer output configuration, the pipeline (inputs and final result) and execution settings. Its steps retain edits while users move between settings, fields/rules, and preview diagnostics. Contract inspection and small confirmations remain dialogs.
 
 | Workflow           | Where to start                                                            | Working behavior                                                                                                                                                                                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| CSV reader         | Catalogue → New CSV provider / Configure CSV                              | FileReader upload or pasted text; delimiter, quote and encoding; header and record selection; quoted multiline records; ordered, selected, renamed and typed columns; trim and null rules; located errors. Delimiter: comma, semicolon, tab or pipe. Quote: double, single or none. Encoding: UTF-8 or windows-1252, applied when a file is read. Blank data records raise an error or are skipped. Source columns match by header name or position. Each column has allow-null, trim and empty-to-null; there are no defaults or value constraints. Save provider is enabled only after a successful preview, and always creates a new provider (an existing one opens as "…Copy"). |
-| JSON reader        | Catalogue → New source provider → JSON                                    | Root array or one object member, file/paste/example sample, record range, saved schema, scalar type inference and field mapping. Duplicate members fail; selected nested objects/arrays fail.                                                                                                    |
-| XML reader         | New source provider → XML                                                 | Root and row local names, namespace URI, scalar child mapping, nil values, record range and conversion. Malformed XML, DTDs and selected nested/repeated children fail.                                                                                                                          |
-| JDBC reader        | New source provider → JDBC                                                | Connection reference, table/schema or source-native read-only SELECT, typed positional parameters, supplied JSON result sample and output mapping. Changing parameters requires a matching recorded result.                                                                                      |
-| HTTP JSON reader   | New source provider → HTTP JSON                                           | GET endpoint, query parameters, permitted headers, credential reference, timeouts, recorded response status/content type/body and member selection. Preview shows the prepared request and maps the supplied response. |
+| CSV reader         | Catalogue → New reader → CSV or New CSV provider                              | FileReader upload or pasted text; delimiter, quote and encoding; header and record selection; quoted multiline records; ordered, selected, renamed and typed columns; trim and null rules; located errors. Delimiter: comma, semicolon, tab or pipe. Quote: double, single or none. Encoding: UTF-8 or windows-1252, applied when a file is read. Blank data records raise an error or are skipped. Source columns match by header name or position. Each column has allow-null, trim and empty-to-null; there are no defaults or value constraints. Save provider is enabled only after a successful preview, and always creates a new provider (an existing one opens as "…Copy"). |
+| JSON reader        | Catalogue → New reader → JSON                                    | Root array or one object member, file/paste/example sample, record range, saved schema, scalar type inference and field mapping. Duplicate members fail; selected nested objects/arrays fail.                                                                                                    |
+| XML reader         | New reader → XML                                                 | Root and row local names, namespace URI, scalar child mapping, nil values, record range and conversion. Malformed XML, DTDs and selected nested/repeated children fail.                                                                                                                          |
+| JDBC reader        | New reader → JDBC                                                | Connection reference, table/schema or source-native read-only SELECT, typed positional parameters, supplied JSON result sample and output mapping. Changing parameters requires a matching recorded result.                                                                                      |
+| HTTP JSON reader   | New reader → HTTP JSON                                           | GET endpoint, query parameters, permitted headers, credential reference, timeouts, recorded response status/content type/body and member selection. Preview shows the prepared request and maps the supplied response. |
 | All non-CSV readers | Same as above                                                             | Every JSON, XML, JDBC and HTTP JSON reader has a first/last record range and "Use saved output schema". Saving requires a unique `Category.Name` and a compatible connection. JSON and XML also need a source filename. |
 | Connections        | Connections → New connection / connection card                            | File directories, H2/SQLite JDBC URLs or HTTP endpoints, credential references and connector settings. **Validate settings** checks syntax without contacting anything; **Test connection** is a separate, explicit check (FR040), simulated here: files report a readable directory, JDBC an opened connection, HTTP a TLS handshake by default or a GET whose body is not read when chosen explicitly, and `.invalid` hosts are unreachable. Test results are shown, never stored. A provider, binding or JDBC output editor can create a connection and return to its retained settings. JDBC product is SQLite or H2, and the URL must start with `jdbc:sqlite:` or `jdbc:h2:`. HTTP connections have connect and read timeouts. Credentials embedded in a URL are rejected. Names are unique, ignoring case. An HTTP reader takes the saved connection's base URL as its endpoint. |
 | Input bindings     | Source stage → Input, Binding settings and Fields tabs; Provider contract → Add to pipeline (new binding); Pipeline data → input → Inspect binding → Edit binding | Unique dataset/alias, compatible connection, typed parameter values, saved schema and optional field mapping. Save or Apply validates the contract; preview checks the available records. On the Source stage, the Input tab chooses which binding the stage reads; it is locked while the binding has unapplied changes. Applying updates the binding for every stage that reads it. |
@@ -115,9 +132,9 @@ Each expanded category displays up to 50 entries per page, with stable name orde
 | Pipelines          | Pipelines → New pipeline; workbench → Configure pipeline                  | Full-page creation from the current configuration or source/output boundaries only; source bindings, stage inputs, named results and final result. Add any number of stages in the workbench and configure each individually. Earlier-result scope is enforced; invalid wiring fails explicitly. New pipeline is disabled until the session has an input binding. It starts from a copy of the current pipeline or from source and output only. Creating it also saves the previous design to the Definition library. |
 | Output             | Output stage → Destination and format, Field mapping tabs; writer → Configure output | Choose a prepared dataset, apply ordered field mapping and prepare real CSV/JSON/XML. CSV has separator/quote/header/null/line-ending settings; XML has element and namespace settings. JSON has a pretty-print option. File outputs create new (fail if it exists) or replace the complete file. Encoding is UTF-8 only, and the record separator is LF or CRLF. "Load saved output mapping" applies a Field mapping definition. Download the prepared file from this workspace's preview. Its name starts with `preview-` because it holds only the preview sample (FR013). The workbench's Export preview and Review output download the current result as `unify-preview.csv` (CSV with `\N` for null, whatever the output format). The CSV reader downloads its mapped preview as `mapped-preview.csv`. |
 | JDBC output        | Output format → JDBC                                                      | APPEND only, compatible JDBC connection, existing table/schema, supplied destination column metadata, generated/default flags and required/type/null checks. Preview prepares a parameterized transactional append plan.                                                                         |
-| Execution settings | Stage settings → Pipeline preview settings → Change execution settings    | Source preview count, source/generated-record budgets, UTF-8 working-payload budget, cooperative deadline and operation-wide invalid-record rejection budget. Limits affect preview processing.                                                                                                  |
+| Execution settings | Workbench → Limits | Per-input and result sample limits, overall record and payload budgets, deadline and rejection policy are shared in the namespace. |
 | Engine selection   | Workbench → engine selector                                               | **Automatic**, SQLite or DuckDB (FR031, ADR-003). Automatic applies an illustrative selection profile (the product's profile is derived from detailed use-case testing): the pipeline's shape class and its bound record count select a use case, shown in the results summary and recorded with each run. An explicit choice is recorded as explicit. The illustrative profile has four use cases: SCAN/SORT up to 50,000 records → SQLite, above that → DuckDB; JOIN/AGGREGATE/JOIN_AGGREGATE/MULTI_JOIN up to 10,000 → SQLite, above that → DuckDB. The shape comes from stage kinds and SQL keywords. The record count is the sum of the bound inputs' sample rows, so with sample-sized data automatic selection chooses SQLite. |
-| Executions and runs | Workbench → **Execute (simulated)**; Run history                          | Executions run as simulated background jobs (FR046): queued, then running, then completed, with the destination committed only in simulation. Run history shows kind (preview or execution), status, engine with its selection, and who submitted it. A finished, failed, cancelled or abandoned execution can be repeated. The repeat is a new run that names the original, but it resubmits the pipeline currently in the workbench, with its current version and engine selection and the counts of its last preview, rather than the original run's settings. Executions cannot be cancelled; Cancel stops only a preview. Reloading while a job is queued or running stands in for a stopped service instance: the job is marked **Abandoned** and never restarted. |
+| Executions and runs | Workbench → Execute (simulated), Pipelines → Run saved version | Review the target, engine and destination before submission. The simulated job moves from Queued to Running to Completed. Only preview can be cancelled. Reloading during execution marks the job Abandoned. |
 | Sign-in and roles  | Header → Role; Sign out                                                   | Simulated sign-in (FR044) and roles (FR045). The header shows the signed-in user and a role switcher: Viewer, Editor, Publisher, Operator or Administrator (the default). Actions the role cannot use are disabled with a tooltip naming the roles that can; every role except Administrator sees a notice listing what it cannot do, and read-only roles see non-editable fields; a denied attempt, including Ctrl+Enter or Ctrl+S, changes nothing and explains why. Sign out shows a simulated identity-provider sign-in where a name and role are chosen; runs record the signed-in principal. In the product, roles come from identity-provider groups, not a switcher. |
 | Bundles            | Versions → Export current design; Pipelines → Import bundle               | Export writes a versioned bundle of the pipeline with the providers and connections its bindings use, never records, samples or history (FR012). Import into a namespace with clashing names imports nothing and asks for a new name for every clash; only a complete set of unused names imports, with references remapped to the new resources. |
 
@@ -135,10 +152,10 @@ After a page reload, open **Pipeline data → input → Reload sample**, load th
 
 ### Workbench
 
-- **Page header.** Versions, Save version, Execution engine, Preview pipeline (Cancel while running) and Execute (simulated). Execute is enabled only after the last preview succeeded, and the execution takes its counts from that preview.
+- **Page header.** Limits, Versions, Save version, engine selection, Preview pipeline and execution. Draft execution requires a successful full preview that matches the current design and settings. The Operator can review a saved version without preview access. Counts are unavailable when there is no matching sample.
 - **Empty namespace.** A namespace without a pipeline shows New connection, New reader and Browse catalogue, plus its bound inputs. New pipeline is disabled until an input binding exists.
 - **Pipeline stages.**
-  - Configure pipeline (full page) and Add stage. Selecting a stage card shows it in the stage editor and Stage settings.
+  - Configure pipeline (full page) and Add stage. Selecting a stage card shows it in the stage editor and Stage settings. The stage selector reaches stages beyond the visible strip. The read summary and Dependencies show the inputs and consumers of the selected result. The sample SQL reads EnrichedHoldings and FxRates.
   - Add stage offers SQL query, Transform, Join or Validation. The new stage is inserted after the selected one, never after Output, and takes the previous stage's result as its input.
   - Stages move earlier or later within the boundaries: Source stays first and Output last.
   - Remove stage asks for confirmation. Source and Output cannot be removed.
@@ -161,14 +178,14 @@ After a page reload, open **Pipeline data → input → Reload sample**, load th
   - The stage's kind, its position ("Stage 4 of 6") and version.
   - **This stage:** Stage name; Result alias, with a hint naming how later stages read it (not editable on Output); and on SQL stages, Minimum units when the stage declares that INT32 parameter, otherwise the declared parameter names or "None declared".
   - **Position in pipeline:** Move earlier and Move later. A move that would break the Source-first, Output-last order is disabled, and its tooltip says why.
-  - **Preview this stage** runs only the selected stage, calculating the earlier stages it reads from; Preview pipeline in the header runs every stage.
+  - **Preview stage** in the editor resolves the selected stage and its dependencies. **Check against sample** evaluates the SQL locally. **Preview pipeline** runs every stage. The preview strip keeps the outcome and Issues link near the editor.
   - **Remove stage**, disabled with a reason for Source and Output.
   - **Pipeline preview settings**, shaded and marked as applying to every stage: the source limit (records per input) and invalid-record policy, read-only, with **Change execution settings**.
   - Below 1200 pixels wide the Stage settings column is hidden.
 - **Data browser.**
   - Catalogue tab: a compact list grouped by category. Each category is collapsible and shows its entry count; a collapsed category renders none of its entries. Collapsed categories are remembered per design workspace and namespace. A search opens every category with matches, and clearing it restores the remembered collapse.
   - Pipeline data tab: bound inputs with their pinned provider version and SQL alias. Clicking a field inserts `alias.field` into the query.
-  - Inspect binding. Query binding replaces the SQL stage's query with `SELECT alias.*` and clears its parameters.
+  - Inspect a binding to **Preview input**, **Add SQL stage** or **Replace SQL**. Previewing the binding leaves the Workbench result alone. Review replacements before accepting them. Undo restores SQL, inputs and parameters until another edit.
   - Earlier stage results in scope, with Inspect and Insert query.
   - **Width.** The button beside Open catalogue switches between the layout's standard width for the screen size (226 pixels on most screens) and a wide one (420 pixels). Dragging the right edge sets any width from 200 to 640 pixels; with the edge focused, the arrow keys change it by 20 pixels (80 with Shift), and Home and End go to the limits. Double-clicking the edge restores the standard width. The width is remembered. The data browser opened as a dialog from Catalogue is not resizable.
 - **Results.**
@@ -179,9 +196,9 @@ After a page reload, open **Pipeline data → input → Reload sample**, load th
     - Issues.
     - Lineage: contributing records per source.
     - Activity: an illustrative log.
-  - Check query runs the local checks. While a preview runs, a progress strip shows stage n of m with Cancel.
+  - Check against sample runs the local checks. While a preview runs, a progress strip shows stage n of m with Cancel.
 - **Save version.** Name (required) and a version note.
-- **Versions.** Lists the current version, versions saved this session and illustrative earlier versions. Older versions can't be opened. Export current design writes a bundle.
+- **Versions.** Lists current, local and illustrative versions. **Export configuration** writes the design and directly linked readers and connections. Check published view dependencies separately. On a stale save, compare changed stages with the latest version and give the draft another name to save a separate v1.
 
 ### Catalogue and contracts
 
@@ -219,6 +236,7 @@ After a page reload, open **Pipeline data → input → Reload sample**, load th
   - the destination outcome, and the engine selection with its use case and profile;
   - stage progress.
 - An abandoned run's destination is Unknown if it was publishing, otherwise Not started.
+- **Repeat original run** requires the original target retained in this browser session. Reloading clears that target. The review names the original job and warns about a possible duplicate write. Execution and publication are simulated.
 
 ### Roles in the prototype
 
@@ -361,14 +379,14 @@ The sign-in page defaults to "Demo User" with the Editor role. The recorded prin
 - CSV, JSON and XML previews parse supplied records. JDBC and HTTP previews use explicitly supplied result/response samples; settings validation never claims a live connection or request succeeded. No JDBC query, HTTP request or external publication is executed.
 - Mapping, ordered transformations, validation, joins and the documented local SQL subset run against selected tables. Stage preview resolves its required earlier stages; pipeline preview executes the configured sequence. Cancellation is available between processing steps. Browser JavaScript work is cooperative and does not provide driver/native-engine cancellation guarantees.
 - Local SQL supports SELECT projections/aliases, arithmetic and comparisons, CASE/CAST, TRIM/LOWER/UPPER/LENGTH/COALESCE/NULLIF, typed positional parameters, joins, WHERE, GROUP BY/HAVING, COUNT/SUM/AVG/MIN/MAX, DISTINCT, ORDER BY and LIMIT. Unsupported syntax/functions, unknown fields and writes fail. Aggregate expressions reject ungrouped fields, including fields inside arithmetic, functions, casts, and CASE expressions. Subqueries, WITH, UNION, the complete portable profile and backend compatibility require Calcite and actual engine integration. The engine selector, including its automatic mode, demonstrates selection and recording only; it is not a performance comparison.
-- Defaults are 100 sampled records across source reads, a 10,000-record source budget, 10,000 generated rows, 1 MiB working payload and a ten-second local deadline. Configurable previews support up to 1,000 sampled records. Result and source qualifications identify sampling; rows outside the sample are not validated. Uploaded samples have a separate 1 MiB cap; JSON/XML accept at most 1,000 sample records. These are prototype limits, not product capacity claims.
+- Defaults are 100 sampled records per source, 100 result records, a 10,000-record source budget, 10,000 generated rows, 1 MiB working payload and a ten-second local deadline. For existing designs without a result limit, the original preview limit supplies both values. Configurable previews support up to 1,000 sampled records. Result and source qualifications identify sampling; rows outside the sample are not validated. Uploaded samples have a separate 1 MiB cap; JSON/XML accept at most 1,000 sample records. These are prototype limits, not product capacity claims.
 - Expected query result schemas are retained by reusable queries and views. Views enforce their captured result contract, including after the schema is revised; binding-specific field mappings then apply to the view result.
 - The generated-record budget is cumulative across visual and SQL joins in one operation. Matched and unmatched outer-join rows consume the budget during generation, before filtering, grouping, or LIMIT. Source records have their own separate budget.
 - Join keys require matching logical types; add an explicit conversion when needed. Null keys do not match. Projections require unique output names. Aggregate rows show contributor counts instead of an invented single-record origin.
 - File output downloads contain actual mapped and serialized preview values. The unquoted configured CSV null token (default \N) represents null; literal values are quoted. Null tokens containing a separator, quote character, or line break are rejected. JDBC preparation checks supplied destination metadata, but real metadata discovery, transactions, precision and database constraints require backend tests. Prepared output never commits to a destination.
-- Browser localStorage holds configuration and local history, not PostgreSQL-backed durability. Supplied history/log timestamps are illustrative; new elapsed times measure local preview work. Availability is example host metadata rather than implemented authorization. Do not enter real credentials; use reference names.
+- Browser localStorage holds configuration and local history, not PostgreSQL-backed durability. Supplied history/log timestamps are illustrative; new elapsed times measure local preview work. Availability is example host metadata rather than implemented authorization. Do not enter real credentials; use reference names. Malformed stored JSON opens recovery before any save. Unavailable storage allows session-only editing.
 
-Ctrl+K opens workspace search; Ctrl+Enter previews the selected stage; Ctrl+S opens Save version. Escape closes an info popup, the context menu or an inspection dialog. The mockup loads its local data.js file; documentation links open only when clicked.
+Ctrl+K opens workspace search. In the Workbench, Ctrl+Enter previews the selected stage and Ctrl+S opens Save version. In a full-page configuration editor Ctrl+S uses its primary action. Escape closes a popup, menu or dialog.
 
 ## FINBOURNE Luminesce references
 
