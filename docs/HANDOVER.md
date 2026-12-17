@@ -1,12 +1,20 @@
-# Unify UI mockup handover — 14 December 2026
+# Unify UI mockup handover — 17 December 2026
 
-The unify UI mockup passes all 417 in-browser tests, which run 100% of its code except one start-up line. The work is committed in `77d5095` on `master`.
+The [UX implementation plan](UX_IMPLEMENTATION_PLAN.md) tracks the current local changes. The coverage figures below describe the earlier baseline at `77d5095`. They have not been remeasured for these edits.
 
 The mockup is one HTML file, [ui-mockup/index.html](../ui-mockup/index.html), which holds six inline scripts: core, CSV, config, the SQL engine, the app, and the automated demo. Sample data is in [data.js](../ui-mockup/data.js) and the tests are in [tests.js](../ui-mockup/tests.js). [UI_MOCKUP.md](UI_MOCKUP.md) describes the mockup, but parts of it are out of date (see [Documentation review](#documentation-review)).
 
-The project documents have drifted from the implementation, and one data-loss bug is known and not yet fixed (see [Outstanding work](#outstanding-work)).
+## December 17 UX changes
 
-## Work completed
+The repository Edge runner passed 427 of 427 tests, including 66 logic tests and 361 UI workflows. The [implementation status](UX_IMPLEMENTATION_PLAN.md#implementation-status--17-december-2026) links the new desktop captures and identifies the remaining narrow-screen check.
+
+The Workbench now distinguishes opening samples, stage previews and full previews. Edits invalidate the result for execution and export. Sampling limits apply independently to each input and to the result. The demo SQL reads the preceding visual join. The guided route shares the reader, binding and output editors with direct setup. See [the walk-through](UI_MOCKUP.md#guided-setup).
+
+Execution remains simulated. Original execution targets live only in the current browser session. Production still needs durable version resolution, server-side permission checks, sample isolation and expiry, cancellation and handling of uncertain writes. Bundle review covers direct references. Transitive dependency resolution and a transactional service import remain separate work.
+
+The moderated comparison of direct and guided setup and the accessibility evaluation in the [review](UX_REVIEW.md) remain open.
+
+## Work completed at the December 14 baseline
 
 The automated demo now passes, the test suite grew from about 130 tests to 417, and about 750 lines of unreachable code were removed. Every bug fix has a test that was confirmed to fail before the fix.
 
@@ -28,7 +36,7 @@ The automated demo now passes, the test suite grew from about 130 tests to 417, 
 
 ## Tests and coverage
 
-All 417 tests pass: 66 logic tests and 351 UI tests. Together they run 100% of every script; the UI tests alone run 100% of the app.
+The baseline had 417 passing tests, including 66 logic and 351 UI workflows. The following coverage report applies to that baseline.
 
 | Script | Whole suite | UI tests only | UI tests without the demo test |
 | --- | --- | --- | --- |
@@ -80,9 +88,7 @@ The mockup changes `UI_MOCKUP.md` doesn't describe:
 
 ## Outstanding work
 
-The most urgent item is a data-loss bug in the mockup. Most of the rest is documentation, which needs the owner's decisions first.
-
-- [ ] **Fix the data-loss bug.** If the mockup's stored data isn't valid JSON, the mockup treats it as empty without any warning, and the next save overwrites it ([index.html, lines 8416–8421](../ui-mockup/index.html#L8416-L8421)). Stored data that is valid JSON but inconsistent already gets the start-up error page; invalid JSON should probably get the same page.
+- [x] Protect malformed JSON from automatic overwrite. The mockup now enters recovery before saving and preserves the original bytes until explicit reset.
 - [ ] Update `docs/UI_MOCKUP.md` to match the mockup (see [Documentation review](#documentation-review)).
 - [ ] Replace `NOTICE` with Unify's own, and add MySQL Connector/J, DuckDB and the PostgreSQL driver to the licence files.
 - [ ] Rewrite `README.md`: 10 modules, examples that compile, Java 17, and how to open and test the mockup.
