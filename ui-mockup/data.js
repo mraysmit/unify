@@ -4,11 +4,20 @@ Version 1.4.0
 */
 (function (root) {
   "use strict";
-  const sql = `SELECT h.portfolio, h.isin, i.name AS instrument,
+  const branchSQL = `SELECT h.portfolio, h.isin, i.name AS instrument,
  i.assetClass, h.currency, h.units,
  h.units * h.price * fx.rate AS marketValue
 FROM NormalizedHoldings AS h
 LEFT JOIN Instruments AS i ON h.isin = i.isin
+LEFT JOIN FxRates AS fx ON h.currency = fx.currency
+WHERE h.units >= ?
+ORDER BY h.portfolio, h.isin;`;
+  // The introductory example consumes the visual join. branchSQL is the
+  // standalone two-join example used by the small legacy preview library.
+  const sql = `SELECT h.portfolio, h.isin, h.name AS instrument,
+ h.assetClass, h.currency, h.units,
+ h.units * h.price * fx.rate AS marketValue
+FROM EnrichedHoldings AS h
 LEFT JOIN FxRates AS fx ON h.currency = fx.currency
 WHERE h.units >= ?
 ORDER BY h.portfolio, h.isin;`;
@@ -657,6 +666,7 @@ ORDER BY h.portfolio, h.isin;`;
       text: 'Account,ISIN,Quantity,Price,Currency,Comment\n" Growth Fund ",US0001000001,1250,187.42,USD,"Keep the comma, here"\nIncome Fund,GB0001000002,840,42.75,GBP,Second record\nBalanced Fund,DE0001000003,360,128.60,EUR,Third record\n',
     },
     sql,
+    branchSQL,
     sources,
     holdings,
     instruments,
