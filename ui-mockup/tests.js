@@ -367,7 +367,7 @@ UnifyTests.group("logic");
   const C = coreModule.exports;
 
   test("sample left joins preserve holdings and explicit missing-reference lineage", () => {
-    const r = C.preview(D.sql, 0, D);
+    const r = C.preview(D.branchSQL, 0, D);
     assert.equal(r.ok, true);
     assert.equal(r.input, 12);
     assert.equal(r.rows.length, 12);
@@ -397,9 +397,9 @@ UnifyTests.group("logic");
   });
 
   test("parameter and inner-join changes produce different observable results", () => {
-    assert.equal(C.preview(D.sql, 100, D).rows.length, 10);
+    assert.equal(C.preview(D.branchSQL, 100, D).rows.length, 10);
     const inner = C.preview(
-      D.sql.replace("LEFT JOIN Instruments", "INNER JOIN Instruments"),
+      D.branchSQL.replace("LEFT JOIN Instruments", "INNER JOIN Instruments"),
       0,
       D,
     );
@@ -410,8 +410,8 @@ UnifyTests.group("logic");
       inner.columns.find((c) => c.name === "instrument").nullable,
       false,
     );
-    assert.equal(C.preview(D.sql, -1, D).ok, false);
-    assert.equal(C.preview(D.sql, 1.5, D).ok, false);
+    assert.equal(C.preview(D.branchSQL, -1, D).ok, false);
+    assert.equal(C.preview(D.branchSQL, 1.5, D).ok, false);
   });
 
   test("source-only queries report their own input and lineage without phantom joins", () => {
@@ -565,7 +565,7 @@ UnifyTests.group("logic");
 
   test("the demonstration preview leaves a product null when a joined rate is missing and names expressions it cannot run", () => {
     const noSterling = { ...D, rates: D.rates.filter((r) => r.currency !== "GBP") };
-    const r = C.preview(D.sql, 0, noSterling);
+    const r = C.preview(D.branchSQL, 0, noSterling);
     assert.equal(r.ok, true);
     const sterling = r.rows.filter((row) => row.currency === "GBP");
     assert.ok(sterling.length > 0, "the sample holds sterling holdings");
@@ -2905,7 +2905,7 @@ UnifyTests.group("ui");
     ui.click('[data-action="result-tab"][data-tab="issues"]');
     assert.match(
       ui.get("#result-content").textContent,
-      /2 input records did not match/,
+      /2 left records have no matching right record/,
     );
     ui.click('[data-action="result-tab"][data-tab="results"]');
     ui.click('tr[data-action="row-detail"]');
@@ -2921,6 +2921,29 @@ UnifyTests.group("ui");
     );
   });
 
+    test("workbench actions fit laptop and phone widths and clear the account header", (t) => {
+      const ui = workspace(t);
+      const frame = document.createElement("iframe");
+      frame.style.cssText = "position:fixed;left:0;top:0;border:0;visibility:hidden";
+      document.body.append(frame);
+      t.after(() => frame.remove());
+      const page = frame.contentDocument;
+      page.head.append(document.querySelector("style").cloneNode(true));
+      page.body.append(ui.get("#app").cloneNode(true));
+      const rect = selector => page.querySelector(selector).getBoundingClientRect();
+      for (const [width,height] of [[1600,1000],[1366,768],[1100,800],[390,844]]) {
+        frame.width = width;
+        frame.height = height;
+        frame.getBoundingClientRect();
+        assert.ok(rect(".global-actions").bottom <= rect("h1").top, "account overlaps heading at " + width);
+        for (const selector of ['[data-action="save-version"]','.preview-strip [data-action="preview-stage"]','[data-action="inspect-issues"]', '#stage-picker']) {
+          const box = rect(selector);
+          assert.ok(box.left >= 0 && box.right <= width && box.width > 0, selector + " clipped at " + width + " · right " + box.right);
+          assert.ok(box.bottom <= height, selector + " off screen at " + width);
+        }
+      }
+    });
+
   test("pipeline binding inspection can open and preview its actual synthetic data", async (t) => {
     const ui = workspace(t);
     ui.click('[data-action="explorer-tab"][data-tab="pipeline"]');
@@ -2931,11 +2954,12 @@ UnifyTests.group("ui");
       /Reference.Instruments.*Pinned v2/s,
     );
     ui.click('[role="dialog"] [data-action="use-source"]');
+    ui.click('[data-action="confirm-replacement"]');
     assert.match(ui.get("#sql-editor").value, /FROM Instruments AS i/);
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     assert.equal(ui.rows(), 10);
-    assert.equal(ui.d.querySelector(".results-message"), null);
+    assert.equal(ui.d.querySelector(".results-message.error"), null);
   });
 
   test("join configuration on the Join stage's tabs uses selected fields and relationship settings", async (t) => {
@@ -2951,6 +2975,11 @@ UnifyTests.group("ui");
         .length,
       1,
     );
+      assert.match(ui.get(".sample-help").textContent, /2 unmatched/);
+      assert.match(ui.get(".sample-help").textContent, /10 output rows/);
+      ui.field('.sample-help [data-config-setting="joinType"]', "LEFT");
+      assert.match(ui.get(".sample-help").textContent, /12 output rows/);
+      ui.field('.sample-help [data-config-setting="joinType"]', "INNER");
     ui.click('[data-action="config-save"]');
     assert.equal(ui.d.querySelector(".inline-config .config-error"), null);
     ui.click('[data-action="preview-stage"]');
@@ -2999,6 +3028,7 @@ UnifyTests.group("ui");
     assert.notEqual(original, "upper");
     assert.ok(ui.get('.inline-apply [data-action="config-save"]').disabled);
     ui.field(operation, "upper");
+      assert.ok(ui.get('[data-sample-row="0"]').textContent.endsWith("→ " + D.holdings[0].portfolio.toUpperCase()));
     assert.match(ui.get(".inline-apply").textContent, /Unapplied changes/);
     ui.click('[data-action="config-revert"]');
     assert.equal(ui.get(operation).value, original);
@@ -3195,6 +3225,7 @@ UnifyTests.group("ui");
     assert.match(ui.get("#result-content").textContent, /Unknown dataset/);
     assert.equal(ui.saved().runs[0].status, "Failed");
     ui.click('[data-action="reset-query"]');
+    ui.click('[data-action="confirm-replacement"]');
     assert.equal(ui.get("#sql-editor").value, D.sql);
     ui.w.document.dispatchEvent(
       new ui.w.KeyboardEvent("keydown", {
@@ -3319,6 +3350,7 @@ UnifyTests.group("ui");
     );
     const newest = ui.d.querySelectorAll('[data-action="use-source"]');
     newest[newest.length - 1].click();
+    ui.click('[data-action="confirm-replacement"]');
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     assert.equal(ui.rows(), 10);
@@ -3352,6 +3384,7 @@ UnifyTests.group("ui");
     ui.click('[data-action="confirm-binding"]');
     const inputs = ui.d.querySelectorAll('[data-action="use-source"]');
     inputs[inputs.length - 1].click();
+    ui.click('[data-action="confirm-replacement"]');
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     assert.match(
@@ -3388,6 +3421,7 @@ UnifyTests.group("ui");
       /instrument.*Nullable/s,
     );
     ui.click('[data-action="query-stage-result"]');
+    ui.click('[data-action="confirm-replacement"]');
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     assert.equal(ui.rows(), 12);
@@ -3489,6 +3523,7 @@ UnifyTests.group("ui");
     reload.click('[data-action="confirm-binding"]');
     const queries = reload.d.querySelectorAll('[data-action="use-source"]');
     queries[queries.length - 1].click();
+    reload.click('[data-action="confirm-replacement"]');
     reload.click('[data-action="preview-stage"]');
     await finishPreview(reload);
     assert.equal(reload.rows(), 2);
@@ -3690,6 +3725,7 @@ UnifyTests.group("ui");
     ui.click('[data-action="confirm-binding"]');
     const queries = ui.d.querySelectorAll('[data-action="use-source"]');
     queries[queries.length - 1].click();
+    ui.click('[data-action="confirm-replacement"]');
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     assert.equal(ui.rows(), 10);
@@ -3768,6 +3804,7 @@ UnifyTests.group("ui");
     ui.click('[data-action="confirm-binding"]');
     const inputs = ui.d.querySelectorAll('[data-action="use-source"]');
     inputs[inputs.length - 1].click();
+    ui.click('[data-action="confirm-replacement"]');
     ui.field(
       "#sql-editor",
       "SELECT account, units * 2 AS doubled FROM CountedRows WHERE units > 98 ORDER BY units",
@@ -4169,6 +4206,7 @@ UnifyTests.group("ui");
               ).dataset.id +
             '"]',
         );
+        ui.click('[data-action="confirm-replacement"]');
         savePipeline(ui);
         const binding = ui
             .saved()
@@ -4362,6 +4400,7 @@ UnifyTests.group("ui");
           "SELECT name FROM Instruments\n",
         );
         ui.click('[data-action="reset-query"]');
+        ui.click('[data-action="confirm-replacement"]');
         savePipeline(ui);
         assert.equal(ui.saved().sql, D.sql);
         assert.equal(
@@ -4446,6 +4485,7 @@ UnifyTests.group("ui");
     ui.click('[data-action="confirm-binding"]');
     const use = [...ui.d.querySelectorAll('[data-action="use-source"]')].at(-1);
     use.click();
+    ui.click('[data-action="confirm-replacement"]');
     savePipeline(ui);
     const before = ui.saved(),
       binding = before.bindings.find((b) => b.name === "RetainedSample");
@@ -4528,6 +4568,7 @@ UnifyTests.group("ui");
     }
     for (const binding of bindings) {
       reload.click('[data-action="use-source"][data-id="' + binding.id + '"]');
+      reload.click('[data-action="confirm-replacement"]');
       reload.click('[data-action="preview-stage"]');
       await finishPreview(reload);
       assert.equal(reload.rows(), 1);
@@ -4794,6 +4835,7 @@ UnifyTests.group("ui");
     ui.field('[data-config-column="name"]', "unitText");
     ui.click('[data-action="confirm-binding"]');
     [...ui.d.querySelectorAll('[data-action="use-source"]')].at(-1).click();
+    ui.click('[data-action="confirm-replacement"]');
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     assert.equal(ui.rows(), 12);
@@ -4890,6 +4932,7 @@ UnifyTests.group("ui");
         [...reload.d.querySelectorAll('[data-action="use-source"]')]
           .at(-1)
           .click();
+          reload.click('[data-action="confirm-replacement"]');
         reload.click('[data-action="preview-stage"]');
         await finishPreview(reload);
         assert.equal(reload.rows(), 1);
@@ -5467,6 +5510,11 @@ UnifyTests.group("ui");
         ).version,
       version,
     );
+      ui.field("#save-name", "Separate revision");
+      ui.click('[data-action="save-copy"]');
+      assert.equal(ui.saved().version, 1);
+      assert.equal(ui.saved().name, "Separate revision");
+      assert.equal(ui.saved().sql, "SELECT isin FROM EnrichedHoldings LIMIT 1");
   });
 
   test("catalogue retains cards and adds list view, collapsible categories, global search, and persistent preferences", async (t) => {
@@ -5559,6 +5607,56 @@ UnifyTests.group("ui");
     const reload = workspace(t, ui.stored());
     assert.equal(reload.get("#provider-name").value, "Files.Entry1199");
   });
+
+    test("guided setup resumes with a pinned reader, prepares JSON and creates just one v1", async (t) => {
+      let ui = workspace(t);
+      ui.click('[data-action="navigate"][data-view="pipelines"]');
+      ui.click('[data-action="setup-start"]');
+      bindProvider(ui, "instruments-reader", "InstrumentsInput");
+      const count = () => ui.saved().definitions.filter(d => d.kind === "Pipeline").length;
+      const initial = count();
+      assert.match(ui.get(".setup-bar").textContent, /Step 4/);
+      assert.equal(ui.saved().version, 0);
+      ui.click('[data-action="setup-pause"]');
+      ui = workspace(t, ui.stored());
+      ui.click('.setup-bar [data-action="setup-step"]');
+      assert.equal(count(), initial);
+      const currentDraft = () => {
+        const m = ui.saved().structure;
+        return m.sessions[m.activeWorkspaceId].contexts[m.activeNamespaceId].draft;
+      };
+      assert.equal(currentDraft().bindings.length, 1);
+      ui.click('.setup-bar [data-step="5"]');
+      ui.click('[data-action="config-save"]');
+      assert.equal(currentDraft().output.format, "JSON");
+      assert.equal(currentDraft().output.mode, "CREATE_NEW");
+      ui.click('.setup-bar [data-action="run-pipeline"]');
+      await finishPreview(ui);
+      assert.match(ui.get(".setup-bar").textContent, /Create pipeline v1/, ui.get(".results-card").textContent.slice(0,500) + ui.get(".setup-bar").textContent);
+      ui.click('.setup-bar [data-action="save-version"]');
+      ui.field("#save-name", "Guided instruments");
+      ui.click('[data-action="confirm-save"]');
+      ui = workspace(t, ui.stored());
+      assert.equal(count(), initial + 1);
+      assert.equal(ui.saved().version, 1);
+      assert.equal(ui.d.querySelector(".setup-bar"), null);
+    });
+
+    test("the shared reader chooser opens CSV and pausing never stores sample text", (t) => {
+      const ui = workspace(t);
+      ui.click('[data-action="navigate"][data-view="pipelines"]');
+      ui.click('[data-action="setup-start"]');
+      ui.click('[data-action="config-new-provider"]');
+      ui.field('[data-config-field="format"]', "CSV");
+      ui.field("#csv-provider-name", "Files.Pending");
+      ui.field("#csv-source-text", "name\\nprivate-sample-763", "input");
+      ui.click('[data-action="setup-pause"]');
+      assert.doesNotMatch(ui.stored(), /private-sample-763/);
+      const again = workspace(t, ui.stored());
+      again.click('.setup-bar [data-action="setup-step"]');
+      assert.equal(again.get("#csv-provider-name").value, "Files.Pending");
+      assert.equal(again.get("#csv-source-text").value, "");
+    });
 
   test("empty namespace has no phantom pipeline and can build a first saved pipeline from a configured reader", async (t) => {
     const ui = workspace(t),
@@ -5682,9 +5780,10 @@ UnifyTests.group("ui");
   test("automatic engine selection records its use case, shape and sizes", async (t) => {
     const ui = workspace(t);
     ui.field("#engine-select", "Automatic");
-    assert.match(ui.get(".summary-items").textContent, /Automatic → SQLite \(SEL-04\)/);
+    assert.match(ui.get(".summary-items").textContent, /Earlier preview/);
     ui.click('[data-action="run-pipeline"]');
     await finishPreview(ui);
+    assert.match(ui.get(".summary-items").textContent, /Automatic → SQLite \(SEL-04\)/);
     const run = ui.saved().runs[0];
     assert.equal(run.selection.mode, "Automatic");
     assert.equal(run.engine, "SQLite");
@@ -5761,7 +5860,7 @@ UnifyTests.group("ui");
 
   test("functional design 0.15: renaming a result rewrites later SQL through the parser and shows it", async (t) => {
     const ui = workspace(t);
-    ui.click('[data-action="select-stage"][data-id="normalize"]');
+    ui.click('[data-action="select-stage"][data-id="join"]');
     ui.field("#panel-stage-output", "CleanHoldings");
     const dialog = ui.get('[role="dialog"]').textContent;
     assert.match(dialog, /Queries updated/);
@@ -5770,7 +5869,7 @@ UnifyTests.group("ui");
     ui.click('[data-action="select-stage"][data-id="query"]');
     const sql = ui.get("#sql-editor").value;
     assert.match(sql, /FROM CleanHoldings AS h/);
-    assert.doesNotMatch(sql, /NormalizedHoldings/);
+    assert.doesNotMatch(sql, /EnrichedHoldings/);
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     assert.equal(ui.rows() > 0, true);
@@ -5809,11 +5908,41 @@ UnifyTests.group("ui");
     );
   });
 
+  test("only a matching full preview can qualify a draft for execution", async (t) => {
+    const ui = workspace(t);
+    const canRun = () => enabled(ui, '[data-action="execute-pipeline"]');
+    assert.equal(canRun(), false);
+    ui.click('[data-action="run-pipeline"]');
+    await finishPreview(ui);
+    assert.ok(canRun());
+    ui.click('[data-action="sort-result"]');
+    assert.ok(canRun());
+    ui.field("#sql-editor", ui.get("#sql-editor").value + " ", "input");
+    assert.equal(canRun(), false);
+    assert.match(ui.get(".results-card").textContent, /Earlier preview/);
+    assert.equal(enabled(ui, '[data-action="export-csv"]'), false);
+    ui.click('[data-action="preview-stage"]');
+    await finishPreview(ui);
+    assert.equal(canRun(), false);
+  });
+
+  test("source caps apply independently to the three bound samples", async (t) => {
+    const ui = workspace(t);
+    ui.click('[data-action="config-runtime"]');
+    ui.field('[data-config-setting="previewLimit"]', "10");
+    ui.click('[data-action="config-save"]');
+    ui.click('[data-action="run-pipeline"]');
+    await finishPreview(ui);
+    assert.match(ui.get(".results-card").textContent, /Holdings 10 of 12.*Instruments 10 of 10.*FxRates 6 of 6/s);
+    assert.match(ui.get(".results-card").textContent, /provisional/i);
+  });
+
   test("executions run as background jobs, can be repeated, and are abandoned by a restart", async (t) => {
     const ui = workspace(t);
     ui.click('[data-action="run-pipeline"]');
     await finishPreview(ui);
     ui.click('[data-action="execute-pipeline"]');
+    ui.click('[data-action="confirm-execution"]');
     const submitted = ui.saved().runs[0];
     assert.equal(submitted.kind, "Execution");
     assert.equal(submitted.status, "Queued");
@@ -5824,10 +5953,18 @@ UnifyTests.group("ui");
     const finished = ui.saved().runs[0];
     assert.equal(finished.status, "Completed");
     assert.equal(finished.destination, "Committed (simulated)");
+      ui.click('[data-action="navigate"][data-view="pipelines"]');
+      ui.click('[data-action="new-pipeline"]');
+      ui.field("#new-pipeline-name", "A different design");
+      ui.click('[data-action="config-save"]');
+      assert.equal(ui.saved().name, "A different design");
     ui.click('[data-action="navigate"][data-view="runs"]');
     ui.get(".list-table tbody tr").click();
     ui.click('[data-action="repeat-run"]');
+    assert.match(ui.get('[role="dialog"]').textContent, /duplicate/i);
+    ui.click('[data-action="confirm-execution"]');
     const repeat = ui.saved().runs[0];
+      assert.equal(repeat.name, finished.name, "repeat pins the original design after opening another pipeline");
     assert.equal(repeat.repeatOf, finished.id);
     assert.equal(repeat.status, "Queued");
     // A reload stands in for the service instance stopping mid-job.
@@ -5851,7 +5988,8 @@ UnifyTests.group("ui");
     assert.ok(row, "abandoned seed run listed");
     assert.match(row.textContent, /Execution.*Abandoned.*Unknown/s);
     row.click();
-    assert.equal(ui.d.querySelector('[data-action="repeat-run"]') !== null, true);
+    assert.equal(enabled(ui, '[data-action="repeat-run"]'), false);
+    assert.match(ui.get('[role="dialog"]').textContent, /unavailable/i);
   });
 
   test("connection settings validation is separate from an explicit, simulated live test", (t) => {
@@ -5993,6 +6131,7 @@ UnifyTests.group("ui");
     assert.equal(ui.get("#engine-select").disabled, false, "engine choice is execution configuration");
     assert.equal(enabled(ui, '[data-action="execute-pipeline"]'), true);
     ui.click('[data-action="execute-pipeline"]');
+    ui.click('[data-action="confirm-execution"]');
     assert.equal(ui.saved().runs[0].kind, "Execution");
     const deadline = Date.now() + 3000;
     while (ui.saved().runs[0].status !== "Completed" && Date.now() < deadline) await wait(25);
@@ -6006,7 +6145,7 @@ UnifyTests.group("ui");
     asRole(ui, "Administrator");
     assert.equal(ui.d.querySelector("[data-role-notice]"), null);
     assert.equal(enabled(ui, '[data-action="run-pipeline"]'), true);
-    assert.equal(enabled(ui, '[data-action="execute-pipeline"]'), true);
+    assert.equal(enabled(ui, '[data-action="execute-pipeline"]'), false, "a stage sample is not a full preview");
     ui.click('[data-action="manage-structure"][data-kind="organisations"]');
     assert.equal(ui.d.querySelector('[data-action="structure-new"]').disabled, false);
   });
@@ -6025,6 +6164,7 @@ UnifyTests.group("ui");
     assert.match(signedOut.get("[data-session-user]").textContent, /Jane Doe/);
     assert.equal(signedOut.get("#role-select").value, "Operator");
     signedOut.click('[data-action="execute-pipeline"]');
+    signedOut.click('[data-action="confirm-execution"]');
     assert.equal(signedOut.saved().runs[0].principal, "jane.doe");
     const reloaded = workspace(t, signedOut.stored());
     assert.equal(reloaded.get("#role-select").value, "Operator");
@@ -6044,12 +6184,14 @@ UnifyTests.group("ui");
       t.after(() => window.UnifyDemo.close());
       const results = await window.UnifyDemo.run({ speed: 0.03 });
       assert.equal(results.length, window.UnifyDemo.scenarios.length, "every scenario ran");
+      const failures = [];
       for (const r of results) {
-        assert.equal(r.error, "", `${r.title}: ${r.error}`);
-        assert.ok(r.checks.length > 0, `${r.title} made checks`);
+        if (r.error) failures.push(r.title + " · " + r.error);
+        else if (!r.checks.length) failures.push(r.title + " made no checks");
         for (const c of r.checks)
-          assert.ok(c.pass, `${r.title} › ${c.label}${c.note ? " (" + c.note + ")" : ""}`);
+          if (!c.pass) failures.push(r.title + " › " + c.label + (c.note ? " (" + c.note + ")" : ""));
       }
+      assert.equal(failures.length, 0, failures.join("\n"));
       const published = JSON.parse(document.getElementById("demo-results").dataset.results);
       assert.equal(published.length, results.length, "results published as data");
       let after = null;
@@ -6079,7 +6221,10 @@ UnifyTests.group("ui");
         window.UnifyApp.page = null;
         window.UnifyDemo.close();
       });
+      document.querySelector('[data-action="run-pipeline"]').click();
+      await finishPreview({ d: document });
       document.querySelector('[data-action="execute-pipeline"]').click();
+      document.querySelector('[data-action="confirm-execution"]').click();
       assert.equal(page.hasActiveJobs(), true);
       const blocked = await window.UnifyDemo.run({ ids: ["catalogue"], speed: 0.03 });
       assert.deepEqual(blocked, []);
@@ -6673,6 +6818,13 @@ UnifyTests.group("ui");
       const total = window.UnifyDemo.scenarios.length;
       assert.match(panel().textContent, new RegExp(total + " scenarios"));
       assert.equal(ticked(), total, "every scenario is ticked at first");
+      demoButton("new").click();
+      const highlights = [...panel().querySelectorAll(".demo-list input:checked")].map(i => i.value);
+      assert.deepEqual(highlights, [
+        "guided", "preview", "limits", "recovery", "reader", "bind", "join-sql",
+        "execute", "roles", "bundle", "workspaces",
+      ], "What’s new selects the updated workflows in tour order");
+      assert.match(panel().querySelector("#demo-caption").textContent, new RegExp(highlights.length + " scenarios selected"));
       demoButton("none").click();
       assert.equal(ticked(), 0);
       demoButton("run").click();
@@ -6696,6 +6848,8 @@ UnifyTests.group("ui");
       const running = window.UnifyDemo.run({ ids: ["catalogue", "signin"], speed: 1 });
       await until(() => document.querySelector(".demo-shield"), "the demo to start");
       assert.equal(demoButton("run").disabled, true);
+      assert.ok(panel().classList.contains("playing"));
+      assert.match(panel().querySelector(".demo-head").textContent, /1 of 2/);
       const again = await window.UnifyDemo.run({ ids: ["signin"] });
       demoButton("pause").click();
       assert.equal(demoButton("pause").textContent, "Resume");
@@ -6714,6 +6868,8 @@ UnifyTests.group("ui");
       assert.match(panel().querySelector(".sum").className, /fail/);
       assert.equal(document.querySelector(".demo-shield"), null, "the shield is removed");
       assert.equal(demoButton("run").disabled, false);
+      assert.ok(!panel().classList.contains("playing"));
+      assert.equal(panel().querySelector("#demo-speed").disabled, false);
       assert.equal(demoButton("pause").disabled, true);
       assert.equal(demoButton("stop").disabled, true);
     });
@@ -6866,12 +7022,15 @@ UnifyTests.group("ui");
       assert.doesNotMatch(toastText(), /Browser storage is unavailable/);
     });
 
-    test("stored data that is not JSON is replaced by the sample design", (t) => {
-      const ui = workspace(t, "{ this is not JSON");
-      assert.match(ui.get("h1").textContent, /Daily holdings enrichment/);
-      assert.equal(ui.rows(), 12);
-      assert.equal(ui.saved().structure.formatVersion, 2, "valid data is stored again");
-    });
+  test("malformed browser storage is never silently replaced", (t) => {
+    current?.stop();
+    for (const raw of ["{ this is not JSON", "", "null", "[]"]) {
+      const store = memoryStorage();
+      store.setItem(STORAGE, raw);
+      assert.throws(() => window.UnifyApp.start({ storage: store }), /stored configuration/);
+      assert.equal(store.getItem(STORAGE), raw);
+    }
+  });
 
     test("a saved organisation structure that is incomplete or has mismatched ownership is refused at start-up and left unchanged", (t) => {
       const base = workspace(t).saved();
@@ -7334,6 +7493,20 @@ UnifyTests.group("ui");
       while (!/Imported|not a Unify/.test(toastText()) && !ui.d.querySelector(".modal") && Date.now() < deadline) await wait(15);
     };
 
+    test("bundle review stops the entire import for missing input dependencies", async (t) => {
+      const ui = workspace(t), files = captureDownloads(t);
+      ui.click('[data-action="versions"]');
+      ui.click('[data-action="export-design"]');
+      const bundle = JSON.parse(await files[0].blob.text());
+      bundle.resources = bundle.resources.filter(r => r.kind !== "Provider");
+      ui.click('[data-action="navigate"][data-view="pipelines"]');
+      const before = ui.saved().definitions.length;
+      await loadBundle(ui, JSON.stringify(bundle));
+      assert.match(ui.get('[role="dialog"]').textContent, /missing reader/);
+      assert.ok(ui.get('[data-action="confirm-bundle-import"]').disabled);
+      assert.equal(ui.saved().definitions.length, before);
+    });
+
     test("a bundle without name clashes imports at once under its own names, including a pipeline saved without bindings", async (t) => {
       const ui = workspace(t),
         files = captureDownloads(t);
@@ -7711,7 +7884,7 @@ UnifyTests.group("ui");
 
     test("workbench: unmatched join records are reported, and Inspect opens the Issues tab", async (t) => {
       const ui = workspace(t);
-      sqlEditor(ui, D.sql.replace("ON h.isin = i.isin", "ON h.portfolio = i.isin"));
+      sqlEditor(ui, D.branchSQL.replace("ON h.isin = i.isin", "ON h.portfolio = i.isin"));
       ui.click('[data-action="run-pipeline"]');
       await finishPreview(ui);
       assert.match(ui.get(".results-message").textContent, /input records did not match a joined dataset/);
@@ -7726,6 +7899,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="navigate"][data-view="catalog"]');
       ui.click('[data-action="definition"][data-id="exposure-query"]');
       ui.click('[data-action="use-query"]');
+      ui.click('[data-action="confirm-replacement"]');
       assert.equal(ui.d.querySelector('[role="dialog"]'), null);
       assert.match(ui.get("h1").textContent, /Daily holdings enrichment/);
       assert.equal(ui.get('[data-action="select-stage"][data-id="query"]').getAttribute("aria-pressed"), "true");
@@ -7741,7 +7915,7 @@ UnifyTests.group("ui");
         ui.click('[data-action="source-toggle"][data-id="holdings"]');
       ui.click('[data-action="insert-field"][data-source="holdings"][data-field="price"]');
       assert.equal(ui.get('[data-action="select-stage"][data-id="query"]').getAttribute("aria-pressed"), "true");
-      assert.match(ui.get("#sql-editor").value, /AS marketValue, h\.price\nFROM NormalizedHoldings/);
+      assert.match(ui.get("#sql-editor").value, /AS marketValue, h\.price\nFROM EnrichedHoldings/);
       assert.match(toastText(ui), /Inserted h\.price\. Use AS/);
     });
 
@@ -7775,7 +7949,7 @@ UnifyTests.group("ui");
       assert.match(toastText(ui), /Local query and input checks passed/);
       assert.match(ui.get("#query-status").textContent, /Prototype checks passed/);
       assert.ok(ui.get("#query-status").classList.contains("valid"));
-      sqlEditor(ui, D.sql.replace("FROM NormalizedHoldings", "FROM MissingDataset"));
+      sqlEditor(ui, D.sql.replace("FROM EnrichedHoldings", "FROM MissingDataset"));
       assert.doesNotMatch(ui.get("#query-status").textContent, /Prototype checks passed/, "an edit clears the check");
       ui.click('[data-action="validate-query"]');
       assert.match(toastText(ui), /MissingDataset/);
@@ -7885,6 +8059,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="run-pipeline"]');
       await finishPreview(ui);
       ui.click('[data-action="execute-pipeline"]');
+      ui.click('[data-action="confirm-execution"]');
       ui.click('[data-action="navigate"][data-view="runs"]');
       const firstRow = () => ui.get(".list-table tbody tr");
       assert.match(firstRow().textContent, /Queued/);
@@ -7895,6 +8070,7 @@ UnifyTests.group("ui");
       // A run dialog open on another page follows the job as well.
       ui.click('[data-action="navigate"][data-view="workspace"]');
       ui.click('[data-action="execute-pipeline"]');
+      ui.click('[data-action="confirm-execution"]');
       const id = ui.saved().runs[0].id;
       ui.click('[data-action="navigate"][data-view="pipelines"]');
       ui.click('[data-action="run-detail"][data-id="' + id + '"]');
@@ -8046,13 +8222,13 @@ UnifyTests.group("ui");
       ui.check('[data-config-query-input="Instruments"]', false);
       ui.check('[data-config-query-input="Instruments"]', true);
       ui.click('.inline-apply [data-action="config-save"]');
-      ui.click('[data-action="select-stage"][data-id="normalize"]');
+      ui.click('[data-action="select-stage"][data-id="join"]');
       ui.field("#panel-stage-output", "CleanHoldings");
       ui.click('[data-action="close-modal"]');
       ui.click('[data-action="select-stage"][data-id="query"]');
       ui.click('[data-action="editor-mode"][data-mode="inputs"]');
       assert.equal(ui.get('[data-config-query-input="CleanHoldings"]').checked, true);
-      assert.equal(ui.d.querySelector('[data-config-query-input="NormalizedHoldings"]'), null);
+      assert.equal(ui.d.querySelector('[data-config-query-input="EnrichedHoldings"]'), null);
     });
 
     test("workbench: a SQL stage whose query cannot be parsed starts with no inputs selected", (t) => {
@@ -8211,6 +8387,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="navigate"][data-view="catalog"]');
       ui.click('[data-action="definition"][data-id="exposure-query"]');
       ui.click('[data-action="use-query"]');
+      ui.click('[data-action="confirm-replacement"]');
       assert.equal(ui.get("#sql-editor").value, D.sql);
     });
 
@@ -8504,6 +8681,26 @@ UnifyTests.group("ui");
       );
     });
 
+    test("a wide mapping can filter changed fields, review a bulk change and undo it", (t) => {
+      const ui = workspace(t);
+      const row = Object.fromEntries(Array.from({length:100}, (_,i) => ["Code" + i, " x "]));
+      jsonReader(ui, "Files.Wide", [row]);
+      ui.click('[data-action="config-analyze"]');
+      const nullable = '[data-config-column="nullable"][data-index="99"]';
+      ui.check(nullable, false);
+      ui.check('[data-config-column="trim"][data-index="99"]', true);
+      ui.field('[data-grid="filter"]', "changed");
+      assert.equal(ui.get("[data-grid-count]").textContent, "1 of 100");
+      assert.match(ui.get('[data-sample-row="99"]').textContent, /→ x$/);
+      ui.click('[data-action="bulk-nullable"]');
+      assert.equal(ui.get(nullable).checked, false);
+      ui.click('[data-action="confirm-replacement"]');
+      assert.equal(ui.get(nullable).checked, true);
+      ui.click('[data-action="undo-edit"]');
+      assert.equal(ui.get(nullable).checked, false);
+      assert.equal(ui.get('[data-config-column="trim"][data-index="99"]').checked, true);
+    });
+
     function csvReader(ui, name, body, fileName) {
       ui.click('[data-action="navigate"][data-view="providers"]');
       ui.click('[data-action="register-provider"]');
@@ -8518,6 +8715,25 @@ UnifyTests.group("ui");
       assert.ok(provider, "CSV reader " + name + " was not saved");
       return provider;
     }
+
+    test("guided CSV registration hands off to a binding and full JSON preview", async (t) => {
+      const ui = workspace(t);
+      ui.click('[data-action="navigate"][data-view="pipelines"]');
+      ui.click('[data-action="setup-start"]');
+      const reader = csvReader(ui, "Files.GuidedCsv", "Code,Quantity\nAlpha,8\nBravo,2", "input.csv");
+      ui.click('.next-step [data-action="bind-provider"]');
+      ui.field("#binding-name", "Entries");
+      ui.field("#binding-alias", "entries");
+      ui.click('[data-action="confirm-binding"]');
+      ui.click('.setup-bar [data-step="5"]');
+      ui.click('[data-action="config-save"]');
+      ui.click('.setup-bar [data-action="run-pipeline"]');
+      await finishPreview(ui);
+      assert.equal(ui.rows(), 2);
+      assert.equal(ui.saved().providers.filter(p => p.id === reader.id).length, 1);
+      assert.match(ui.get(".setup-bar").textContent, /Create pipeline v1/);
+      assert.doesNotMatch(ui.stored(), /Alpha,8/);
+    });
 
     test("reloading a CSV reader's sample from the catalogue starts from this session's sample and accepts only the expected file", async (t) => {
       const ui = workspace(t),
@@ -9413,6 +9629,7 @@ UnifyTests.group("ui");
   async function previewBinding(ui, id) {
     inspectBinding(ui, { id });
     ui.click('[role="dialog"] [data-action="use-source"]');
+    ui.click('[data-action="confirm-replacement"]');
     ui.click('[data-action="preview-stage"]');
     await finishPreview(ui);
     return ui.get(".results-card").textContent;
@@ -9931,7 +10148,7 @@ UnifyTests.group("ui");
       const ui = await previewStored(t, {
         stages: storedStages((stages) => (stageOf(stages, "query").inputs = ["Instruments", "FxRates"])),
       });
-      assert.match(ui.get(".results-card").textContent, /Calculate exposure: Dataset NormalizedHoldings is not declared for this query/);
+      assert.match(ui.get(".results-card").textContent, /Calculate exposure: Dataset EnrichedHoldings is not declared for this query/);
     });
 
     test("pipeline preview reports a stage that rejects records, by stage name", async (t) => {
@@ -10469,6 +10686,7 @@ UnifyTests.group("ui");
       assert.equal(rows(), 0);
       ui.click('[data-action="editor-mode"][data-mode="inputs"]');
       ui.field('.inline-config [data-config-setting="reuseDefinitionId"]', "large-holdings");
+      ui.click('[data-action="confirm-replacement"]');
       ui.click('[data-action="editor-mode"][data-mode="parameters"]');
       assert.equal(rows(), 1);
       assert.equal(ui.get('[data-config-list="parameters"][data-index="0"][data-key="value"]').value, "");
@@ -10528,7 +10746,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="select-stage"][data-id="query"]');
       ui.click('[data-action="editor-mode"][data-mode="inputs"]');
       ui.field('.inline-config [data-config-setting="reuseDefinitionId"]', "exposure-query");
-      for (const name of ["NormalizedHoldings", "Instruments", "FxRates"])
+      for (const name of ["EnrichedHoldings", "FxRates"])
         assert.ok(ui.get('[data-config-query-input="' + name + '"]').checked, name);
       ui.click('[data-action="editor-mode"][data-mode="parameters"]');
       assert.equal(ui.get('[data-config-list="parameters"][data-index="0"][data-key="name"]').value, "minimumUnits");
@@ -10558,6 +10776,7 @@ UnifyTests.group("ui");
       assert.equal(without.d.querySelectorAll('table[aria-label="Transformation rules"] tbody tr').length, 0);
       without.click('[data-action="config-section"][data-section="settings"]');
       without.field('.inline-config [data-config-setting="reuseDefinitionId"]', "legacy-rules");
+      without.click('[data-action="confirm-replacement"]');
       without.click('[data-action="config-section"][data-section="fields"]');
       assert.equal(without.d.querySelectorAll('table[aria-label="Transformation rules"] tbody tr').length, 0);
     });
@@ -10908,7 +11127,7 @@ UnifyTests.group("ui");
 
     // ---- A. Bugs
 
-    test("Restore sample query restores the SQL query stage when another stage is selected, and warns without one", async (t) => {
+    test("Restore sample query restores the SQL query stage when another stage is selected, and is unavailable without one", async (t) => {
       const ui = workspace(t);
       ui.click('[data-action="guide"]');
       ui.click('[data-action="invalid-example"]');
@@ -10916,6 +11135,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="select-stage"][data-id="validate"]');
       ui.click('[data-action="result-tab"][data-tab="results"]');
       ui.click('#result-content [data-action="reset-query"]');
+      ui.click('[data-action="confirm-replacement"]');
       assert.match(toastText(ui), /Sample SQL restored/);
       assert.equal(ui.get(".stage-card.active").dataset.id, "query", "the SQL query stage is selected");
       assert.equal(ui.get("#sql-editor").value, D.sql);
@@ -10925,12 +11145,13 @@ UnifyTests.group("ui");
       const app = workspace(t, withOrphan());
       sourceAndOutputPipeline(app);
       app.field("#source-binding-select", "orphan");
-      app.click('[data-action="validate-query"]');
-      app.click('[data-action="result-tab"][data-tab="results"]');
-      assert.match(app.get("#result-content").textContent, /Resolve the query issue/);
+      assert.equal(app.d.querySelector('[data-action="validate-query"]'), null);
       const before = JSON.stringify(draft(app));
-      app.click('#result-content [data-action="reset-query"]');
-      assert.match(toastText(app), /Open a SQL pipeline before restoring the sample query\./);
+      app.click('[data-action="preview-stage"]');
+      await finishPreview(app);
+      app.click('[data-action="result-tab"][data-tab="results"]');
+      assert.match(app.get("#result-content").textContent, /Preview needs attention/);
+      assert.equal(app.d.querySelector('[data-action="reset-query"]'), null);
       assert.equal(JSON.stringify(draft(app)), before);
     });
 
@@ -11006,6 +11227,7 @@ UnifyTests.group("ui");
       pipelineData(ui);
       ui.click('[data-action="inspect-stage-result"][data-id="join"]');
       ui.click('[role="dialog"] [data-action="query-stage-result"]');
+      ui.click('[data-action="confirm-replacement"]');
       assert.equal(savedStage(ui, added).sql, "SELECT *\nFROM EnrichedHoldings;");
       assert.deepEqual(savedStage(ui, added).inputs, ["EnrichedHoldings"]);
       assert.equal(savedStage(ui, "validate").sql, undefined);
@@ -11038,7 +11260,7 @@ UnifyTests.group("ui");
     });
 
     test("Configure pipeline lets a renamed result be saved: later inputs, queries and the final result follow it", (t) => {
-      const ui = workspace(t);
+      const ui = workspace(t, JSON.stringify({ sql: D.branchSQL }));
       ui.click('[data-action="config-pipeline"]');
       const output = (i) => '[data-config-pipeline="output"][data-index="' + i + '"]';
       // Typing alone changes nothing; the name is applied when committed.
@@ -11065,18 +11287,63 @@ UnifyTests.group("ui");
       assert.equal(savedStage(ui, "output").input, "CheckedExposure");
     });
 
+    test("preview, add a stage and replace with undo are separate input actions", (t) => {
+      const ui = workspace(t);
+      const inspect = () => {
+        ui.click('[data-action="explorer-tab"][data-tab="pipeline"]');
+        ui.click('[data-action="source-detail"][data-id="holdings"]');
+      };
+      const original = clone(savedStage(ui, "query"));
+      inspect();
+      ui.click('[role="dialog"] [data-action="preview-binding"]');
+      assert.ok(ui.get('table[aria-label="Input sample"]'));
+      ui.click('[data-action="close-modal"]');
+      inspect();
+      ui.click('[role="dialog"] [data-action="use-source"]');
+      ui.click('[data-action="close-modal"]');
+      assert.deepEqual(savedStage(ui, "query"), original);
+      inspect();
+      ui.click('[role="dialog"] [data-action="use-source"]');
+      ui.click('[data-action="confirm-replacement"]');
+      assert.notEqual(savedStage(ui, "query").sql, original.sql);
+      ui.click('[data-action="undo-edit"]');
+      assert.deepEqual(savedStage(ui, "query"), original);
+      inspect();
+      ui.click('[role="dialog"] [data-action="add-binding-query"]');
+      assert.equal(draft(ui).stages.length, 7);
+      assert.deepEqual(savedStage(ui, "query"), original);
+    });
+
+    test("the stage picker navigates 25 long names and reveals the selected card", (t) => {
+      const ui = workspace(t);
+      for (let n = 7; n <= 25; n++) {
+        ui.click('[data-action="add-stage"]');
+        ui.click('[data-action="choose-stage-type"][data-kind="Transform"]');
+        ui.field("#panel-stage-name", "Standardise account identifiers and exchange codes " + n);
+      }
+      const picker = ui.get("#stage-picker");
+      assert.equal(picker.options.length, 25);
+      ui.field("#stage-picker", picker.options[21].value);
+      const card = ui.get(".stage-card.active");
+      assert.equal(card.dataset.id, picker.options[21].value);
+      assert.ok(card.getBoundingClientRect().right <= card.parentElement.getBoundingClientRect().right + 1);
+    });
+
     test("a stage tab whose Apply fails its check keeps the edits unapplied and stops preview and stage changes", (t) => {
       const ui = workspace(t);
       ui.click('[data-action="select-stage"][data-id="validate"]');
       ui.click('[data-action="config-section"][data-section="fields"]');
       ui.field('[data-config-list="rules"][data-index="3"][data-key="operation"]', "min");
       ui.field('[data-config-list="rules"][data-index="3"][data-key="value"]', "1000000");
+      assert.match(ui.get('.field-sample.invalid[data-sample-row="3"]').textContent, /units.*below 1000000/);
       const rules = clone(savedStage(ui, "validate").rules);
       ui.click('.inline-apply [data-action="config-save"]');
       assert.match(toastText(ui), /Fix the stage configuration first: Record 1, units/);
       assert.match(ui.get(".inline-apply").textContent, /Unapplied changes/);
       assert.equal(ui.get('[data-config-list="rules"][data-index="3"][data-key="operation"]').value, "min", "the edit is kept");
       assert.match(ui.get(".inline-config .config-error").textContent, /Record 1, units/);
+      ui.click('[data-action="fix-edits"]');
+      assert.equal(ui.d.activeElement, ui.get('[data-config-list="rules"][data-index="3"][data-key="value"]'));
       assert.deepEqual(savedStage(ui, "validate").rules, rules, "the stage is unchanged");
       clearToast();
       key(ui, { key: "Enter", ctrlKey: true });
@@ -11085,6 +11352,13 @@ UnifyTests.group("ui");
       ui.click('[data-action="select-stage"][data-id="query"]');
       assert.match(ui.get(".inline-apply").textContent, /Unapplied changes/, "the stage stays selected");
       assert.ok(ui.get('[data-config-list="rules"][data-index="3"][data-key="value"]'));
+      ui.click('[data-action="park-edits"]');
+      const reload = workspace(t, ui.stored());
+      reload.click('[data-action="resume-edits"]');
+      assert.equal(reload.get('[data-config-list="rules"][data-index="3"][data-key="value"]').value, "1000000");
+      assert.deepEqual(savedStage(reload, "validate").rules, rules);
+      reload.click('[data-action="config-revert"]');
+      assert.equal(reload.d.querySelector('[data-action="resume-edits"]'), null);
     });
 
     test("loading the legacy Instrument enrichment join on a join stage keeps its ISIN key", (t) => {
@@ -11113,6 +11387,7 @@ UnifyTests.group("ui");
       const preview = async () => {
         inspectBinding(ui, { id });
         ui.click('[role="dialog"] [data-action="use-source"]');
+        ui.click('[data-action="confirm-replacement"]');
         ui.click('[data-action="preview-stage"]');
         await finishPreview(ui);
       };
@@ -11318,6 +11593,7 @@ UnifyTests.group("ui");
       const preview = async (id) => {
         inspectBinding(reload, { id });
         reload.click('[role="dialog"] [data-action="use-source"]');
+        reload.click('[data-action="confirm-replacement"]');
         reload.click('[data-action="preview-stage"]');
         await finishPreview(reload);
         return reload.get(".results-card").textContent;
