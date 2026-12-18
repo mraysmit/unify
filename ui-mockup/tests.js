@@ -7,6 +7,7 @@ folder in any modern browser; no server, Node.js, npm or other tooling is
 needed. A results panel is shown beside the live app.
 
   index.html?tests        run every test
+  index.html?tests&desktop  run logic tests and desktop workflows
   index.html?tests=logic  run only the logic tests
   index.html?tests=ui     run only the UI workflow tests
 
@@ -2741,6 +2742,7 @@ UnifyTests.group("logic");
 // Interface workflows
 UnifyTests.group("ui");
 (() => {
+  const desktopOnly = new URLSearchParams(location.search).has("desktop");
   const D = window.UnifyData;
   const STORAGE = "unify-ui-prototype-v1";
 
@@ -2921,7 +2923,7 @@ UnifyTests.group("ui");
     );
   });
 
-    test("workbench actions fit laptop and phone widths and clear the account header", (t) => {
+    test("workbench actions fit the target viewports and clear the account header", (t) => {
       const ui = workspace(t);
       const frame = document.createElement("iframe");
       frame.style.cssText = "position:fixed;left:0;top:0;border:0;visibility:hidden";
@@ -2931,7 +2933,9 @@ UnifyTests.group("ui");
       page.head.append(document.querySelector("style").cloneNode(true));
       page.body.append(ui.get("#app").cloneNode(true));
       const rect = selector => page.querySelector(selector).getBoundingClientRect();
-      for (const [width,height] of [[1600,1000],[1366,768],[1100,800],[390,844]]) {
+      const viewports = [[1600,1000],[1366,768],[1100,800]];
+      if (!desktopOnly) viewports.push([390,844]);
+      for (const [width,height] of viewports) {
         frame.width = width;
         frame.height = height;
         frame.getBoundingClientRect();
@@ -2943,6 +2947,41 @@ UnifyTests.group("ui");
         }
       }
     });
+
+  if (!desktopOnly) test("small screens keep export named, setup steps visible and run outcomes in view", (t) => {
+    const ui = workspace(t);
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;left:0;top:0;border:0;visibility:hidden";
+    document.body.append(frame);
+    t.after(() => frame.remove());
+    const page = frame.contentDocument;
+    page.head.append(document.querySelector("style").cloneNode(true));
+    function checkPage(...selectors) {
+      page.body.replaceChildren(ui.get("#app").cloneNode(true), ui.get("#overlay-root").cloneNode(true));
+      for (const [width, height] of [[390,844], [683,384], [320,256]]) {
+        frame.width = width;
+        frame.height = height;
+        frame.getBoundingClientRect();
+        assert.ok(page.documentElement.scrollWidth <= width, "page overflow at " + width);
+        for (const selector of selectors) {
+          const el = page.querySelector(selector);
+          const box = el.getBoundingClientRect();
+          assert.ok(box.width > 0 && box.left >= 0 && box.right <= width + 1, selector + " clipped at " + width);
+          assert.ok(el.scrollWidth <= el.clientWidth + 1, selector + " overflows at " + width);
+        }
+      }
+    }
+    checkPage('[data-action="export-csv"] span', ".preview-strip");
+    ui.click('[data-action="navigate"][data-view="runs"]');
+    checkPage(".stat-grid", ".run-history", '.run-history [data-label="Status"]', '.run-history [data-label="Destination"]');
+    ui.click(".run-history tbody tr");
+    checkPage(".modal", ".modal-body", ".modal-footer");
+    key(ui, {key: "Escape"});
+    newReader(ui, "JSON", "Files.SmallScreen");
+    ui.click('[data-action="config-example"]');
+    ui.click('[data-action="config-analyze"]');
+    checkPage(".config-navigation", '[data-section="preview"]', ".config-main", '[data-config-setting="schemaId"]');
+  });
 
   test("pipeline binding inspection can open and preview its actual synthetic data", async (t) => {
     const ui = workspace(t);
@@ -3090,6 +3129,7 @@ UnifyTests.group("ui");
       /Reconcile positions/,
     );
     ui.click('[data-action="move-stage-up"]');
+    ui.click('[data-action="confirm-move-stage"]');
     ui.click('[data-action="remove-stage"]');
     ui.click('[data-action="confirm-remove-stage"]');
     assert.equal(ui.d.querySelectorAll(".stage-card").length, 6);
@@ -4851,6 +4891,7 @@ UnifyTests.group("ui");
     // Loading the saved query on the Inputs and result tab replaces the SQL.
     reload.click('[data-action="editor-mode"][data-mode="inputs"]');
     reload.field('[data-config-setting="reuseDefinitionId"]', definition.id);
+    reload.click('[data-action="confirm-replacement"]');
     reload.click('[data-action="config-save"]');
     reload.click('[data-action="preview-stage"]');
     await finishPreview(reload);
@@ -5608,6 +5649,181 @@ UnifyTests.group("ui");
     assert.equal(reload.get("#provider-name").value, "Files.Entry1199");
   });
 
+  test("guided setup survives a reload at each of the six steps without duplicate resources", async (t) => {
+    let ui = workspace(t);
+    const pause = step => {
+      assert.match(ui.get(".setup-bar").textContent, new RegExp("Step " + step + " of 6"));
+      ui.click('.setup-bar [data-action="setup-pause"]');
+      ui = workspace(t, ui.stored());
+      ui.click('.setup-bar [data-action="setup-step"]');
+      assert.match(ui.get(".setup-bar").textContent, new RegExp("Step " + step + " of 6"));
+    };
+    ui.click('[data-action="navigate"][data-view="pipelines"]');
+    ui.click('[data-action="setup-start"]');
+    pause(1);
+    newReader(ui, "JSON", "Files.Resume");
+    pause(2);
+    assert.equal(ui.get("#provider-name").value, "Files.Resume");
+    ui.click('[data-action="config-example"]');
+    ui.click('[data-action="config-analyze"]');
+    ui.click('[data-action="config-save"]');
+    ui.click('.next-step [data-action="bind-provider"]');
+    ui.field("#binding-name", "ResumedInput");
+    pause(3);
+    assert.equal(ui.get("#binding-name").value, "ResumedInput");
+    ui.click('[data-action="confirm-binding"]');
+    pause(4);
+    ui.click('.setup-bar [data-step="5"]');
+    ui.field("#binding-param-0", "resumed.json");
+    pause(5);
+    assert.equal(ui.get("#binding-param-0").value, "resumed.json");
+    ui.click('[data-action="config-save"]');
+    pause(6);
+    ui.click('.setup-bar [data-action="run-pipeline"]');
+    await finishPreview(ui);
+    ui.click('.setup-bar [data-action="save-version"]');
+    ui.field("#save-name", "Resumed transfer");
+    ui.click('[data-action="confirm-save"]');
+    assert.equal(ui.saved().bindings.length, 1);
+    assert.equal(ui.saved().providers.filter(p => p.name === "Files.Resume").length, 1);
+    assert.equal(ui.saved().definitions.filter(d => d.name === "Resumed transfer").length, 1);
+    assert.equal(ui.saved().version, 1);
+  });
+
+  test("guided setup remembers the most recent input and lets the user select either binding", (t) => {
+    let ui = workspace(t);
+    ui.click('[data-action="navigate"][data-view="pipelines"]');
+    ui.click('[data-action="setup-start"]');
+    const first = bindProvider(ui, "instruments-reader", "FirstInput");
+    ui.click('.setup-bar [data-step="1"]');
+    const second = bindProvider(ui, "instruments-reader", "SecondInput");
+    assert.equal(ui.get("#setup-input").value, second);
+    ui.click('.setup-bar [data-step="3"]');
+    assert.equal(ui.get("#binding-name").value, "SecondInput");
+    ui.click('[data-action="confirm-binding"]');
+    ui.field("#setup-input", first);
+    ui.click('.setup-bar [data-action="setup-pause"]');
+    ui = workspace(t, ui.stored());
+    ui.click('.setup-bar [data-action="setup-step"]');
+    assert.equal(ui.get("#setup-input").value, first);
+    ui.click('.setup-bar [data-step="5"]');
+    ui.click('[data-action="config-save"]');
+    assert.equal(ui.get("#setup-input").options.length, 2);
+    ui.click('.setup-bar [data-step="3"]');
+    assert.equal(ui.get("#binding-name").value, "FirstInput");
+  });
+
+  test("guided setup protects parked edits through cancel, reload, resume and explicit discard", (t) => {
+    let ui = workspace(t);
+    ui.click('[data-action="select-stage"][data-id="validate"]');
+    ui.click('[data-action="config-section"][data-section="fields"]');
+    ui.field('[data-config-list="rules"][data-index="3"][data-key="operation"]', "min");
+    const field = '[data-config-list="rules"][data-index="3"][data-key="value"]';
+    ui.field(field, "1000000");
+    ui.click('.inline-apply [data-action="config-save"]');
+    ui.click('[data-action="park-edits"]');
+    ui.click('[data-action="setup-start"]');
+    assert.match(ui.get('[role="dialog"]').textContent, /unapplied stage edits/);
+    key(ui, { key: "Escape" });
+    ui = workspace(t, ui.stored());
+    ui.click('[data-action="setup-start"]');
+    ui.click('[role="dialog"] [data-action="resume-edits"]');
+    assert.equal(ui.get(field).value, "1000000");
+    ui.click('.inline-apply [data-action="config-save"]');
+    ui.click('[data-action="park-edits"]');
+    ui.click('[data-action="setup-start"]');
+    ui.click('[data-action="discard-parked"]');
+    assert.match(ui.get(".setup-bar").textContent, /Step 1/);
+    assert.equal(ui.d.querySelector('[data-action="resume-edits"]'), null);
+  });
+
+  test("typing SQL updates dependencies without losing focus, including unresolved SQL", (t) => {
+    const ui = workspace(t), editor = ui.get("#sql-editor");
+    editor.focus();
+    ui.field("#sql-editor", "SELECT * FROM Instruments", "input");
+    assert.equal(ui.get("[data-stage-inputs]").textContent, "Instruments");
+    assert.equal(ui.d.activeElement, editor);
+    ui.field("#sql-editor", "SELECT * FROM", "input");
+    assert.equal(ui.get("[data-stage-inputs]").textContent, "Unresolved SQL");
+    ui.field("#sql-editor", D.sql, "input");
+    assert.equal(ui.get("[data-stage-inputs]").textContent, "EnrichedHoldings + FxRates");
+  });
+
+  test("a reusable query reviews unsaved SQL and restores the query and parameter after Apply", (t) => {
+    const ui = workspace(t);
+    const custom = D.sql.replace("h.units >= ?", "h.units > ?");
+    ui.field("#sql-editor", custom, "input");
+    ui.field('[name="minimum-units"]', "23");
+    const tab = name => ui.click('[data-action="editor-mode"][data-mode="' + name + '"]');
+    const load = () => ui.field('[data-config-setting="reuseDefinitionId"]', "exposure-query");
+    tab("inputs");
+    load();
+    assert.match(ui.get('[role="dialog"]').textContent, /Calculate exposure.*Portfolio exposure.*minimumUnits/s);
+    key(ui, { key: "Escape" });
+    tab("sql");
+    assert.equal(ui.get("#sql-editor").value, custom);
+    tab("inputs");
+    load();
+    ui.click('[data-action="confirm-replacement"]');
+    ui.click('.inline-apply [data-action="config-save"]');
+    tab("sql");
+    assert.equal(ui.get("#sql-editor").value, D.sql);
+    ui.click('[data-action="undo-edit"]');
+    assert.equal(ui.get("#sql-editor").value, custom);
+    assert.equal(ui.get('[name="minimum-units"]').value, "23");
+  });
+
+  for (const [format, output, rowCount] of [
+    ["JSON", "XML", 10], ["XML", "CSV", 2], ["JDBC", "JSON", 12],
+    ["HTTP JSON", "JDBC", 6], ["View", "JSON", 12],
+  ]) {
+    test("guided setup previews " + format + " to " + output + " and saves the pinned design", async (t) => {
+      const ui = workspace(t);
+      if (format === "JDBC" || output === "JDBC") addJdbcConnection(ui);
+      ui.click('[data-action="navigate"][data-view="pipelines"]');
+      ui.click('[data-action="setup-start"]');
+      if (format === "View") {
+        bindProvider(ui, "exposure-view", "Entries");
+      } else {
+        newReader(ui, format, "Samples.Guided");
+        ui.click('[data-action="config-example"]');
+        ui.click('[data-action="config-analyze"]');
+        ui.click('[data-action="config-save"]');
+        ui.click('.next-step [data-action="bind-provider"]');
+        ui.field("#binding-name", "Entries");
+        ui.click('[data-action="confirm-binding"]');
+      }
+      assert.match(ui.get(".setup-bar").textContent, /Step 4/);
+      ui.click('.setup-bar [data-step="5"]');
+      if (output !== "JSON") ui.field('[data-config-setting="format"]', output);
+      if (output === "JDBC") {
+        ui.field("#config-connection", ui.saved().connections.find(c => c.connector === "JDBC").id);
+        ui.click('[data-action="config-destination-from-input"]');
+      } else ui.field("#binding-param-0", "prepared." + output.toLowerCase());
+      ui.click('[data-action="config-section"][data-section="preview"]');
+      const prepared = ui.get(".config-serialized").textContent;
+      if (output === "JSON") assert.equal(JSON.parse(prepared).length, rowCount);
+      if (output === "XML") assert.equal(new DOMParser().parseFromString(prepared, "application/xml").querySelectorAll("record").length, rowCount);
+      if (output === "CSV") assert.equal(prepared.trim().split("\n").length, rowCount + 1);
+      if (output === "JDBC") assert.match(prepared, /positions/i);
+      ui.click('[data-action="config-save"]');
+      ui.click('.setup-bar [data-action="run-pipeline"]');
+      await finishPreview(ui);
+      assert.equal(ui.rows(), rowCount);
+      assert.match(ui.get(".results-card").textContent, /Destination unchanged/);
+      ui.click('.setup-bar [data-action="save-version"]');
+      ui.field("#save-name", "Guided " + format);
+      ui.click('[data-action="confirm-save"]');
+      const design = ui.saved();
+      assert.equal(design.version, 1);
+      assert.equal(design.bindings.length, 1);
+      assert.equal(design.bindings[0].providerVersion, 1);
+      assert.equal(design.output.format, output);
+      assert.equal(design.output.mode, output === "JDBC" ? "APPEND" : "CREATE_NEW");
+      assert.equal(design.runs[0].kind, "Preview");
+    });
+  }
+
     test("guided setup resumes with a pinned reader, prepares JSON and creates just one v1", async (t) => {
       let ui = workspace(t);
       ui.click('[data-action="navigate"][data-view="pipelines"]');
@@ -5979,8 +6195,119 @@ UnifyTests.group("ui");
     assert.match(restarted.get('[role="dialog"]').textContent, /repeat of/);
   });
 
+  test("saved execution review and the Pipelines row agree when a different draft is open", (t) => {
+    const ui = workspace(t);
+    ui.field("#engine-select", "SQLite");
+    ui.click('[data-action="select-stage"][data-id="output"]');
+    ui.field('[data-config-setting="format"]', "JSON");
+    ui.field("#binding-param-0", "draft.json");
+    ui.click('.inline-apply [data-action="config-save"]');
+    asRole(ui, "Operator");
+    ui.click('[data-action="navigate"][data-view="pipelines"]');
+    const row = ui.get('tr[data-pipeline-id="daily-holdings"]');
+    assert.match(row.textContent, /unsaved.*CSV.*DuckDB/s);
+    row.querySelector('[data-action="run-saved"]').click();
+    const review = ui.get('[role="dialog"]').textContent;
+    assert.match(review, /Saved v3.*DuckDB.*ValidatedExposure.*holdings-enriched.csv/s);
+    assert.doesNotMatch(review, /draft.json|SQLite/);
+    ui.click('[data-action="confirm-execution"]');
+    const run = ui.saved().runs[0];
+    assert.equal(run.engine, "DuckDB");
+    assert.equal(run.output, null);
+    assert.equal(ui.saved().structure.sessions[ui.saved().structure.activeWorkspaceId]
+      .contexts[ui.saved().structure.activeNamespaceId].draft.output.name, "draft.json");
+  });
+
+  test("an Operator cannot dirty the draft by changing the Workbench engine", (t) => {
+    const ui = workspace(t);
+    asRole(ui, "Operator");
+    const previous = ui.stored();
+    ui.field("#engine-select", "SQLite");
+    assert.equal(ui.get("#engine-select").value, "DuckDB");
+    assert.equal(ui.stored(), previous);
+  });
+
+  test("a saved execution cannot borrow missing SQL from the current pipeline", (t) => {
+    const draft = workspace(t);
+    const snapshot = draft.saved();
+    const broken = {
+      id: "missing-query", name: "Missing query", kind: "Pipeline", version: 1,
+      content: JSON.stringify({
+        pipelineId: "missing-query", version: 1, bindings: snapshot.bindings,
+        stages: D.stages, output: snapshot.output,
+      }),
+    };
+    const ui = workspace(t, JSON.stringify({ definitions: [...D.definitions, broken] }));
+    asRole(ui, "Operator");
+    ui.click('[data-action="navigate"][data-view="pipelines"]');
+    const count = ui.saved().runs.length;
+    ui.click('[data-action="run-saved"][data-id="missing-query"]');
+    assert.match(ui.get("#toast-root").textContent, /Missing SQL for Calculate exposure/);
+    assert.equal(ui.d.querySelector('[data-action="confirm-execution"]'), null);
+    assert.equal(ui.saved().runs.length, count);
+  });
+
+  test("execution review keeps Ctrl+Enter local and reports sample limits and the actual dataset", async (t) => {
+    const ui = workspace(t);
+    ui.click('[data-action="config-runtime"]');
+    ui.field('[data-config-setting="previewLimit"]', "10");
+    ui.field('[data-config-setting="resultLimit"]', "4");
+    ui.click('[data-action="config-save"]');
+    ui.click('[data-action="run-pipeline"]');
+    await finishPreview(ui);
+    ui.click('[data-action="execute-pipeline"]');
+    key(ui, { key: "Enter", ctrlKey: true });
+    assert.equal(ui.d.querySelector(".progress-strip"), null, "shortcut must not preview behind the dialog");
+    assert.match(ui.get(".modal").textContent, /ValidatedExposure.*Holdings 10 of 12.*Result capped at 4/s);
+    ui.click('[data-action="confirm-execution"]');
+    assert.equal(ui.saved().runs[0].kind, "Execution");
+  });
+
+  test("draft execution history retains the original target after restart without storing the query", async (t) => {
+    const ui = workspace(t);
+    ui.field("#sql-editor", D.sql.replace(">= ?", "> ?"), "input");
+    ui.click('[data-action="select-stage"][data-id="output"]');
+    ui.field("#binding-param-0", "checked.csv");
+    ui.click('.inline-apply [data-action="config-save"]');
+    ui.click('[data-action="run-pipeline"]');
+    await finishPreview(ui);
+    ui.click('[data-action="execute-pipeline"]');
+    ui.click('[data-action="confirm-execution"]');
+    const run = ui.saved().runs[0];
+    assert.doesNotMatch(JSON.stringify(run), /SELECT |"parameters"|"rows"|credential/i);
+    const again = workspace(t, ui.stored());
+    again.click('[data-action="navigate"][data-view="runs"]');
+    again.get(".list-table tbody tr").click();
+    assert.match(again.get(".modal").textContent, /Draft based on v3.*ValidatedExposure.*checked.csv.*CREATE_NEW/s);
+    assert.match(again.get(".modal").textContent, /sample estimates/i);
+    assert.equal(enabled(again, '[data-action="repeat-run"]'), false);
+  });
+
+  test("failed preview history locates the failing SQL step and distinguishes unstarted work", async (t) => {
+    const ui = workspace(t);
+    ui.field("#sql-editor", "SELECT * FROM MissingData WHERE units > ?", "input");
+    ui.click('[data-action="select-stage"][data-id="output"]');
+    ui.click('[data-action="run-pipeline"]');
+    await finishPreview(ui);
+    assert.match(ui.get(".preview-strip").textContent, /Failed at Calculate exposure/);
+    assert.doesNotMatch(ui.get(".results-summary").textContent, /ValidatedExposure|PortfolioExposure/);
+    ui.click('[data-action="jump-error"]');
+    assert.equal(ui.d.activeElement, ui.get("#sql-editor"));
+    ui.field("#sql-editor", D.sql, "input");
+    assert.match(ui.get(".preview-strip").textContent, /Earlier issue/);
+    assert.equal(ui.saved().runs[0].output, null);
+    assert.ok(ui.saved().runs[0].input > 0);
+    ui.click('[data-action="navigate"][data-view="runs"]');
+    ui.get(".list-table tbody tr").click();
+    const detail = ui.get(".modal");
+    assert.match(detail.textContent, /Full pipeline.*Draft based on v3/s);
+    assert.deepEqual([...detail.querySelectorAll(".history-step small")].map(s => s.textContent),
+      ["Completed", "Completed", "Completed", "Failed", "Not started", "Not started"]);
+  });
+
   test("the seeded history includes an abandoned execution with an unknown outcome", (t) => {
     const ui = workspace(t);
+    asRole(ui, "Operator");
     ui.click('[data-action="navigate"][data-view="runs"]');
     const row = [...ui.d.querySelectorAll(".list-table tbody tr")].find((r) =>
       /DEMO-1037/.test(r.textContent),
@@ -5989,7 +6316,10 @@ UnifyTests.group("ui");
     assert.match(row.textContent, /Execution.*Abandoned.*Unknown/s);
     row.click();
     assert.equal(enabled(ui, '[data-action="repeat-run"]'), false);
+    assert.equal(ui.w.getComputedStyle(ui.get("#toast-root .toast")).visibility, "hidden");
     assert.match(ui.get('[role="dialog"]').textContent, /unavailable/i);
+    assert.match(ui.get(".modal").textContent, /check the destination.*duplicate/i);
+    assert.doesNotMatch(ui.get(".modal").textContent, /repeat it from history/i);
   });
 
   test("connection settings validation is separate from an explicit, simulated live test", (t) => {
@@ -6128,7 +6458,7 @@ UnifyTests.group("ui");
     asRole(ui, "Operator");
     assert.equal(enabled(ui, '[data-action="run-pipeline"]'), false);
     assert.equal(ui.get("#sql-editor").disabled, true);
-    assert.equal(ui.get("#engine-select").disabled, false, "engine choice is execution configuration");
+    assert.equal(ui.get("#engine-select").disabled, true, "the draft engine is an edit, saved execution uses the saved engine");
     assert.equal(enabled(ui, '[data-action="execute-pipeline"]'), true);
     ui.click('[data-action="execute-pipeline"]');
     ui.click('[data-action="confirm-execution"]');
@@ -6542,12 +6872,36 @@ UnifyTests.group("ui");
     assert.equal(empty.d.querySelector('[data-action="stage-settings"]'), null);
   });
 
+  test("SQL dependencies are reviewed before moving or removing a producer, and independent stages move directly", (t) => {
+    const ui = workspace(t);
+    const order = stageNames(ui);
+    ui.click('[data-action="select-stage"][data-id="join"]');
+    ui.click('[data-action="move-stage-down"]');
+    assert.match(ui.get(".modal").textContent, /Calculate exposure.*EnrichedHoldings.*Join instruments/s);
+    key(ui, {key:"Escape"});
+    assert.deepEqual(stageNames(ui), order);
+    ui.click('[data-action="remove-stage"]');
+    assert.match(ui.get(".modal").textContent, /EnrichedHoldings.*Calculate exposure/s);
+    key(ui, {key:"Escape"});
+    ui.click('[data-action="select-stage"][data-id="query"]');
+    ui.field("#sql-editor", "SELECT * FROM", "input");
+    ui.click('[data-action="move-stage-up"]');
+    assert.match(ui.get(".modal").textContent, /unresolved/);
+    key(ui, {key:"Escape"});
+    ui.field("#sql-editor", D.branchSQL, "input");
+    ui.click('[data-action="move-stage-up"]');
+    assert.equal(ui.d.querySelector(".modal"), null);
+    assert.deepEqual(stageNames(ui), ["load", "normalize", "query", "join", "validate", "output"]);
+  });
+
   test("stages move later only between Source and Output, and boundary stages cannot move or be removed", (t) => {
     const ui = workspace(t);
     const order = stageNames(ui);
     assert.deepEqual(order, ["load", "normalize", "join", "query", "validate", "output"]);
     ui.click('[data-action="select-stage"][data-id="normalize"]');
     ui.click('[data-action="move-stage-down"]');
+    assert.match(ui.get(".modal").textContent, /Join instruments.*NormalizedHoldings/);
+    ui.click('[data-action="confirm-move-stage"]');
     assert.deepEqual(stageNames(ui), ["load", "join", "normalize", "query", "validate", "output"]);
     assert.match(ui.get(".page-heading").textContent, /Unsaved changes/);
     // The stage before Output cannot move later; Source and Output cannot move at all.
@@ -6712,6 +7066,11 @@ UnifyTests.group("ui");
     key(ui, { key: "Tab" }, editor);
     assert.equal(editor.value.slice(0, 2), "  ");
     assert.equal(ui.d.activeElement, editor, "focus stays in the editor");
+    const indented = editor.value;
+    assert.ok(key(ui, { key: "Tab", shiftKey: true }, editor), "Shift+Tab can move back");
+    key(ui, { key: "Escape" }, editor);
+    assert.ok(key(ui, { key: "Tab" }, editor), "Escape then Tab can move forward");
+    assert.equal(editor.value, indented);
     assert.match(ui.get(".page-heading").textContent, /Unsaved changes/);
     assert.equal(leave(), true);
   });
@@ -6720,9 +7079,10 @@ UnifyTests.group("ui");
     const ui = workspace(t);
     ui.click('[data-action="select-stage"][data-id="query"]');
     assert.match(ui.get(".page-heading [data-status-badge]").textContent, /^v\d+$/);
+    ui.get("#sql-editor").focus();
     ui.field("#sql-editor", ui.get("#sql-editor").value + " ", "input");
     assert.equal(ui.get(".page-heading [data-status-badge]").textContent, "Unsaved changes");
-    assert.equal(ui.d.activeElement === ui.get("#sql-editor") || ui.d.activeElement === ui.d.body, true);
+    assert.equal(ui.d.activeElement, ui.get("#sql-editor"));
   });
 
   test("Run history opens a run's details from its row by click or by Enter", (t) => {
@@ -8313,6 +8673,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="run-pipeline"]');
       await finishPreview(ui);
       const headers = [...ui.d.querySelectorAll('table[aria-label="Preview data"] thead th')].map((th) => th.textContent);
+      assert.equal(enabled(ui, '[data-action="execute-pipeline"]'), false);
       assert.ok(headers.some((h) => /Price/.test(h)), "the raw holdings are shown: " + headers.join("|"));
       assert.ok(!headers.some((h) => /Market value/.test(h)));
     });
@@ -8699,6 +9060,12 @@ UnifyTests.group("ui");
       ui.click('[data-action="undo-edit"]');
       assert.equal(ui.get(nullable).checked, false);
       assert.equal(ui.get('[data-config-column="trim"][data-index="99"]').checked, true);
+      ui.field('[data-grid="filter"]', "all");
+      const move = ui.get('[data-action="config-move-row"][data-index="99"][data-direction="-1"]');
+      move.focus();
+      move.click();
+      assert.equal(ui.d.activeElement.dataset.index, "98");
+      assert.match(ui.d.activeElement.getAttribute("aria-label"), /Code99/);
     });
 
     function csvReader(ui, name, body, fileName) {
@@ -8714,6 +9081,57 @@ UnifyTests.group("ui");
       const provider = ui.saved().providers.find((p) => p.name === name);
       assert.ok(provider, "CSV reader " + name + " was not saved");
       return provider;
+    }
+
+    for (const guided of [false, true]) {
+      test((guided ? "guided" : "direct") + " CSV to JSON from an empty namespace preserves both sample records", async (t) => {
+        const ui = workspace(t);
+        const ns = addStructure(ui, "namespaces", "First transfer");
+        chooseNamespace(ui, ns.id);
+        ui.click('[data-action="navigate"][data-view="pipelines"]');
+        if (guided) ui.click('[data-action="setup-start"]');
+        csvReader(ui, "Files.Positions", "Code,Quantity\nAlpha,8\nBravo,2", "positions.csv");
+        ui.click('.next-step [data-action="bind-provider"]');
+        ui.field("#binding-name", "Positions");
+        ui.click('[data-action="config-new-connection"]');
+        ui.field("#new-source-name", "Position files");
+        ui.field("#new-source-location", "./positions");
+        ui.click('[data-action="confirm-source"]');
+        assert.equal(ui.get("#binding-name").value, "Positions");
+        ui.click('[data-action="confirm-binding"]');
+        if (guided) {
+          ui.click('.setup-bar [data-step="5"]');
+        } else {
+          ui.click('[data-action="new-pipeline"]');
+          ui.field("#new-pipeline-name", "Transfer", "input");
+          ui.click('[data-action="config-save"]');
+          ui.click('[data-action="select-stage"][data-id="output"]');
+          ui.field('[data-config-setting="format"]', "JSON");
+          ui.field("#binding-param-0", "output.json");
+        }
+        ui.click('[data-action="config-save"]');
+        ui.click('[data-action="run-pipeline"]');
+        await finishPreview(ui);
+        assert.equal(ui.rows(), 2);
+        assert.match(ui.get(".results-card").textContent, /Alpha.*8.*Bravo.*2/s);
+        ui.click('[data-action="review-output"]');
+        const records = JSON.parse(ui.get(".config-serialized").textContent);
+        assert.deepEqual(records.map(r => [r.Code, Number(r.Quantity)]), [["Alpha", 8], ["Bravo", 2]]);
+        ui.click('[data-action="config-back"]');
+        ui.click('[data-action="save-version"]');
+        ui.field("#save-name", "Transfer");
+        ui.click('[data-action="confirm-save"]');
+        const saved = ui.saved();
+        assert.equal(saved.providers.length, 1);
+        assert.equal(saved.connections.length, 1);
+        assert.equal(saved.bindings.length, 1);
+        assert.equal(saved.definitions.filter(d => d.kind === "Pipeline").length, 1);
+        assert.equal(saved.version, guided ? 1 : 2);
+        assert.equal(saved.output.format, "JSON");
+        assert.equal(saved.runs.length, 1);
+        assert.equal(saved.runs[0].kind, "Preview");
+        assert.doesNotMatch(ui.stored(), /Alpha,8/);
+      });
     }
 
     test("guided CSV registration hands off to a binding and full JSON preview", async (t) => {
@@ -9318,7 +9736,7 @@ UnifyTests.group("ui");
     assert.match(ui.get('[role="dialog"]').textContent, /Seed history is illustrative/);
   });
 
-  test("a run without recorded stages lists six stages and names stages beyond the sample as transformation stages", (t) => {
+  test("history never substitutes demo stages for runs with missing stage names", (t) => {
     // Runs stored by earlier versions of the prototype have no stepCount or stageNames.
     const legacy = { ...D.seedRuns[0], id: "DEMO-LEGACY" };
     delete legacy.stepCount;
@@ -9327,10 +9745,12 @@ UnifyTests.group("ui");
     ui.click('[data-action="navigate"][data-view="runs"]');
     ui.click('[data-action="run-detail"][data-id="DEMO-LEGACY"]');
     const steps = () => [...ui.d.querySelectorAll('[role="dialog"] .history-step span')].map((s) => s.textContent);
-    assert.deepEqual(steps(), D.stages.map((s) => s.name));
+    assert.deepEqual(steps(), []);
+    assert.match(ui.get(".modal").textContent, /progress were not recorded/);
     ui.click('[role="dialog"] .modal-footer [data-action="close-modal"]');
     ui.click('[data-action="run-detail"][data-id="DEMO-LONG"]');
-    assert.deepEqual(steps(), [...D.stages.map((s) => s.name), "Transformation stage", "Transformation stage"]);
+    assert.deepEqual(steps(), []);
+    assert.match(ui.get(".modal").textContent, /progress were not recorded/);
   });
 
   test("result row details show NULL values and an aggregate row's contributor count", async (t) => {
@@ -10641,6 +11061,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="config-section"][data-section="fields"]');
       assert.ok(ui.get('table[aria-label="Join key pairs"]'));
       ui.click('.inspector [data-action="move-stage-up"]');
+      ui.click('[data-action="confirm-move-stage"]');
       assert.match(ui.get(".inline-config .config-error").textContent, /Unknown dataset “NormalizedHoldings”/);
       assert.equal(ui.d.querySelector('table[aria-label="Join key pairs"]'), null);
     });
@@ -10682,6 +11103,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="select-stage"][data-id="query"]');
       ui.click('[data-action="editor-mode"][data-mode="inputs"]');
       ui.field('.inline-config [data-config-setting="reuseDefinitionId"]', "instrument-list");
+      ui.click('[data-action="confirm-replacement"]');
       ui.click('[data-action="editor-mode"][data-mode="parameters"]');
       assert.equal(rows(), 0);
       ui.click('[data-action="editor-mode"][data-mode="inputs"]');
@@ -10746,6 +11168,7 @@ UnifyTests.group("ui");
       ui.click('[data-action="select-stage"][data-id="query"]');
       ui.click('[data-action="editor-mode"][data-mode="inputs"]');
       ui.field('.inline-config [data-config-setting="reuseDefinitionId"]', "exposure-query");
+      ui.click('[data-action="confirm-replacement"]');
       for (const name of ["EnrichedHoldings", "FxRates"])
         assert.ok(ui.get('[data-config-query-input="' + name + '"]').checked, name);
       ui.click('[data-action="editor-mode"][data-mode="parameters"]');

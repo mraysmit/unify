@@ -9,6 +9,7 @@ Runs the UI mockup's in-browser tests (`ui-mockup/index.html?tests`) in headless
 
 ```powershell
 ./run-ui-mockup-tests.ps1            # all tests
+./run-ui-mockup-tests.ps1 -Desktop   # logic and desktop/laptop workflows
 ./run-ui-mockup-tests.ps1 logic      # or: ui
 ./run-ui-mockup-tests.ps1 -All       # list every test, not only failures
 ```

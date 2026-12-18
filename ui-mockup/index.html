@@ -1597,9 +1597,11 @@ Version 1.4.0
       }
       .issue-meta {
         font-size: 12px;
-        color: #94a1b3;
+        color: var(--muted);
         margin-top: 6px;
       }
+      .issue-row .btn { margin-top: 8px; }
+      .summary-error { display: inline-flex; align-items: center; gap: 5px; color: var(--red); }
       .log-line {
         display: grid;
         grid-template-columns: 80px 100px 1fr;
@@ -1831,6 +1833,15 @@ Version 1.4.0
         margin-left: auto;
         font-size: 12px;
       }
+      .modal-body:has(.run-summary) { gap: 10px; }
+      .run-summary ~ .source-detail-grid { padding-block: 4px; }
+      .run-summary ~ .history-step { padding-block: 7px; }
+      .run-summary ~ .history-step.failed .icon { color: var(--red); }
+      .run-summary ~ .history-step.pending .icon { color: var(--muted); }
+      @media (min-width: 950px) and (max-width: 1450px) {
+        .run-history th, .run-history td { padding-inline: 8px; }
+        .run-history .run-name { display: block; max-width: 220px; white-space: normal; overflow-wrap: anywhere; }
+      }
       .source-detail-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -2023,6 +2034,7 @@ Version 1.4.0
         max-width: calc(100vw - 40px);
         animation: toast-in 0.2s ease;
       }
+      #overlay-root:not(:empty) + #toast-root .prior-toast { visibility: hidden; }
       .toast .icon {
         width: 17px;
         height: 17px;
@@ -2384,9 +2396,6 @@ Version 1.4.0
         }
         .summary-items {
           gap: 9px;
-        }
-        .results-tools .btn span {
-          display: none;
         }
         .results-tabs .tab {
           font-size: 13px;
@@ -3398,10 +3407,10 @@ Version 1.4.0
         .config-navigation {
           position: static;
           display: flex;
-          overflow: auto;
+          flex-wrap: wrap;
         }
         .config-navigation button {
-          white-space: nowrap;
+          white-space: normal;
         }
         .config-main {
           padding: 18px;
@@ -4395,6 +4404,9 @@ Version 1.4.0
       .next-step, .setup-bar { padding: 12px 16px; border: 1px solid #b8cceb; border-radius: 9px; background: var(--blue-soft); margin-bottom: 14px; }
       .next-step strong, .setup-bar strong { margin-right: auto; }
       .setup-note { flex-basis: 100%; font-size: 13px; overflow-wrap: anywhere; }
+      .setup-bar label, #setup-input { max-width: 100%; min-width: 0; }
+      .editor-status { flex-wrap: wrap; height: auto; min-height: 32px; }
+      .modal-footer { flex-wrap: wrap; }
       .stage-work { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
       .editor-layout { align-items: start; }
       .results-tools { margin-left: auto; }
@@ -4451,6 +4463,39 @@ Version 1.4.0
         .stage-summary details { margin-left: 0; }
         .code-wrap { height: 200px; }
         .card:has(.list-table) { overflow-x: auto; }
+        /* Keep the outcome in the first screenful of each run on narrow displays. */
+        .run-history, .run-history tbody { display: block; min-width: 0; }
+        .run-history thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+        .run-history tr[data-action] {
+          display: grid; grid-template-columns: minmax(0, 1fr) auto;
+          padding: 10px; border-bottom: 1px solid var(--line);
+        }
+        .run-history tr[data-action] td {
+          padding: 4px; border: 0; white-space: normal; overflow-wrap: anywhere;
+        }
+        .run-history td:first-child { grid-column: 1; }
+        .run-history td:last-child { grid-column: 2; grid-row: 1; }
+        .run-history td:not(:first-child, :last-child) {
+          grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between;
+        }
+        .run-history td[data-label]::before { content: attr(data-label); color: var(--muted); }
+        .run-history td:nth-child(3) { grid-row: 2; }
+        .run-history td:nth-child(8) { grid-row: 3; }
+        .run-history td:nth-child(2) { display: none; }
+        .modal-body .right-split, .history-step, .detail-field { flex-wrap: wrap; }
+        .modal-body, .modal-header { overflow-wrap: anywhere; }
+        .config-section-title .form-label { min-width: 0; max-width: 100%; }
+        .setup-bar .btn, .config-main > .btn, .field-tools .btn, .modal-footer .btn {
+          white-space: normal; max-width: 100%;
+        }
+      }
+      @media (max-width: 360px) {
+        .stat-grid, .source-detail-grid { grid-template-columns: minmax(0, 1fr); }
+        .config-main, .setup-bar, .modal-body, .modal-footer { padding: 10px; }
+        .config-main .btn { white-space: normal; max-width: 100%; }
+      }
+      @media (max-height: 480px) {
+        .modal-footer { position: static; }
       }
     </style>
   </head>
@@ -7493,7 +7538,7 @@ Version 1.4.0
             text: "Every preview and execution in this namespace, newest first. Only the latest 40 runs are kept.",
             steps: [
               "Click a run for its input and result counts, destination outcome, engine selection and stage progress.",
-              "Repeat run (in the run's details) resubmits the pipeline as a new run.",
+              "Repeat original run opens a review while the original target is still available in this tab. Check an unknown destination outcome before considering another write.",
             ],
             note: "A job still queued or running when the app stopped is marked Abandoned and is never restarted. Its destination is Unknown if it was publishing, otherwise Not started.",
           },
@@ -7832,7 +7877,6 @@ Version 1.4.0
           if (!scope) return;
           for (const field of scope.querySelectorAll("input, textarea, select")) {
             if (field.id === "stage-picker" || /search/i.test(field.id) || field.id === "catalogue-connector") continue;
-            if (field.id === "engine-select" && allowed("execute")) continue;
             field.disabled = true;
           }
         }
@@ -8669,6 +8713,7 @@ Version 1.4.0
         function stampPreview(scope, dataset) {
           state.resultLabel = dataset;
           state.preview = {
+            coverage: state.result.qualifications.join(" "),
             scope, dataset, revision: state.revision, at: Date.now(),
             pipeline: state.pipelineId, workspace: scopeModel.activeWorkspaceId,
             namespace: scopeModel.activeNamespaceId, version: state.version,
@@ -8686,12 +8731,17 @@ Version 1.4.0
         function canExecute() {
           return !state.running && (state.session?.role === "Operator"
             ? state.definitions.some(d => d.kind === "Pipeline" && d.id === state.pipelineId)
-            : currentSample() && state.preview.scope === "Full pipeline");
+            : currentSample() && state.preview.scope === "Full pipeline" && state.stages.at(-1)?.kind === "Output");
         }
         function previewStatus() {
           if (state.running) return "Preview running";
           if (!state.result) return "Not previewed yet";
-          if (!state.result.ok) return "Preview needs attention";
+          if (!state.result.ok) {
+            const problem = state.result.issues[0];
+            if (problem?.revision != null && problem.revision !== state.revision)
+              return "Earlier issue · Preview again";
+            return problem?.stage ? "Failed at " + problem.stage : "Preview needs attention";
+          }
           return currentSample() ? state.preview.scope + " · " + state.result.rows.length + " rows" : "Earlier preview · Preview again";
         }
         function invalidatePreview() {
@@ -8889,7 +8939,7 @@ Version 1.4.0
           const s = selected(), inputs = reads(s), downstream = consumers(s);
           return `<div class="stage-summary"><select aria-label="Go to stage" id="stage-picker">${state.stages.map((item, i) =>
             `<option value="${E(item.id)}" ${item === s ? "selected" : ""}>${i+1}. ${E(item.name)}</option>`).join("")}</select>
-            <span>Reads <b>${E(inputs.join(" + ") || "Unresolved SQL")}</b> → ${E(s.output)}</span>
+            <span>Reads <b data-stage-inputs>${E(inputs.join(" + ") || "Unresolved SQL")}</b> → ${E(s.output)}</span>
             <details><summary>Dependencies</summary>Used by ${E(downstream.map(x => x.name).join(", ") || (s.kind === "Output" ? "the destination" : "no later stage"))}</details></div>`;
         }
         function pipelineFlow() {
@@ -8901,7 +8951,7 @@ Version 1.4.0
             sqlMode = ["inputs", "parameters"].includes(state.editorMode) ? state.editorMode : "sql",
             isSQL = s.kind === "SQL query",
             sql = isSQL ? stageSQL(s) : "";
-          return `<section class='card editor-card' aria-label='Stage editor'><div class="preview-strip"><span role="status" data-preview-state>${previewStatus()}</span>${button("inspect-issues", "Issues (" + (state.result?.issues?.length || 0) + ")", "warning", "small subtle")}${isSQL ? button("validate-query", "Check against sample", "shield", "small") : ""}${button("preview-stage","Preview stage","play","small primary",state.running ? "disabled" : "")}</div><div class='editor-toolbar'><div class='editor-tabs'>${isSQL ? [["sql", "SQL"], ["inputs", "Inputs and result"], ["parameters", "Parameters"]].map(([mode, label]) => `<button class='tab ${sqlMode === mode ? "active" : ""}' data-action='editor-mode' data-mode='${mode}' aria-pressed='${sqlMode === mode}'>${label}</button>`).join("") : inline ? inlineTabs(s, inline) : ""}</div><div class='editor-tools'>${button("stage-settings", "Stage settings", "sliders", "small subtle stage-settings-button")}${isSQL && sqlMode === "sql" ? `${tiny("format-query", "Format SQL", "sliders")}${tiny("reset-query", "Restore sample SQL", "refresh")}` : ""}${s.kind === "Output" ? button("review-output", "Review output", "eye", "small subtle") : ""}${tiny("expand-editor", state.editorExpanded ? "Restore layout" : "Expand editor", "expand", `aria-pressed='${!!state.editorExpanded}'`)}</div></div>${isSQL ? (sqlMode === "sql" ? `<div class='code-wrap'><div class='line-numbers' id='line-numbers' aria-hidden='true'></div><div class='editor-surface'><pre class='code-highlight' id='code-highlight' aria-hidden='true'></pre><textarea id='sql-editor' spellcheck='false' autocapitalize='off' autocomplete='off' wrap='off' aria-label='SQL query editor' ${state.running ? "readonly" : ""}>${E(sql)}</textarea></div></div>` : inlineBody(inline, sqlMode === "inputs" ? configurationSettings() : configParameterGrid(inline.parameters) + configSchemaSelect("Expected result schema", "resultSchemaId", inline.settings.resultSchemaId))) : inline ? inlineBody(inline, inline.section === "input" ? sourceInputTab(s, inline) : inline.section === "fields" ? configurationFields() : configurationSettings()) : stageConfiguration(s)}<div class='editor-status'><span id='query-status' class='${state.checked ? "valid" : ""}'>${icon(state.checked ? "circleCheck" : "code")}${state.checked ? "Prototype checks passed" : "Portable SQL profile v1 · sample execution"}</span><span>${isSQL ? "Ctrl + Enter to preview" : E(s.output)} · ${isSQL ? sql.split("\n").length + " lines" : "v" + s.version}</span></div></section>`;
+          return `<section class='card editor-card' aria-label='Stage editor'><div class="preview-strip"><span role="status" data-preview-state>${previewStatus()}</span>${button("inspect-issues", "Issues (" + (state.result?.issues?.length || 0) + ")", "warning", "small subtle")}${isSQL ? button("validate-query", "Check against sample", "shield", "small") : ""}${button("preview-stage","Preview stage","play","small primary",state.running ? "disabled" : "")}</div><div class='editor-toolbar'><div class='editor-tabs'>${isSQL ? [["sql", "SQL"], ["inputs", "Inputs and result"], ["parameters", "Parameters"]].map(([mode, label]) => `<button class='tab ${sqlMode === mode ? "active" : ""}' data-action='editor-mode' data-mode='${mode}' aria-pressed='${sqlMode === mode}'>${label}</button>`).join("") : inline ? inlineTabs(s, inline) : ""}</div><div class='editor-tools'>${button("stage-settings", "Stage settings", "sliders", "small subtle stage-settings-button")}${isSQL && sqlMode === "sql" ? `${tiny("format-query", "Format SQL", "sliders")}${tiny("reset-query", "Restore sample SQL", "refresh")}` : ""}${s.kind === "Output" ? button("review-output", "Review output", "eye", "small subtle") : ""}${tiny("expand-editor", state.editorExpanded ? "Restore layout" : "Expand editor", "expand", `aria-pressed='${!!state.editorExpanded}'`)}</div></div>${isSQL ? (sqlMode === "sql" ? `<div class='code-wrap'><div class='line-numbers' id='line-numbers' aria-hidden='true'></div><div class='editor-surface'><pre class='code-highlight' id='code-highlight' aria-hidden='true'></pre><textarea id='sql-editor' spellcheck='false' autocapitalize='off' autocomplete='off' wrap='off' aria-label='SQL query editor' aria-describedby='sql-keys' ${state.running ? "readonly" : ""}>${E(sql)}</textarea></div></div>` : inlineBody(inline, sqlMode === "inputs" ? configurationSettings() : configParameterGrid(inline.parameters) + configSchemaSelect("Expected result schema", "resultSchemaId", inline.settings.resultSchemaId))) : inline ? inlineBody(inline, inline.section === "input" ? sourceInputTab(s, inline) : inline.section === "fields" ? configurationFields() : configurationSettings()) : stageConfiguration(s)}<div class='editor-status'><span id='query-status' class='${state.checked ? "valid" : ""}'>${icon(state.checked ? "circleCheck" : "code")}${state.checked ? "Prototype checks passed" : "Portable SQL profile v1 · sample execution"}</span><span id="sql-keys">${isSQL ? "Ctrl + Enter to preview · Esc then Tab to leave" : E(s.output)} · ${isSQL ? sql.split("\n").length + " lines" : "v" + s.version}</span></div></section>`;
         }
         function highlight() {
           const textarea = document.getElementById("sql-editor"),
@@ -9168,7 +9218,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             )
             .join(
               "",
-            )}</div><div class='results-tools'>${button("export-csv", "Export table as CSV", "download", "small subtle", currentSample() ? "" : "disabled")}</div></div>${state.running ? `<div class='progress-strip'><span class='spinner' aria-hidden='true'></span><span role='status'>${E(state.running.status)} · stage ${Math.min(state.running.completed.length + 1, state.running.total)} of ${state.running.total} · local preview</span><div class='progress-track'><div class='progress-fill' style='width:${Math.round((state.running.completed.length / state.running.total) * 100)}%'></div></div>${button("cancel-run", "Cancel", "stop", "small subtle")}</div>` : ""}<div class='results-summary'><div class='summary-items'><span class='summary-good'>${icon(!r ? "info" : r.ok ? "circleCheck" : "warning")} <span data-preview-state>${previewStatus()}</span></span><span>${E(state.resultLabel)}</span>${state.preview ? `<span>${E(state.preview.scope)} · ${state.preview.version ? 'v' + state.preview.version : 'Unsaved draft'} · ${new Date(state.preview.at).toLocaleTimeString()}</span>` : ""}<span>${E(state.preview && !currentSample() ? state.preview.engine : engineLabel())} · demo</span></div><span>Destination unchanged</span></div>${r && !r.ok ? `<div class='results-message error'>${icon("warning")} ${E(issues[0].message)}</div>` : r?.unmatched && state.resultTab === "results" ? `<div class='results-message'>${icon("info")} ${r.unmatched} input records did not match a joined dataset.${button("show-issues", "Inspect", "eye", "small subtle")}</div>` : ""}${r?.qualifications?.length ? `<div class='results-message sample-coverage'>${E(r.qualifications.join(" "))}</div>` : ""}<div id='result-content'>${resultContent()}</div></section>`;
+            )}</div><div class='results-tools'>${button("export-csv", "Export table as CSV", "download", "small subtle", currentSample() ? "" : "disabled")}</div></div>${state.running ? `<div class='progress-strip'><span class='spinner' aria-hidden='true'></span><span role='status'>${E(state.running.status)} · stage ${Math.min(state.running.completed.length + 1, state.running.total)} of ${state.running.total} · local preview</span><div class='progress-track'><div class='progress-fill' style='width:${Math.round((state.running.completed.length / state.running.total) * 100)}%'></div></div>${button("cancel-run", "Cancel", "stop", "small subtle")}</div>` : ""}<div class='results-summary'><div class='summary-items'><span class='${r && !r.ok ? "summary-error" : "summary-good"}'>${icon(!r ? "info" : r.ok ? "circleCheck" : "warning")} <span data-preview-state>${previewStatus()}</span></span>${r?.ok ? `<span>${E(state.resultLabel)}</span>` : ""}${state.preview ? `<span>${E(state.preview.scope)} · ${state.preview.version ? 'v' + state.preview.version : 'Unsaved draft'} · ${new Date(state.preview.at).toLocaleTimeString()}</span>` : ""}<span>${E(state.preview && !currentSample() ? state.preview.engine : engineLabel())} · demo</span></div><span>Destination unchanged</span></div>${r && !r.ok ? `<div class='results-message error'>${icon("warning")} ${E(issues[0].message)}</div>` : r?.unmatched && state.resultTab === "results" ? `<div class='results-message'>${icon("info")} ${r.unmatched} input records did not match a joined dataset.${button("show-issues", "Inspect", "eye", "small subtle")}</div>` : ""}${r?.qualifications?.length ? `<div class='results-message sample-coverage'>${E(r.qualifications.join(" "))}</div>` : ""}<div id='result-content'>${resultContent()}</div></section>`;
         }
         function resultContent() {
           const r = state.result;
@@ -9227,7 +9277,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             ? issues
                 .map(
                   (issue) =>
-                    `<div class='issue-row ${issue.severity === "warning" ? "" : "error"}'>${icon(issue.severity === "warning" ? "info" : "warning")}<div><strong>${E(issue.stage || "Preview")}</strong><p>${E(issue.message)}</p><div class='issue-meta'>${issue.field ? "Field: " + E(issue.field) + " · " : ""}${issue.severity === "warning" ? (issue.record != null ? "Record skipped" : "No rows rejected") : "Destination not started"}</div></div></div>`,
+                    `<div class='issue-row ${issue.severity === "warning" ? "" : "error"}'>${icon(issue.severity === "warning" ? "info" : "warning")}<div><strong>${E(issue.stage || "Preview")}</strong><p>${E(issue.message)}</p><div class='issue-meta'>${issue.field ? "Field: " + E(issue.field) + " · " : ""}${issue.severity === "warning" ? (issue.record != null ? "Record skipped" : "No rows rejected") : "Destination not started"}</div>${issue.stageId && state.stages.some(s => s.id === issue.stageId) ? button("jump-error", "Go to " + E(issue.stage), "edit", "small", `data-id="${E(issue.stageId)}"`) : ""}</div></div>`,
                 )
                 .join("")
             : `<div class='empty-state'>${icon("circleCheck")}<h3>No issues in this sample</h3><p>A preview checks sample data, not every record in a future source.</p></div>`;
@@ -9306,11 +9356,39 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             `<div class='empty-state card'><h3>No matching definitions</h3><p>Choose another type or search term.</p></div>`
           );
         }
+        function runVersion(run) {
+          if (run.version === 0) return "New unsaved draft";
+          return (run.origin || "Pipeline") + " v" + run.version;
+        }
+        function runError(run) {
+          // Older snapshots recommended replay even when the original target was gone.
+          return String(run.error).replace(/; repeat it from history if needed\.$/, ".");
+        }
+        function runOutput(run) {
+          if (run.output == null) return "Unavailable";
+          return E(run.output) + (runKind(run) === "Execution" ? " (sample)" : "");
+        }
+        function stageProgress(run) {
+          if (!run.stageNames?.length)
+            return "<p>Individual stage names and progress were not recorded for this run.</p>";
+          return run.stageNames.map((name, i) => {
+            let status = "Unknown";
+            if (run.status === "Completed" || i < run.completedSteps) status = "Completed";
+            else if (run.status === "Queued") status = "Queued";
+            else if (Number.isInteger(run.completedSteps))
+              status = i === run.completedSteps ? run.status : "Not started";
+            const glyph = status === "Completed" ? "circleCheck" : status === "Failed" ? "warning" : "clock";
+            const tone = status === "Failed" ? "failed" : status === "Completed" ? "complete" : "pending";
+            return `<div class="history-step ${tone}">${icon(glyph)}<span>${E(name)}</span><small>${E(status)}</small></div>`;
+          }).join("");
+        }
         function runsPage() {
-          return `${heading("Run history", "Inspect outcomes, stage diagnostics, and the definitions used for each run.", button("open-workspace", "Open workbench", "code"))}<div class='stat-grid'><div class='stat-box'><p>Demonstration runs</p><strong>${state.runs.length}</strong></div><div class='stat-box'><p>Queued or running</p><strong>${state.runs.filter((r) => r.status === "Queued" || r.status === "Running").length}</strong></div><div class='stat-box'><p>Completed</p><strong>${state.runs.filter((r) => r.status === "Completed").length}</strong></div><div class='stat-box'><p>Failed or abandoned</p><strong>${state.runs.filter((r) => r.status === "Failed" || r.status === "Abandoned").length}</strong></div><div class='stat-box'><p>Cancelled</p><strong>${state.runs.filter((r) => r.status === "Cancelled").length}</strong></div></div><div class='card' style='overflow:auto'><table class='list-table'><thead><tr><th>Operation</th><th>Kind</th><th>Status</th><th>Engine</th><th>Result rows</th><th>Started</th><th>Submitted by</th><th>Destination</th><th></th></tr></thead><tbody>${state.runs.map((r) => `<tr data-action='run-detail' data-id='${E(r.id)}' tabindex='0'><td><span class='run-name'>${E(r.name)}<small class='mono'>${E(r.id)} · pipeline v${r.version} · ${E(r.mode)}</small></span></td><td>${E(runKind(r))}</td><td>${runBadge(r)}</td><td>${E(r.engine)}${r.selection?.mode === "Automatic" ? " (auto)" : ""}</td><td>${r.output ?? "Unavailable"}</td><td>${date(r.date)}</td><td>${E(r.principal || "demo.user")}</td><td>${E(r.destination)}</td><td>${tiny("run-detail", "Inspect run", "chevron", `data-id='${E(r.id)}'`)}</td></tr>`).join("")}</tbody></table></div><p class='content-note'>${icon("info")}Historical entries and durations are demonstration records, not performance measurements of either database engine.</p>`;
+          return `${heading("Run history", "Inspect outcomes, stage diagnostics, and the definitions used for each run.", button("open-workspace", "Open workbench", "code"))}<div class='stat-grid'><div class='stat-box'><p>Demonstration runs</p><strong>${state.runs.length}</strong></div><div class='stat-box'><p>Queued or running</p><strong>${state.runs.filter((r) => r.status === "Queued" || r.status === "Running").length}</strong></div><div class='stat-box'><p>Completed</p><strong>${state.runs.filter((r) => r.status === "Completed").length}</strong></div><div class='stat-box'><p>Failed or abandoned</p><strong>${state.runs.filter((r) => r.status === "Failed" || r.status === "Abandoned").length}</strong></div><div class='stat-box'><p>Cancelled</p><strong>${state.runs.filter((r) => r.status === "Cancelled").length}</strong></div></div><div class='card' style='overflow:auto'><table class='list-table run-history'><thead><tr><th>Operation</th><th>Kind</th><th>Status</th><th>Engine</th><th>Result rows</th><th>Started</th><th>Submitted by</th><th>Destination</th><th></th></tr></thead><tbody>${state.runs.map((r) => `<tr data-action='run-detail' data-id='${E(r.id)}' tabindex='0'><td><span class='run-name'>${E(r.name)}<small class='mono'>${E(r.id)} · ${E(runVersion(r))} · ${E(r.scope || r.mode)}</small></span></td><td>${E(runKind(r))}</td><td data-label="Status">${runBadge(r)}</td><td data-label="Engine">${E(r.engine)}${r.selection?.mode === "Automatic" ? " (auto)" : ""}</td><td data-label="Result rows">${runOutput(r)}</td><td data-label="Started">${date(r.date)}</td><td data-label="Submitted by">${E(r.principal || "demo.user")}</td><td data-label="Destination">${E(r.destination)}</td><td>${tiny("run-detail", "Inspect run", "chevron", `data-id='${E(r.id)}'`)}</td></tr>`).join("")}</tbody></table></div><p class='content-note'>${icon("info")}Historical entries and durations are demonstration records, not performance measurements of either database engine.</p>`;
         }
 
         function openModal(type, data = {}) {
+          // A notification from the previous action can cover the dialog footer.
+          document.querySelector("#toast-root .toast")?.classList.add("prior-toast");
           modalReturnFocus = document.activeElement;
           state.modal = { type, ...data };
           drawModal();
@@ -9337,17 +9415,19 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
           if (custom) {
             ({ title, description, body, footer, wide = false } = custom);
           } else if (m.type === "execution-review") {
-            const { design, selection, origin, settings } = m.target;
+            const { design, selection, origin, settings, counts, coverage } = m.target;
             const out = design.output;
             title = m.original ? "Review original run" : "Review execution";
             description = activeOrganisation().name + " / " + activeNamespace().name + " · Simulation only";
             body = `<h3>${E(design.name)} · ${design.version ? E(origin) + " v" + E(design.version) : "New unsaved draft"}</h3>
               <p>${E(selection.engine)} · ${E(selection.mode)} · ${design.stages.length} stages · ${settings.policy === "skip" ? "Skip up to " + E(settings.maxRejected) + " rejected records" : "Fail on invalid records"}</p>
-              <div class="detail-field"><span>Destination</span><strong>${E(out.format)} · ${E(out.table && out.format === "JDBC" ? [out.schema, out.table].filter(Boolean).join(".") : out.name)} · ${E(out.mode)}</strong></div>
+              ${outputReview(m.target.outputSummary)}
+              ${m.target.savedId && design.pipelineId === state.pipelineId && state.dirty ? '<p class="notice">Unsaved Workbench changes are excluded from this run.</p>' : ""}
               ${out.mode === "REPLACE" ? '<p class="notice amber">Replacement overwrites the complete file.</p>' : ""}
               ${m.original ? `<p>Original run ${E(m.original.id)} · ${E(m.original.destination)}</p>` : ""}
               ${out.mode === "APPEND" || /committed|unknown/i.test(m.original?.destination || "") ? '<p class="notice amber">Check the destination first. A second write may duplicate records.</p>' : ""}
-              <p>${m.target.counts ? "Preview counts are sample estimates only." : "Sample counts unavailable for this saved version."} No destination will be changed.</p>
+              <p>${counts ? "Preview counts are sample estimates only. " + E(counts.output) + " result rows." : "Sample counts unavailable for this saved version."} No destination will be changed.</p>
+              ${coverage ? `<p class="notice">${E(coverage)}</p>` : ""}
               <div id="modal-error" class="form-error" role="alert"></div>`;
             footer = button("close-modal", "Cancel") + button("confirm-execution", "Submit simulation", "upload", "primary");
           } else if (m.type === "save-version") {
@@ -9387,6 +9467,13 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
               )
               .join("");
             footer = button("close-modal", "Done", null, "primary");
+          } else if (m.type === "parked-edits") {
+            title = "Keep the unapplied stage edits?";
+            description = "Continuing will discard the edits you set aside for “" + m.pending.editor.name + "”.";
+            body = "<p>Cancel to keep them for later, or resume editing before continuing. Saving a pipeline version does not include unapplied edits.</p>";
+            footer = button("close-modal", "Cancel") +
+              button("discard-parked", "Discard unapplied edits", "close", "danger") +
+              (m.action === "park-edits" ? "" : button("resume-edits", "Resume edits", "edit", "primary"));
           } else if (m.type === "unsaved-pipeline") {
             // m.next: "new" (default), "open" or "configure" a saved pipeline.
             const next = m.next || "new",
@@ -9517,9 +9604,17 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             title = r.name;
             description = `${r.id} · ${date(r.date)} · ${runKind(r)} · submitted by ${r.principal || "demo.user"}${r.repeatOf ? " · repeat of " + r.repeatOf : ""}`;
             wide = true;
-            body = `<div class='right-split'>${runBadge(r)}${badge(runKind(r), "outline")}${badge(r.mode, "outline")}${badge(r.engine, "blue")}${badge("Pipeline v" + r.version, "outline")}</div><div class='source-detail-grid'><div><strong>${r.input ?? "Unavailable"}</strong><small>Input records</small></div><div><strong>${r.output ?? "Unavailable"}</strong><small>Result records</small></div><div><strong>${(r.duration / 1000).toFixed(2)}s</strong><small>Simulated elapsed time</small></div></div><div class='detail-field'><span>Destination outcome</span><strong>${E(r.destination)}</strong></div>${r.selection ? `<div class='detail-field' data-engine-selection><span>Engine selection</span><strong>${r.selection.mode === "Automatic" ? `Automatic: ${E(r.selection.useCase)} (${E(r.selection.useCaseDescription)}) selected ${E(r.selection.engine)} · shape ${E(r.selection.shape)} · ${r.selection.records} records (${E(r.selection.sizeMethod)}) · profile ${E(r.selection.profile)}` : `Explicit: ${E(r.selection.engine)} · shape ${E(r.selection.shape)} · ${r.selection.records} records`}</strong></div>` : ""}${r.error ? `<div class='notice amber'>${icon("warning")}${E(r.error)}</div>` : ""}<h3>Stage progress</h3>${Array.from({ length: r.stepCount || 6 }, (_, i) => `<div class='history-step'>${icon(r.status === "Completed" ? "circleCheck" : i === 0 ? "warning" : "clock")}<span>${E(r.stageNames?.[i] || D.stages[i]?.name || "Transformation stage")}</span><small>${r.status === "Completed" ? "Completed" : i === 0 ? r.status : "Not started"}</small></div>`).join("")}<div class='notice'>${icon("info")}This is a local prototype run. No SQL engine, catalogue database, or destination is connected.</div>`;
+            body = `<div class="right-split run-summary">${runBadge(r)}${badge(r.scope || r.mode, "outline")}${badge(r.engine, "blue")}${badge(runVersion(r), "outline")}</div>
+              ${outputReview(r.outputSummary)}
+              ${runKind(r) === "Execution" && r.output != null ? '<p class="notice">These counts are sample estimates. The simulation does not measure published records.</p>' : ""}
+              <div class='source-detail-grid'><div><strong>${r.input ?? "Unavailable"}</strong><small>Input records</small></div><div><strong>${r.output ?? "Unavailable"}</strong><small>Result records</small></div><div><strong>${(r.duration / 1000).toFixed(2)}s</strong><small>Simulated elapsed time</small></div></div>
+              <div class='detail-field'><span>Destination outcome</span><strong>${E(r.destination)}</strong></div>
+              ${r.destination === "Unknown" ? '<p class="notice amber">Check the destination before submitting another run. The earlier write may have completed and another append could duplicate records.</p>' : ""}
+              ${r.selection ? `<div class='detail-field' data-engine-selection><span>Engine selection</span><strong>${r.selection.mode === "Automatic" ? `Automatic: ${E(r.selection.useCase)} (${E(r.selection.useCaseDescription)}) selected ${E(r.selection.engine)} · shape ${E(r.selection.shape)} · ${r.selection.records} estimated records (${E(r.selection.sizeMethod)}) · profile ${E(r.selection.profile)}` : `Explicit: ${E(r.selection.engine)} · shape ${E(r.selection.shape)} · ${r.selection.records} estimated records`}</strong></div>` : ""}${r.error ? `<div class='notice amber'>${icon("warning")}${E(runError(r))}</div>` : ""}
+              <h3>Stage progress</h3>${stageProgress(r)}
+              <div class='notice'>${icon("info")}This is a local prototype run. No SQL engine, catalogue database, or destination is connected.</div>`;
             if (runKind(r) === "Execution" && !replayTargets.has(r.id))
-              body += '<p class="notice">Exact repeat unavailable. The original settings are no longer in this session.</p>';
+              body += '<p class="notice">Exact repeat unavailable. This tab no longer has the original settings. Review current design opens the current Workbench draft.</p>';
             footer =
               button("close-modal", "Close", null) +
               (runKind(r) === "Execution" && !["Queued", "Running"].includes(r.status)
@@ -9552,10 +9647,20 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             footer =
               button("close-modal", "Cancel", null) +
               button("confirm-bundle-import", "Import with new names", "upload", "primary", m.problems.length ? "disabled" : "");
+          } else if (m.type === "move-stage") {
+            title = "Review stage order";
+            description = `Move “${m.stage.name}” ${m.direction < 0 ? "earlier" : "later"}?`;
+            body = `<p class="notice amber">${E(m.warning)}</p><p>Moving a stage changes its position. It keeps the configured inputs and SQL.</p>`;
+            footer = button("close-modal", "Keep order") +
+              button("confirm-move-stage", "Move anyway", "workflow", "danger");
           } else if (m.type === "remove-stage") {
             title = "Remove this stage?";
             description = `“${selected().name}” will be removed from the unsaved pipeline.`;
-            body = `<div class='notice'>${icon("info")}Saved versions and previous runs remain unchanged. Check downstream inputs after removal. Direct consumers · ${E(consumers(selected()).map(s => s.name).join(", ") || "none found")}.</div>`;
+            const affected = consumers(selected()).map(s => s.name);
+            const unresolved = state.stages.filter(s => s !== selected() && s.kind === "SQL query" && !reads(s).length);
+            body = `<p>Saved versions and previous runs remain unchanged.</p>
+              ${affected.length ? `<p class="notice amber">Removing ${E(selected().output)} breaks the input for ${E(affected.join(", "))}. Choose a replacement dataset in each affected stage before previewing.</p>` : ""}
+              ${unresolved.length ? `<p class="notice amber">Cannot check dependencies for ${E(unresolved.map(s => s.name).join(", "))}. Review the unresolved SQL first.</p>` : ""}`;
             footer =
               button("close-modal", "Keep stage", null) +
               button("confirm-remove-stage", "Remove stage", "close", "danger");
@@ -9656,6 +9761,9 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
           stage.sql = sql;
           if (stage.id === "query") state.sql = sql;
           markDirty();
+          const summary = app.querySelector("[data-stage-inputs]");
+          if (summary && stage === selected())
+            summary.textContent = reads(stage).join(" + ") || "Unresolved SQL";
         }
         // The SQL query stage that query actions write to: the selected stage
         // when it is one, otherwise the pipeline's first. Without one, the
@@ -9828,26 +9936,47 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
         // Pin the simulated submission in memory only. Never reconstruct a
         // repeat from whichever pipeline happens to be on the Workbench.
         const replayTargets = new Map();
+        function savedPipelineDesign(def) {
+          if (!def.content && savedRevision.stages?.length && savedRevision.pipelineId === def.id && savedRevision.version === def.version)
+            return C.clone(savedRevision);
+          return pipelineSnapshot(def, false);
+        }
+        function outputReview(summary) {
+          if (!summary) return "";
+          return `<div class="detail-field"><span>Writer input</span><strong>${E(summary.dataset)}</strong></div>
+            <div class="detail-field"><span>Destination</span><strong>${E(summary.format)} · ${summary.connection ? E(summary.connection) + " · " : ""}${E(summary.name)} · ${E(summary.mode)}</strong></div>`;
+        }
         function executionTarget(savedId) {
           const def = savedId && state.definitions.find(d => d.kind === "Pipeline" && d.id === savedId);
           if (savedId && !def) throw Error("This saved pipeline is unavailable.");
           if (!savedId && (!canExecute() || state.session.role === "Operator"))
             throw Error("Preview the full pipeline after your last change.");
-          const design = def
-            ? C.clone(!def.content && savedRevision.pipelineId === def.id && savedRevision.version === def.version
-                ? savedRevision : pipelineSnapshot(def))
-            : designSnapshot();
+          const design = def ? savedPipelineDesign(def) : designSnapshot();
           if (def) Object.assign(design, { name: def.name, pipelineId: def.id, version: def.version });
           if (!design.stages?.length || !design.bindings?.length || !design.output)
             throw Error("The saved version is incomplete. Review its inputs and output.");
+          // A legacy snapshot can keep the main query at the top level.
+          // Never fill in missing SQL from another open Workbench.
+          for (const stage of design.stages) {
+            if (stage.kind !== "SQL query") continue;
+            if (stage.id === "query") stage.sql ??= design.sql;
+            if (!stage.sql?.trim()) throw Error("Missing SQL for " + stage.name + ". Review this version before running.");
+          }
           seedStageConfigurations(design.stages);
           const writer = design.stages.find(s => s.kind === "Output");
-          if (!writer || !writer.input || !(design.output.format === "JDBC" ? design.output.table : design.output.name))
+          if (writer !== design.stages.at(-1) || !writer?.input || !(design.output.format === "JDBC" ? design.output.table : design.output.name))
             throw Error("Configure a final result and destination first.");
+          const out = design.output;
           const selection = engineSelection(design);
           const target = {
             design, selection, savedId, namespaceId: scopeModel.activeNamespaceId,
             origin: def || !state.dirty ? "Saved" : "Draft based on",
+            outputSummary: {
+              dataset: writer.input, format: out.format, mode: out.mode,
+              connection: out.format === "JDBC" ? state.connections.find(c => c.id === out.connectionId)?.name : undefined,
+              name: out.format === "JDBC" ? [out.schema, out.table].filter(Boolean).join(".") : out.name,
+            },
+            coverage: def ? "" : state.preview.coverage,
             settings: C.clone(state.operationSettings),
             counts: def ? null : { input: state.result.input, output: state.result.rows.length, unmatched: state.result.unmatched },
             revision: def ? null : state.revision,
@@ -9867,11 +9996,21 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
               throw Error("Check the connection for " + b.name);
           }
           for (const s of stages) {
+            if (s.kind === "SQL query") {
+              try {
+                CF.parseQuery(s.sql, CF.typedParameters(s.parameters));
+              } catch (_) {
+                throw Error("Check the SQL and parameters for " + s.name + " before running.");
+              }
+            }
             const inputs = reads(s, bindings);
             if (!inputs.length || inputs.some(n => !names.has(n) || (s.kind === "SQL query" && s.inputs && !s.inputs.includes(n))))
               throw Error("Check the declared inputs for " + s.name);
             names.add(s.output);
           }
+          if (output.format === "JDBC" ? output.mode !== "APPEND" :
+              !["CSV", "JSON", "XML"].includes(output.format) || !["REPLACE", "CREATE_NEW"].includes(output.mode))
+            throw Error("Review the output format and publication mode before running.");
           if (output.format === "JDBC" && !state.connections.some(c => c.id === output.connectionId && c.connector === "JDBC"))
             throw Error("JDBC destination unavailable.");
           const ids = new Set([...bindings.map(b => b.connectionId), output.connectionId].filter(Boolean));
@@ -10063,13 +10202,17 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             engine: selection.engine,
             selection,
             kind: mode === "Preview" ? "Preview" : "Execution",
+            origin: target?.origin || (state.dirty ? "Draft based on" : "Saved"),
+            outputSummary: target?.outputSummary,
+            scope: target ? undefined : state.running.all ? "Full pipeline" : "Stage preview",
+            completedSteps: target ? undefined : state.running.completed.length,
             principal,
             mode,
             date: new Date().toISOString(),
             duration: Math.max(0, performance.now() - started),
-            input: result?.input || 0,
-            output: result?.rows?.length || 0,
-            unmatched: result?.unmatched || 0,
+            input: result?.input ?? null,
+            output: result?.ok ? result.rows.length : null,
+            unmatched: result?.unmatched ?? null,
             version: target?.design.version ?? state.version,
             destination: "Not started",
             stepCount: stageNames.length,
@@ -10080,6 +10223,15 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
           state.runs = state.runs.slice(0, 40);
           persist();
           return run;
+        }
+        function failedPreview(error, stage, context) {
+          state.preview = null;
+          state.result = CF.failure(error.message);
+          state.result.input = context?.inputRecords;
+          Object.assign(state.result.issues[0], {
+            stage: stage?.name, stageId: stage?.id, revision: state.revision,
+          });
+          state.resultTab = "issues";
         }
         function beginRun(all) {
           if (state.running) return;
@@ -10098,8 +10250,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
           try {
             context = configurationContext();
           } catch (error) {
-            state.result = CF.failure(error.message);
-            state.resultTab = "issues";
+            failedPreview(error);
             render();
             return;
           }
@@ -10156,8 +10307,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
               render();
               runTimer = setTimeout(advance, 80);
             } catch (error) {
-              state.result = CF.failure(error.message);
-              state.resultTab = "issues";
+              failedPreview(error, stages[run.completed.length], context);
               addRun(
                 state.result,
                 "Failed",
@@ -10213,7 +10363,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
         }
 
         const INLINE_APPLY_BEFORE = [
-          "preview-stage", "run-pipeline", "execute-pipeline", "save-version",
+          "preview-stage", "run-pipeline", "execute-pipeline", "save-version", "jump-error", "validate-query",
           "add-binding-query", "setup-step", "setup-start", "setup-direct", "setup-pause", "resume-edits",
           "select-stage", "add-stage", "move-stage-up", "move-stage-down",
           "remove-stage", "navigate", "config-runtime", "config-pipeline",
@@ -10230,7 +10380,6 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
         function startGuided() {
           const context = sessionRecord();
           delete context.latestReader;
-          delete context.pendingStage;
           context.setup = { step: 1, paused: false };
           Object.assign(state, emptyDesign(), {
             pipelineId: uniqueId("pipeline-current-"), sources: [], configEditor: null,
@@ -10266,7 +10415,11 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             controls = next(step, "Resume setup", true);
           } else {
             if (!editing) {
-              if (step > 1) controls += next(step - 1, "Previous");
+              if (state.sources.length > 1 && [3, 4, 6].includes(step)) {
+                controls += `<label>Input <select id="setup-input">${state.sources.map(b =>
+                  `<option value="${E(b.id)}" ${b.id === setup.bindingId ? "selected" : ""}>${E(b.name)}</option>`).join("")}</select></label>`;
+              }
+              if (step > 1) controls += next(step - 1, step === 4 ? "Edit input" : "Previous");
               if (step <= 2) {
                 note = allowed("publish") ? "Inspect an existing reader and its version, or create a reader." :
                   "Choose an existing reader. A Publisher can register new readers.";
@@ -10334,8 +10487,10 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
               delete setup.editor;
               navigate(view);
             } else if (step <= 2 || !state.sources.length) navigate("providers");
-            else if (step === 3) openConfiguration("binding", {bindingId: state.sources[0].id});
-            else if (step === 5) openConfiguration("output");
+            else if (step === 3) {
+              const binding = state.sources.find(b => b.id === setup.bindingId) || state.sources[0];
+              openConfiguration("binding", { bindingId: binding.id });
+            } else if (step === 5) openConfiguration("output");
             else navigate("workspace");
           } else return false;
           return true;
@@ -10366,6 +10521,22 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
           });
         }
         function dispatch(action, node) {
+          const pending = sessionRecord().pendingStage;
+          if (action === "discard-parked") {
+            const m = state.modal;
+            if (m?.type !== "parked-edits" || m.pending !== pending) return;
+            delete sessionRecord().pendingStage;
+            closeModal();
+            persist();
+            render();
+            dispatch(m.action, m.node);
+            return;
+          }
+          if (pending && (["setup-start", "new-pipeline", "park-edits"].includes(action) ||
+              (["open-pipeline", "configure-pipeline"].includes(action) && node.dataset.id !== state.pipelineId))) {
+            openModal("parked-edits", { pending, action, node });
+            return;
+          }
           if (action === "confirm-replacement") {
             const m = state.modal;
             if (m?.type !== "replacement") return;
@@ -10385,6 +10556,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             state.view === "workspace" &&
             state.configEditor?.inline &&
             state.configEditor.dirty &&
+            !(action === "execute-pipeline" && state.session.role === "Operator") &&
             INLINE_APPLY_BEFORE.includes(action) &&
             !(action === "select-stage" && node.dataset.id === state.selectedStage) &&
             !applyInlineEditor()
@@ -10450,16 +10622,33 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             state.selectedStage = node.dataset.id;
             state.editorMode = "sql";
             render();
+            app.querySelector(".stage-card.active")?.focus({ preventScroll: true });
             return;
           }
           if (action === "editor-mode") {
+            const editor = state.configEditor;
+            if (node.dataset.mode === "sql" && editor?.dirty && editor.settings.reuseDefinitionId &&
+                !applyInlineEditor()) return;
             state.editorMode = node.dataset.mode;
             render();
+            app.querySelector('[data-action="editor-mode"][aria-pressed="true"]')?.focus({ preventScroll: true });
             return;
           }
           if (action === "result-tab") {
             state.resultTab = node.dataset.tab;
             renderResultsOnly();
+            return;
+          }
+          if (action === "jump-error") {
+            const stage = state.stages.find(s => s.id === node.dataset.id);
+            if (!stage) return;
+            state.selectedStage = stage.id;
+            state.editorMode = "sql";
+            render();
+            const field = app.querySelector("#sql-editor, .inline-config :is(input,select,textarea):enabled") ||
+              app.querySelector(".stage-card.active");
+            field?.focus();
+            field?.scrollIntoView({ block: "center" });
             return;
           }
           if (action === "inspect-issues") {
@@ -10616,8 +10805,9 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             return;
           }
           if (action === "validate-query") {
+            let context;
             try {
-              const context = configurationContext();
+              context = configurationContext();
               configuredStage(state.stages.indexOf(selected()), context);
               state.checked = true;
               toast(
@@ -10625,9 +10815,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
               );
             } catch (error) {
               state.checked = false;
-              state.preview = null;
-              state.result = CF.failure(error.message);
-              state.resultTab = "issues";
+              failedPreview(error, selected(), context);
               toast(error.message, "warning");
             }
             render();
@@ -10691,40 +10879,28 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             toast("Stage added. Its result is available to subsequent stages.");
             return;
           }
-          // The move and remove buttons are disabled (with the reason) where
-          // the Source or Output stage would move or go.
-          if (action === "move-stage-up") {
-            const i = state.stages.findIndex(
-              (s) => s.id === state.selectedStage,
-            );
-            [state.stages[i - 1], state.stages[i]] = [
-              state.stages[i],
-              state.stages[i - 1],
-            ];
+          if (["move-stage-up", "move-stage-down", "confirm-move-stage"].includes(action)) {
+            const stage = selected(), i = state.stages.indexOf(stage);
+            const confirmed = action === "confirm-move-stage";
+            if (confirmed && (state.modal?.type !== "move-stage" || state.modal.stage !== stage)) return;
+            const direction = confirmed ? state.modal.direction : action === "move-stage-up" ? -1 : 1;
+            const adjacent = state.stages[i + direction];
+            if (!adjacent || [stage, adjacent].some(s => ["Source", "Output"].includes(s.kind))) return;
+            // Only the two stages crossing one another can lose a dependency.
+            const [producer, consumer] = direction < 0 ? [adjacent, stage] : [stage, adjacent];
+            const inputs = reads(consumer);
+            const warning = !inputs.length
+              ? `Cannot verify this order while the SQL in “${consumer.name}” is unresolved.`
+              : inputs.includes(producer.output)
+                ? `“${consumer.name}” reads ${producer.output} from “${producer.name}”. This move puts the consumer first. Preview will fail until you change the input or restore the order.`
+                : "";
+            if (warning && !confirmed) return openModal("move-stage", { stage, direction, warning });
+            [state.stages[i], state.stages[i + direction]] = [adjacent, stage];
             relink();
             markDirty();
             closeModal();
             render();
-            toast(
-              "Stage moved earlier. Configure inputs if their producers are now out of scope.",
-            );
-            return;
-          }
-          if (action === "move-stage-down") {
-            const i = state.stages.findIndex(
-              (s) => s.id === state.selectedStage,
-            );
-            [state.stages[i], state.stages[i + 1]] = [
-              state.stages[i + 1],
-              state.stages[i],
-            ];
-            relink();
-            markDirty();
-            closeModal();
-            render();
-            toast(
-              "Stage moved later. Earlier stages can no longer read its result; check their inputs.",
-            );
+            toast(warning ? "Stage moved. Review the inputs for " + consumer.name + "." : "Stage moved.");
             return;
           }
           if (action === "remove-stage") {
@@ -11030,9 +11206,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             state.catalogueSearchCollapsed = {};
             redraw(document.getElementById("provider-directory"), providerList(el.value));
           } else if (el.id === "sql-editor") {
-            if (selected().id === "query") state.sql = el.value;
-            selected().sql = el.value;
-            markDirty();
+            setStageSQL(el.value);
             highlight();
             const status = document.getElementById("query-status");
             if (status) {
@@ -11126,8 +11300,17 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             input.dispatchEvent(new Event("change", { bubbles: true }));
             return;
           }
+          if (el.id === "setup-input") {
+            const setup = sessionRecord().setup;
+            if (setup && state.sources.some(b => b.id === el.value)) {
+              setup.bindingId = el.value;
+              persist();
+            }
+            return;
+          }
           if (el.id === "stage-picker") {
             document.querySelectorAll(".stage-card")[el.selectedIndex]?.click();
+            if (!app.querySelector(".config-error")) app.querySelector("#stage-picker")?.focus({ preventScroll: true });
             return;
           }
           if (configurationChanged(el, "change")) {
@@ -11150,6 +11333,10 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
             markDirty();
             render();
           } else if (el.id === "engine-select") {
+            if (!allowed("edit")) {
+              el.value = state.engine;
+              return;
+            }
             if (!ENGINES.includes(el.value)) return;
             state.engine = el.value;
             markDirty();
@@ -11247,6 +11434,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
           }
           if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
             event.preventDefault();
+            if (state.modal) return;
             if (!allowed("preview")) {
               toast(denial("preview"), "warning");
               return;
@@ -11315,7 +11503,11 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
               first?.focus();
             }
           }
-          if (event.key === "Tab" && event.target.id === "sql-editor") {
+          if (event.target.id === "sql-editor" && !state.modal) {
+            // Keep Tab indentation, with a keyboard route out of the editor.
+            const leave = event.target.dataset.leave === "true";
+            event.target.dataset.leave = String(event.key === "Escape");
+            if (event.key !== "Tab" || event.shiftKey || leave || event.target.readOnly) return;
             event.preventDefault();
             const t = event.target,
               start = t.selectionStart,
@@ -14560,6 +14752,7 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
             state.explorerTab = "pipeline";
             const context = sessionRecord();
             delete context.latestReader;
+            if (context.setup) context.setup.bindingId = binding.id;
             if (context.setup && !state.stages.length) {
               state.stages = directStages(binding);
               state.selectedStage = "load";
@@ -14784,6 +14977,9 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
               state.sources.some((b) => b.name === e.output)
             )
               throw Error("Use a stage name and a unique result name.");
+            const replacedQuery = e.kind === "query" && undoEdit?.editor === e && e.settings.reuseDefinitionId
+              ? { stage: C.clone(stage), minimum: state.minimumUnits, editor: undoEdit.prior }
+              : null;
             stage.name = e.name;
             stage.output = e.output;
             stage.input = e.input;
@@ -14821,6 +15017,21 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
               stage.output,
             );
             markDirty();
+            if (replacedQuery) {
+              undoEdit = { stage, revision: state.revision, restore() {
+                const previous = replacedQuery.stage;
+                for (const key of ["inputs", "parameters", "resultSchemaRef"]) {
+                  if (key in previous) stage[key] = previous[key];
+                  else delete stage[key];
+                }
+                if (stage.id === "query") state.minimumUnits = replacedQuery.minimum;
+                setStageSQL(previous.sql, stage);
+                if (replacedQuery.editor.dirty) {
+                  state.configEditor = replacedQuery.editor;
+                  state.editorMode = "inputs";
+                }
+              }};
+            }
             navigate("workspace");
             toast(e.inline ? "Changes applied to the stage." : "Stage configuration saved.");
             if (changes.length)
@@ -15130,6 +15341,7 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
               if (section === "preview") configurationRunPreview();
               e.section = section;
               render();
+              app.querySelector(`[data-action="config-section"][data-section="${section}"]`)?.focus({ preventScroll: true });
               return true;
             }
             if (
@@ -15285,6 +15497,9 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
                 [list[i], list[j]] = [list[j], list[i]];
               e.preview = null;
               render();
+              const moved = app.querySelectorAll(`tr:not([hidden]) [data-action="config-move-row"][data-list="${node.dataset.list}"][data-index="${j}"]:enabled`);
+              const sameDirection = [...moved].find(control => control.dataset.direction === node.dataset.direction);
+              (sameDirection || moved[0] || app.querySelector('[data-grid="filter"]'))?.focus();
               return true;
             }
             if (action === "config-destination-from-input") {
@@ -15360,28 +15575,32 @@ ${!single && e.section !== "preview" ? `<div class='config-footer'>${button("con
             e.showJoinHelp = !!document.querySelector(".sample-help[open]");
             rerender = true;
           }
-          if (undoEdit?.editor === e) undoEdit = null;
+          const query = setting === "reuseDefinitionId" && e.kind === "query" && value
+            ? state.definitions.find(d => d.id === value) : null;
           if (!el.dataset.reviewed && (
             (top === "format" && value !== e.format && (e.raw || e.fields?.length || e.dirty)) ||
             (top === "startTemplate" && e.dirty && value !== e.startTemplate) ||
-            (setting === "reuseDefinitionId" && value && e.dirty))) {
+            (setting === "reuseDefinitionId" && value && (query || e.dirty)))) {
             const prior = C.clone(e);
             const label = top === "format" ? "reader format, sample and fields" :
               top === "startTemplate" ? "pipeline stages and output settings" : "stage settings and rules";
             el.value = top ? e[top] : e.settings[setting] || "";
             openModal("replacement", {
-              title: "Change " + label + "?",
-              message: "Switching to " + value + " will replace your " + label + ".",
+              title: query ? "Replace SQL in " + e.name + "?" : "Change " + label + "?",
+              message: query
+                ? `Copy “${query.name}” v${query.version} into this stage? This replaces the SQL, result schema, inputs (${e.settings.inputs.join(", ") || "none"}) and parameters (${e.parameters.map(p => p.name).join(", ") || "none"}). New inputs: ${(query.inputs || queryInputNames(query.content)).join(", ") || "none"}. New query: ${query.content}`
+                : "Switching to " + value + " will replace your " + label + ".",
               apply() {
                 el.dataset.reviewed = "true";
                 el.value = value;
                 configurationChanged(el, "change");
-                undoEdit = { editor: e, restore() { state.configEditor = prior; if (state.view === 'csv') state.view = 'configuration'; } };
+                undoEdit = { editor: e, prior, restore() { state.configEditor = prior; if (state.view === 'csv') state.view = 'configuration'; } };
                 render();
               },
             });
             return true;
           }
+          if (undoEdit?.editor === e) undoEdit = null;
           if (top === "format" && value === "CSV" && e.kind === "provider") {
             openCsvWorkspace();
             return true;
@@ -15874,7 +16093,7 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
           const ref = resultSchemaReference(settings);
           return CF.schemaFromDefinition(definitionAt(ref.id, ref.version));
         }
-        function pipelineSnapshot(definition) {
+        function pipelineSnapshot(definition, allowOpenDraft = true) {
           if (!definition) return designSnapshot();
           if (definition.content) {
             try {
@@ -15888,7 +16107,7 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
             }
           }
           // The open design stands for its definition only when it has stages.
-          if (definition.id === state.pipelineId && state.stages.length)
+          if (allowOpenDraft && definition.id === state.pipelineId && state.stages.length)
             return designSnapshot();
           for (const candidate of [...state.definitions].reverse()) {
             if (candidate.kind !== "Pipeline" || !candidate.content) continue;
@@ -16021,7 +16240,7 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
             description = origin === undefined ? item.description || "" : "";
           let snapshot = null;
           try {
-            snapshot = isOpen ? designSnapshot() : pipelineSnapshot(item);
+            snapshot = savedPipelineDesign(item);
           } catch (_) {
             /* Shown as an unreadable configuration below. */
           }
@@ -16033,7 +16252,7 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
             run = state.runs.find((r) =>
               r.pipelineId ? r.pipelineId === item.id : r.name === item.name,
             );
-          return `<tr data-pipeline-id='${E(item.id)}'><td><strong>${E(item.name)}</strong>${origin ? badge(origin, "outline") : ""}${isOpen ? `<span class='pipeline-open'>${badge(state.dirty ? "Open in workbench · unsaved" : "Open in workbench", state.dirty ? "amber" : "blue")}</span>` : ""}${description ? `<small>${E(description)}</small>` : ""}</td><td>${badge("v" + item.version, "outline")}</td><td class='pipeline-flow-cell'>${flow}</td><td>${E(isOpen ? state.engine : snapshot?.engine || "Automatic")}</td><td>${run ? `<button class='catalogue-name' data-action='run-detail' data-id='${E(run.id)}'>${E(run.kind)} · ${E(run.status)}</button><small>${date(run.date)}</small>` : "<span class='secondary'>Never run</span>"}</td><td><div class='structure-actions'>${button("open-pipeline", "Open", "code", "small primary", `data-id='${E(item.id)}'`)}${button("configure-pipeline", "Configure", "sliders", "small", `data-id='${E(item.id)}'`)}${button("run-saved", "Run saved version", "play", "small", `data-id='${E(item.id)}'`)}${isOpen ? button("export-design", "Export bundle", "download", "small subtle") : ""}</div></td></tr>`;
+          return `<tr data-pipeline-id='${E(item.id)}'><td><strong>${E(item.name)}</strong>${origin ? badge(origin, "outline") : ""}${isOpen ? `<span class='pipeline-open'>${badge(state.dirty ? "Open in workbench · unsaved" : "Open in workbench", state.dirty ? "amber" : "blue")}</span>` : ""}${description ? `<small>${E(description)}</small>` : ""}</td><td>${badge("v" + item.version, "outline")}</td><td class='pipeline-flow-cell'>${flow}</td><td>${E(snapshot ? snapshot.engine || "Automatic" : "Unavailable")}</td><td>${run ? `<button class='catalogue-name' data-action='run-detail' data-id='${E(run.id)}'>${E(run.kind)} · ${E(run.status)}</button><small>${date(run.date)}</small>` : "<span class='secondary'>Never run</span>"}</td><td><div class='structure-actions'>${button("open-pipeline", "Open", "code", "small primary", `data-id='${E(item.id)}'`)}${button("configure-pipeline", "Configure", "sliders", "small", `data-id='${E(item.id)}'`)}${button("run-saved", "Run saved version", "play", "small", `data-id='${E(item.id)}'`)}${isOpen ? button("export-design", "Export bundle", "download", "small subtle") : ""}</div></td></tr>`;
         }
         // Opening a saved pipeline replaces the workbench's pipeline in this
         // design workspace, so unsaved changes are saved or discarded first
@@ -16812,7 +17031,7 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
           run.destination = run.phase === "publishing" ? "Unknown" : "Not started";
           run.status = "Abandoned";
           run.error =
-            "The service instance stopped while this job ran. It was not restarted; repeat it from history if needed.";
+            "The service instance stopped while this job ran. It was not restarted.";
         }
         persist();
         listen(window, "beforeunload", persist);

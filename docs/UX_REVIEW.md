@@ -2,6 +2,8 @@
 
 17 December 2026 · HTML prototype 1.4.0 · Design review
 
+The findings below describe the original prototype. The [18 December desktop review](UX_IMPLEMENTATION_PLAN.md#desktop-review--18-december-2026) records the fixes, screenshots and remaining evaluation work.
+
 ## Decision
 
 **Keep the Workbench as the main editor. Add an optional, resumable “Create a pipeline” assistant. First fix the places where the interface can mislead an experienced user about what will run, what was saved and which data is being shown.** A setup assistant would otherwise guide people straight into those problems.

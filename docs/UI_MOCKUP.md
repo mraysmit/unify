@@ -95,9 +95,17 @@ Choose **Guided setup** from Pipelines or an empty Workbench. You can reuse an e
 
 The first input creates an unsaved Source and Output draft. Use **Prepare output** to check the default JSON destination and create-new mode. Apply the settings, preview the full pipeline and choose **Create pipeline v1**. Give it a unique name. Going back to review a step does not create another resource.
 
+Choose **Add another input** to bind a second reader or view. The **Input** selector defaults to the last binding you saved. Choose a dataset and **Edit input** to change that binding. This selection survives **Finish later** and reload. To change the dataset sent to the writer, use **Edit result**.
+
 **Finish later** keeps the setup in this workspace and namespace. Reopen the workspace and choose **Resume setup**. Reload any requested sample from its original file. Readers and connections already saved remain in the namespace. **Continue in Workbench** hides the guide and keeps the same draft. Direct creation through **New pipeline** still saves v1 from the chosen template.
 
 ## Configuration review
+
+**SQL** updates the **Reads** list while you type. An incomplete query shows **Unresolved SQL**. In **Inputs and result**, selecting a reusable query opens a replacement review. Cancel keeps the current SQL and parameters. After replacing, **Undo replacement** is available before the next edit, including immediately after applying the query to the draft. Tab indents SQL. Use Escape then Tab to move forward out of the editor, or Shift+Tab to move back.
+
+**Parked edits** are separate from the applied draft. If starting guided setup would replace them, choose **Resume edits** to correct them or **Cancel** to keep them for later. **Discard unapplied edits** removes only the parked work. Any changes already applied to the draft still have their own save or discard decision.
+
+On narrow screens **Run history** shows each run’s status and destination below its name. Press Enter on the focused run to inspect it, then Escape to return to the row.
 
 **Join help** lives on the Join stage’s Match keys and fields tab. Expand **Help me match records** to choose row retention, inspect key types and see example misses. The sample uses the direct editor’s join type, key pairs and relationship. Capped samples give provisional evidence.
 
@@ -152,13 +160,13 @@ After a page reload, open **Pipeline data → input → Reload sample**, load th
 
 ### Workbench
 
-- **Page header.** Limits, Versions, Save version, engine selection, Preview pipeline and execution. Draft execution requires a successful full preview that matches the current design and settings. The Operator can review a saved version without preview access. Counts are unavailable when there is no matching sample.
+- **Page header.** Limits, Versions, Save version, engine selection, Preview pipeline and execution. Draft execution requires a successful full preview of the current design through the final Output stage. Review shows the dataset feeding the writer, destination, publication mode and any sampling limits reached. The engine is read-only for an Operator.
 - **Empty namespace.** A namespace without a pipeline shows New connection, New reader and Browse catalogue, plus its bound inputs. New pipeline is disabled until an input binding exists.
 - **Pipeline stages.**
   - Configure pipeline (full page) and Add stage. Selecting a stage card shows it in the stage editor and Stage settings. The stage selector reaches stages beyond the visible strip. The read summary and Dependencies show the inputs and consumers of the selected result. The sample SQL reads EnrichedHoldings and FxRates.
   - Add stage offers SQL query, Transform, Join or Validation. The new stage is inserted after the selected one, never after Output, and takes the previous stage's result as its input.
-  - Stages move earlier or later within the boundaries: Source stays first and Output last.
-  - Remove stage asks for confirmation. Source and Output cannot be removed.
+  - Source stays first and Output last. Moving a stage before a dataset it reads opens **Review stage order**. Choose **Keep order** to cancel or **Move anyway** to continue and repair the dependency manually.
+  - Remove stage identifies affected consumers and flags unresolved SQL before confirmation. Source and Output cannot be removed.
   - Renaming a stage's result updates later stages that use it. Renaming it in Stage settings also replaces the old name in the sample query text.
   - While a preview runs, design changes are blocked until it finishes or is cancelled, and the organisation, namespace and workspace cannot be switched.
 - **Stage editor.** The selected stage's configuration, as tabs:
@@ -216,6 +224,7 @@ After a page reload, open **Pipeline data → input → Reload sample**, load th
 - The subtitle names the namespace and says what the design workspace has open, for example "Demo workspace has “Daily holdings enrichment” open in the workbench, with unsaved changes."
 - **Saved pipelines** is one table: Name, Version, Flow (inputs → stages → output format), Engine, Last run and Actions.
   - The open pipeline is marked "Open in workbench", or "Open in workbench · unsaved".
+  - Flow and Engine describe the saved version. **Run saved version** excludes unsaved changes. Operators can review it without preview access. Missing SQL blocks submission and draft counts never appear in this review.
   - Imported, migrated and snapshot pipelines carry a badge instead of their origin note.
   - Last run links to the latest run of that pipeline, or shows "Never run". Runs record the pipeline's identifier; older runs are matched by name.
 - **Open** loads the pipeline into the workbench. **Configure** opens its full-page configuration; on the open pipeline it edits the current design, unsaved changes included. If the workbench has unsaved changes for a different pipeline, both ask to save or discard first, and either choice continues to the requested pipeline.
@@ -231,11 +240,9 @@ After a page reload, open **Pipeline data → input → Reload sample**, load th
 - Summary counts: all runs, queued or running, completed, failed or abandoned, cancelled.
 - Columns: operation, kind, status, engine, result rows, started, submitted by, destination. Only the latest 40 runs are kept.
 - Previews are recorded as completed, failed or cancelled runs.
-- Run detail shows:
-  - input and result counts, and simulated elapsed time;
-  - the destination outcome, and the engine selection with its use case and profile;
-  - stage progress.
-- An abandoned run's destination is Unknown if it was publishing, otherwise Not started.
+- Run detail shows the recorded version, scope, engine, destination outcome and elapsed time. Execution counts are labelled as sample data. Missing counts display **Unavailable**.
+- After a preview failure, inspect the completed, failed and unstarted stages in run detail. For older runs without this information, the dialog explains what was recorded. In the Workbench, use the link in **Issues** to return to the failing stage.
+- An abandoned run's destination is **Unknown** if it was publishing, otherwise **Not started**. Check the destination before another append to avoid duplicating a write that may already have succeeded.
 - **Repeat original run** requires the original target retained in this browser session. Reloading clears that target. The review names the original job and warns about a possible duplicate write. Execution and publication are simulated.
 
 ### Roles in the prototype

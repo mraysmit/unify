@@ -1,22 +1,58 @@
 # Unify UX implementation plan
 
-17 December 2026 · Implementation and evaluation for the [HTML mockup](../ui-mockup/index.html) · Based on the [usability review](UX_REVIEW.md)
+Updated 18 December 2026 · Implementation and evaluation for the [HTML mockup](../ui-mockup/index.html) · Based on the [usability review](UX_REVIEW.md)
+
+## Desktop review · 18 December 2026
+
+This pass followed the Operator workflow for choosing a saved version while a different draft was open, then the maintainer workflow for tracing a failed preview. The checks used the local sample engine and simulated execution in Edge.
+
+**446 of 446 passed** with `.\scripts\run-ui-mockup-tests.ps1 -Desktop` in Edge, comprising 66 logic tests and 380 UI workflows. This pass added seven workflows and excluded one earlier small-screen test. The screenshots below are separate inspections of the rendered prototype.
+
+| Plan item | What went wrong | Verified behaviour |
+| --- | --- | --- |
+| 1.3 · Saved execution | The Pipelines row could describe draft settings while the action submitted the saved version. An incomplete saved query could inherit SQL from the open design. | With a SQLite draft targeting JSON, the row and [Operator review](ux-review/operator-review-1100x800.png) both identified saved v3, DuckDB, ValidatedExposure and the CSV destination. Submitting kept the draft intact. Missing SQL blocked submission. |
+| 1.2 and 1.3 · Draft execution | A preview without an output could enable execution. Review omitted the writer input and sampling limits. | Execution requires a current full preview with output. With limits of 10 per source and 4 for the result, review named the input dataset, showed 10 of 12 holdings and reported the 4-row cap. Ctrl+Enter left the dialog and underlying preview alone. |
+| 1.3 · Abandoned runs | Older records could suggest a repeat when the original settings were unavailable and display stage progress they never recorded. | DEMO-1037 shows an unknown destination outcome, unavailable result count and duplicate-write warning. Exact repeat is disabled. Reviewing the current design is a separate action. At 1100×800 the warning and both actions fit in the dialog without scrolling. |
+| 1.4 · Stage order | Moving a query before its input could silently break the pipeline. | Moving Calculate exposure before Join instruments opens a [warning naming EnrichedHoldings](ux-review/stage-order-1366x768.png). Keep order cancels the move. Move anyway allows a deliberate edit without rewriting the SQL. Independent stages can still move directly. |
+| 1.2 and 2.2 · Recovery | A failed preview could leave an earlier result label or misleading stage progress. | After a successful preview, querying MissingData read 22 source records. [Run detail](ux-review/failed-preview-1600x1000.png) showed three completed stages, Calculate exposure failed, two stages unstarted and no result count. The issue link returned focus to the SQL editor. |
+
+**Decision.** Keep deliberate reordering available behind the warning. Keep the Operator's engine read-only. The next [moderated tasks](UX_REVIEW.md#moderated-evaluation-plan) should check whether Operators can predict which version will run and explain how to investigate an unknown write before retrying. These browser checks do not establish unassisted completion, screen reader or magnifier usability, or live publication behaviour.
 
 ## Implementation status · 17 December 2026
 
-The full Edge run of `.\scripts\run-ui-mockup-tests.ps1` passed 427 tests on 17 December, comprising 66 logic tests and 361 UI workflows. Regression cases include CSV-to-JSON setup, pausing and resuming, a 100-column mapping, a 25-stage pipeline, replacement and Undo, concurrent drafts, missing bundle references and repeating a run after switching designs.
+**Target platforms.** Design and evaluate Unify for desktops and laptops. Earlier phone captures are historical evidence. Mobile layouts and phone testing are outside the project scope.
 
-Compare the [original captures](UX_REVIEW.md#workbench-evidence) with the updated Workbench at [1100×800](ux-review/updated-workbench-1100x800.png), [1366×768](ux-review/updated-workbench-1366x768.png) and [1600×1000](ux-review/updated-workbench-1600x1000.png). The browser-frame test also measures heading clearance and selected controls at 390×844. The narrow Edge command-line capture cropped the right edge, so verify the full page on a phone and with magnification before closing the layout review.
+The full Edge run of `.\scripts\run-ui-mockup-tests.ps1` passed **440 of 440 tests** on 17 December, comprising 66 logic tests and 374 UI workflows. The follow-up added 13 workflows to the initial 427-test implementation. All four reproduced defects have passing regression cases. The [evaluation results](#follow-up-evaluation) distinguish browser checks from outstanding participant and accessibility tests.
+
+Compare the [original captures](UX_REVIEW.md#workbench-evidence) with the updated Workbench at [1100×800](ux-review/updated-workbench-1100x800.png), [1366×768](ux-review/updated-workbench-1366x768.png) and [1600×1000](ux-review/updated-workbench-1600x1000.png).
 
 | Area | Available in the mockup | Further evaluation |
 | --- | --- | --- |
 | Preview and execution | Scoped preview status, per-source and result limits, reviewed execution, session-bound repeats and storage recovery | Check whether operators can identify the target and duplicate-write risk without help. |
 | Direct editing | Reader handoff, foreground shortcuts, input preview, SQL replacement review, Undo and recoverable stage edits | Observe keyboard-only editing, magnification and error recovery across the full set of editors. |
-| Guided setup | Optional six-step path using the existing editors. A first binding creates a draft. Only an explicit save creates v1. | Compare direct and guided CSV-to-JSON tasks. Other formats remain available through the shared editors. Their guided journeys have not all been evaluated. |
+| Guided setup | Optional six-step path, pinned inputs, an input selector and reload at every step. A first binding creates a draft. Only an explicit save creates v1. | Observe first-time completion, recovery and understanding of what was saved. |
 | Join and mapping | Sample match diagnostics, rule traces, filtered field mappings and reviewed bulk nullability | Inspect the less common type combinations and long configurations with maintainers. |
 | Scale and handover | Stage picker, consumer names, pipeline change comparison, conflict copy and direct bundle dependency review | Cross-service replay, complete dependency closure and transactional import remain production work. |
 
 The numbered plan below retains the original acceptance criteria. Automated workflows establish behavior in the local prototype. The moderated study is still needed to measure completion, assistance and error rates. See the [mockup guide](UI_MOCKUP.md#guided-setup) for the current paths.
+
+### Follow-up evaluation
+
+All checks below used the local sample engine. The permanent regression cases run in [the Edge suite](../ui-mockup/tests.js). Browser keyboard and accessibility-tree observations were separate checks using a fresh Edge profile.
+
+| Review item | Check and observed outcome |
+| --- | --- |
+| 1.4 · SQL dependencies | Changed the query to read Instruments, entered incomplete SQL and restored the original. **Reads** reported Instruments, unresolved SQL, then EnrichedHoldings and FxRates. Focus stayed in the editor. |
+| 1.5 · Query replacement | Changed the filter from `>=` to `>` and set minimum units to 23. Cancelling a reusable query kept the edit. Applying the replacement and using Undo restored the filter and 23. |
+| 2.2 · Recovery | Set a validation minimum that rejected the sample and parked the edit. Starting setup offered a choice. Cancel, reload and Resume recovered the value. Explicit discard allowed a new setup. |
+| 3.1 · Equivalent transfers | From separate empty namespaces, both routes registered one reader, created one connection in the binding editor and prepared the same two JSON records, Alpha 8 and Bravo 2. Each had one pipeline, one binding and one preview with no execution. Direct creation saved the template as v1 and the JSON change as v2. Guided creation saved JSON as v1. |
+| 3.1 · Interruptions | Paused and reloaded at each of the six steps in one JSON journey. Reader name, dataset name and output filename survived. Only one reader, binding and pipeline v1 resulted. Uploaded samples still require reloading. |
+| 3.2 · Other formats | Parsed or inspected the prepared sample, ran a full preview and saved v1. JSON to XML produced 10 rows, XML to CSV 2, recorded JDBC to JSON 12, recorded HTTP JSON to a JDBC append plan 6, and a published view to JSON 12. All destinations stayed unchanged. This covers each format in at least one route. |
+| 3.2 · Multiple inputs | Bound the same reader twice under distinct names. Edit input opened the second binding. Selecting the first, pausing and reloading retained that choice through output review. |
+| 2.3 and 4.2 · Keyboard | Browser keystrokes moved forward from SQL with Escape then Tab and backward with Shift+Tab. Enter opened a run and Escape returned focus to its row. In a 100-column mapping, Enter moved Code99 to position 99, focus followed the field and Tab reached its other ordering control. Escape returned focus from bulk review to its trigger. |
+| 2.3 · Reflow and accessible names | Checked the Workbench at 1600×1000, 1366×768, 1100×800, 390×844, 683×384 and 320×256. On the three narrower sizes, checked mapping, run history and run detail for page overflow. The export label, reader steps and run outcomes now fit. Large data grids still scroll internally. Edge exposed names for the inspected buttons, tabs, links, text fields, number fields, checkboxes and selectors on the sampled screens. |
+
+**Decision.** Keep both routes available. The scripted comparison establishes matching output and different save points. It cannot establish which route people find easier. The [moderated tasks](UX_REVIEW.md#moderated-evaluation-plan) remain open. Record the participant role, route order, first action, time to useful preview, wrong turns, assistance, duplicate resources and predicted versus actual destination outcome for each attempt. Include keyboard and magnification users and an Operator investigating an unknown append. No participant sessions, physical phone, screen reader or actual magnifier trials were performed. Reduced CSS viewports tested reflow. Accessibility conformance and live connector compatibility remain unverified.
 
 ## Delivery strategy
 
@@ -93,7 +129,7 @@ Each numbered item below is a separately reviewable change. Keep the embedded ap
 * Implement the [proposed Workbench layout](UX_REVIEW.md#proposed-desktop-layout). Separate the height of the inspector from the editor/results column. Keep the preview outcome and Issues link visible when results are collapsed. Move **Preview stage** and **Check SQL** to the relevant toolbar. Distinguish static checks from evaluation against samples.
 * Shorten repeated header information, retain the namespace, collapse navigation earlier and expose all stages through a selector. Automatically reveal the selected stage. Keep expanded SQL editing and the existing resizable browser.
 * Use field-specific accessible names, visible reasons for unavailable actions, keyboard navigation and focus restoration. Remove holdings-specific error text from generic screens. Distinguish **Export table as CSV**, **Download prepared file**, **Export configuration** and **Execute**.
-* **Done when** at 1366×768 and 1100×800 the last outcome, Issues and stage preview can be reached without page scrolling. At 1600×1000 the layout uses available space. At 390 pixels and high zoom, account controls no longer overlap the title and run outcomes are readable. Verify keyboard-only editing and dismissal of dialogs.
+* **Done when** at 1366×768 and 1100×800 the last outcome, Issues and stage preview can be reached without page scrolling. At 1600×1000 the layout uses available space. At high desktop zoom, account controls no longer overlap the title and run outcomes are readable. Verify keyboard-only editing and dismissal of dialogs.
 
 **Milestone check** · Measure the improved direct route before introducing guidance. Capture an empty namespace, reader creation, mapping error, binding, SQL preview, output review and run history. Use equivalent tasks for the guided route.
 
@@ -164,11 +200,11 @@ Use [the existing test workflow](../scripts/README.md#run-ui-mockup-testsps1) fr
 
 ~~~powershell
 .\scripts\run-ui-mockup-tests.ps1 logic
-.\scripts\run-ui-mockup-tests.ps1 ui
-.\scripts\run-ui-mockup-tests.ps1
+.\scripts\run-ui-mockup-tests.ps1 ui -Desktop
+.\scripts\run-ui-mockup-tests.ps1 -Desktop
 ~~~
 
-Run the relevant group while developing and the complete suite before each milestone. Inspect the rendered screens separately. The existing runner uses a 1600×1000 viewport. Passing tests alone cannot verify clipping, focus order or discoverability.
+Run the relevant group while developing and the complete desktop suite before each milestone. Inspect the rendered screens separately. The runner starts at 1600×1000. Passing tests alone cannot verify clipping, focus order or discoverability.
 
 | Checkpoint | Evidence for the next decision |
 | --- | --- |

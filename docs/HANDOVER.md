@@ -1,18 +1,26 @@
-# Unify UI mockup handover — 17 December 2026
+# Unify UI mockup handover — 18 December 2026
 
 The [UX implementation plan](UX_IMPLEMENTATION_PLAN.md) tracks the current local changes. The coverage figures below describe the earlier baseline at `77d5095`. They have not been remeasured for these edits.
 
 The mockup is one HTML file, [ui-mockup/index.html](../ui-mockup/index.html), which holds six inline scripts: core, CSV, config, the SQL engine, the app, and the automated demo. Sample data is in [data.js](../ui-mockup/data.js) and the tests are in [tests.js](../ui-mockup/tests.js). [UI_MOCKUP.md](UI_MOCKUP.md) describes the mockup, but parts of it are out of date (see [Documentation review](#documentation-review)).
 
+## December 18 desktop review
+
+The Edge runner passed **446 of 446 tests** with `.\scripts\run-ui-mockup-tests.ps1 -Desktop` (66 logic tests and 380 UI workflows). The [desktop review](UX_IMPLEMENTATION_PLAN.md#desktop-review--18-december-2026) records the scenarios and screenshots.
+
+Pipelines and execution review agree on the saved target. Operators cannot change the Workbench engine. Draft execution requires a current preview through Output. Stage moves warn about broken dependencies. Failed previews identify the failing stage, and run history distinguishes missing counts and unknown writes from successful results. Submission remains simulated.
+
 ## December 17 UX changes
 
-The repository Edge runner passed 427 of 427 tests, including 66 logic tests and 361 UI workflows. The [implementation status](UX_IMPLEMENTATION_PLAN.md#implementation-status--17-december-2026) links the new desktop captures and identifies the remaining narrow-screen check.
+The previous Edge run passed **440 of 440 tests**, including 66 logic tests and 374 UI workflows. The [implementation status](UX_IMPLEMENTATION_PLAN.md#implementation-status--17-december-2026) links the desktop captures. The [follow-up evaluation](UX_IMPLEMENTATION_PLAN.md#follow-up-evaluation) records the equivalent CSV transfers, guided format checks, reloads and keyboard behaviour.
+
+The Workbench updates SQL dependencies while typing and reviews reusable query replacement with Undo. Starting guided setup protects parked stage edits. With several bindings, **Edit input** uses the selected dataset. Escape then Tab exits the SQL editor. On narrow screens run history shows the status and destination for each run without horizontal scrolling.
 
 The Workbench now distinguishes opening samples, stage previews and full previews. Edits invalidate the result for execution and export. Sampling limits apply independently to each input and to the result. The demo SQL reads the preceding visual join. The guided route shares the reader, binding and output editors with direct setup. See [the walk-through](UI_MOCKUP.md#guided-setup).
 
 Execution remains simulated. Original execution targets live only in the current browser session. Production still needs durable version resolution, server-side permission checks, sample isolation and expiry, cancellation and handling of uncertain writes. Bundle review covers direct references. Transitive dependency resolution and a transactional service import remain separate work.
 
-The moderated comparison of direct and guided setup and the accessibility evaluation in the [review](UX_REVIEW.md) remain open.
+Unify targets desktops and laptops. The [moderated study](UX_REVIEW.md#moderated-evaluation-plan) and desktop trials with screen readers and magnification remain open. Automated browser checks cannot establish unassisted completion or accessibility conformance.
 
 ## Work completed at the December 14 baseline
 

@@ -315,13 +315,13 @@ ORDER BY h.portfolio, h.isin;`;
       date: "2026-11-21T17:05:00+08:00",
       duration: 2410,
       input: 12,
-      output: 0,
+      output: null,
       unmatched: 0,
       version: 2,
       destination: "Unknown",
       stepCount: 6,
       error:
-        "The service instance stopped during publication. The job was not restarted; repeat it from history if needed.",
+        "The service instance stopped during publication. The job was not restarted.",
     },
   ];
   const connections = [

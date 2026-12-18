@@ -13,6 +13,7 @@
 
   Usage (from the repository root, in PowerShell):
     .\scripts\run-ui-mockup-tests.ps1                 all tests
+    .\scripts\run-ui-mockup-tests.ps1 -Desktop        logic and desktop workflows
     .\scripts\run-ui-mockup-tests.ps1 logic           only the logic tests
     .\scripts\run-ui-mockup-tests.ps1 ui              only the UI workflow tests
     .\scripts\run-ui-mockup-tests.ps1 -All            list every test, not only failures
@@ -26,6 +27,7 @@
 param(
   [ValidateSet('all', 'logic', 'ui')][string]$Group = 'all',
   [switch]$All,
+  [switch]$Desktop,
   [switch]$Keep,
   [int]$TimeoutSeconds = 300,
   [string]$Browser
@@ -37,6 +39,7 @@ $groupNames = @{ logic = 'Logic'; ui = 'UI workflows' }
 $page = Join-Path (Split-Path $PSScriptRoot) 'ui-mockup\index.html'
 if (-not (Test-Path $page)) { Write-Error "The mockup was not found at $page"; exit 2 }
 $url = ([Uri](Resolve-Path $page).Path).AbsoluteUri + $(if ($Group -eq 'all') { '?tests' } else { "?tests=$Group" })
+if ($Desktop) { $url += '&desktop' }
 
 if (-not $Browser) {
   $Browser = @(
@@ -80,7 +83,8 @@ function Stop-TestBrowser {
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
-Write-Host ("Unify UI mockup tests - {0} - {1}" -f $browserName, $(if ($Group -eq 'all') { 'all tests' } else { $groupNames[$Group] + ' only' }))
+Write-Host ("Unify UI mockup tests - {0} - {1}" -f $browserName, $(if ($Group -eq 'all') { 'all groups' } else { $groupNames[$Group] + ' only' }))
+if ($Desktop) { Write-Host "Desktop and laptop viewports only" }
 $started = Get-Date
 $process = Start-Process -FilePath $Browser -WindowStyle Hidden -PassThru -ArgumentList @(
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
