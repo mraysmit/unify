@@ -3906,6 +3906,7 @@ Version 1.4.0
       .demo-panel.min .demo-body {
         display: none;
       }
+      .demo-panel.playing .lesson-start,
       .demo-panel.playing .demo-pick,
       .demo-panel.playing .demo-list { display: none; }
       .demo-panel.playing .demo-results { max-height: 96px; }
@@ -4496,6 +4497,78 @@ Version 1.4.0
       }
       @media (max-height: 480px) {
         .modal-footer { position: static; }
+      }
+      .lesson-start { padding: 12px; background: var(--blue-soft); border-radius: 8px; line-height: 1.45; }
+      .lesson-start p { margin: 4px 0 10px; }
+      .lesson-start a, #lesson a { color: #194f9b; text-decoration: underline; }
+      .lesson-start a { margin-left: 6px; }
+      .learning { --rail: 334px; }
+      body.learning { overflow: hidden; }
+      .learning #app { margin-right: var(--rail); height: 100dvh; overflow: auto; }
+      .learning .app-body, .learning .page { min-width: 0; max-width: 100%; }
+      .learning .heading-actions { flex-wrap: wrap; }
+      .learning .nav-item.lesson-target { outline-color: #77ecd2 !important; }
+      #lesson input[type=file] { display: block; width: 100%; margin-top: 5px; }
+      #lesson label { display: block; margin: 10px 0; font-size: 13px; font-weight: 600; }
+      .learning .backdrop { right: var(--rail); }
+      .learning .editor-layout { grid-template-columns: minmax(0,1fr); }
+      .learning .inspector, .learning [data-open-demo] { display: none; }
+      .learning .demo-pointer { transition: left .35s ease, top .35s ease; }
+      .learning .demo-bubble {
+        position: fixed;
+        background: #103e39;
+        font-size: 13px;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+        box-shadow: 0 2px 8px #102c3433;
+      }
+      .learning .lesson-target { outline: 3px solid #087363 !important; outline-offset: 2px; scroll-margin: 76px 10px 24px; }
+      #lesson {
+        position: fixed; inset: 0 0 0 auto; width: var(--rail); overflow: auto; padding: 20px;
+        background: white; border-left: 1px solid var(--line); box-shadow: -4px 0 18px #1a334511;
+        font-size: 14px; line-height: 1.55; z-index: 2147483000; color: var(--ink);
+      }
+      #lesson header, #lesson footer { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      #lesson header { justify-content: space-between; }
+      #lesson progress { display: block; height: 7px; width: 100%; margin: 16px 0 24px; accent-color: #087363; }
+      #lesson small { font-size: 12px; font-weight: 600; color: #087363; }
+      #lesson h2 { font-size: 21px; line-height: 1.2; margin: 6px 0 12px; }
+      #lesson p { margin: 8px 0 12px; }
+      #lesson pre { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: #edf4fc; padding: 12px; border-radius: 6px; }
+      #lesson footer { margin: 18px 0; }
+      #lesson details { border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 13px; }
+      #lesson summary { cursor: pointer; }
+      .lesson-message:not(:empty) { background: #fff4d3; color: #654412; padding: 8px; margin-top: 10px; }
+      .lesson-source { font-size: 12px; color: #086155; font-weight: 600; }
+      @media (max-width: 1500px) {
+        .learning .workbench { grid-template-columns: minmax(0,1fr); }
+        .learning .explorer { display: none; }
+        .learning .csv-source-grid, .learning .csv-preview-pair { grid-template-columns: minmax(0,1fr); }
+      }
+      @media (max-width: 1100px) {
+        .learning { --tray: min(42vh, 320px); }
+        .learning #app, .learning .sidebar { height: calc(100dvh - var(--tray)); }
+        .learning #app { margin-right: 0; }
+        .learning .sidebar { bottom: auto; }
+        .learning .backdrop .modal { max-height: calc(100dvh - var(--tray) - 16px); }
+        .learning .backdrop { right: 0; bottom: var(--tray); }
+        .learning .lesson-target { scroll-margin: 12px; }
+        .learning .role-notice { margin: 0 10px; }
+        .learning .scope-empty, .learning .heading-actions, .learning .page-heading { min-width: 0; max-width: 100%; }
+        .learning .csv-workspace, .learning .csv-source-grid { grid-template-columns: minmax(0, 1fr); }
+        .learning .csv-source-grid > *, .learning .csv-main, .learning .csv-section { min-width: 0; }
+        .learning #csv-file { min-width: 0; width: 100%; }
+        .learning .csv-step-nav { position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .learning .csv-sample-note { grid-column: 1 / -1; }
+        .learning .csv-step { min-width: 0; overflow-wrap: anywhere; }
+        #lesson { inset: auto 0 0; width: 100%; height: var(--tray); padding: 10px 16px; border-top: 2px solid #087363; }
+        #lesson header { position: sticky; top: 0; float: right; background: white; z-index: 1; margin-left: 10px; }
+        #lesson header strong, #lesson progress { display: none; }
+        #lesson h2 { font-size: 17px; margin: 3px 0; }
+        #lesson footer { margin: 10px 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .learning .demo-pointer { transition: none; }
       }
     </style>
   </head>
@@ -7788,8 +7861,11 @@ Version 1.4.0
         function start(options = {}) {
         let storage = optionStorage(options);
         const listeners = new AbortController();
+        let suspended = false;
         const listen = (target, type, handler, capture = false) =>
-          target.addEventListener(type, handler, {
+          target.addEventListener(type, (event) => {
+            if (!suspended) handler.call(target, event);
+          }, {
             capture,
             signal: listeners.signal,
           });
@@ -8579,9 +8655,16 @@ Version 1.4.0
             throw Error("The stored configuration must be a JSON object.");
         }
         // undefined: never stored (signed in by default); null: signed out.
-        const savedSession =
+        const savedSession = options.training ? { ...signedInDefault(), name: "Learner", role: "Publisher" } :
           saved && typeof saved === "object" && "session" in saved ? saved.session : undefined;
         const scopeModel = initialiseStructure(saved);
+        if (options.training) {
+          const { activeNamespaceId: namespace, activeWorkspaceId: workspace } = scopeModel;
+          scopeModel.namespaces.find(n => n.id === namespace).name = "Training";
+          scopeModel.workspaces.find(w => w.id === workspace).name = "First pipeline";
+          scopeModel.namespaceData[namespace] = emptyNamespaceData();
+          scopeModel.sessions[workspace].contexts[namespace] = emptySession();
+        }
         saved = structureDocument(scopeModel);
         const state = {
           view: saved._view,
@@ -8821,7 +8904,7 @@ Version 1.4.0
             )
             .join(
               "",
-            )}</nav><div class='nav-label nav-section-label'>Organisation</div><nav class='navigation' aria-label='Organisation'><button class='nav-item' data-action='manage-structure' data-kind='organisations' title='Organisation structure'>${icon("grid")}<span class='nav-text'>Organisation structure</span></button><div class='profile'><span class='avatar'>DW</span><div>${E(activeNamespace().name)}<small>${E(activeOrganisation().name)}</small></div></div></nav><div class='sidebar-bottom'><button class='nav-item' data-open-demo title='Watch an automated demo'>${icon("workflow")}<span class='nav-text'>Run demo</span></button><button class='nav-item' data-action='guide' title='Prototype guide'>${icon("help")}<span class='nav-text'>Prototype guide</span></button></div></aside>`;
+            )}</nav><div class='nav-label nav-section-label'>Organisation</div><nav class='navigation' aria-label='Organisation'><button class='nav-item' data-action='manage-structure' data-kind='organisations' title='Organisation structure'>${icon("grid")}<span class='nav-text'>Organisation structure</span></button><div class='profile'><span class='avatar'>DW</span><div>${E(activeNamespace().name)}<small>${E(activeOrganisation().name)}</small></div></div></nav><div class='sidebar-bottom'><button class='nav-item' data-open-demo title='Build your first pipeline or watch a demo'>${icon("workflow")}<span class='nav-text'>Run demo</span></button><button class='nav-item' data-action='guide' title='Prototype guide'>${icon("help")}<span class='nav-text'>Prototype guide</span></button></div></aside>`;
         }
         function header() {
           const title = {
@@ -8850,7 +8933,7 @@ Version 1.4.0
           return `<main class='page sign-in-page' id='main-content'><section class='card sign-in-card'><h1>Sign in to Unify</h1><p>Unify signs you in through your organisation's identity provider (OpenID Connect), and your identity-provider groups grant your role in each organisation and namespace. This mockup simulates both: choose a name and a role.</p><label class='form-label'>Display name<input id='sign-in-name' value='Demo User' maxlength='80'></label><label class='form-label'>Role granted to your group<select id='sign-in-role'>${ROLES.map((role) => `<option ${role === "Editor" ? "selected" : ""}>${role}</option>`).join("")}</select></label>${button("sign-in", "Sign in (simulated)", "circleCheck", "primary")}<p class='content-note'>${icon("info")}No password is entered or stored, and no token is saved.</p></section></main>`;
         }
         function render() {
-          if (stopped) return;
+          if (stopped || suspended) return;
           closeHelp();
           if (!state.session) {
             app.innerHTML = signInPage();
@@ -10347,6 +10430,7 @@ ${button("config-runtime", "Edit namespace limits", "sliders", "small")}
           toast("Run cancelled. Destination unchanged.", "info");
         }
         function download(filename, text, type) {
+          if (options.onDownload?.(filename, text, type)) return;
           const blob = new Blob([text], { type });
           const url = URL.createObjectURL(blob),
             a = document.createElement("a");
@@ -12115,7 +12199,7 @@ ${state.expanded[s.id] ? `<div class='tree-columns'>${s.schema.map((f) => `<butt
         function csvSourcePage() {
           const e = state.csvEditor;
           return `<section class='card csv-section'><div class='csv-section-heading'><div><h2>Load a CSV sample</h2><p>Choose a local file or paste CSV text. This does not contact a server.</p></div>${button("csv-example", "Load example", "file")}</div>
-<div class='csv-source-grid'><div><label class='form-label'>Local CSV file<input id='csv-file' type='file' accept='.csv,.txt,text/csv,text/plain'></label><p class='input-hint'>Up to 1 MiB and 1,000 CSV records. Selected files stay in this tab.</p>
+<div class='csv-source-grid'><div><label class='form-label'>Local CSV file<input id='csv-file' type='file' accept='.csv,.txt,text/csv,text/plain'></label><p class='input-hint'>Up to 1 MiB and 1,000 CSV records. ${options.training && e.loadedFile ? "Loaded " + E(e.fileName) + " for this lesson." : "Selected files stay in this tab."}</p>
 <label class='form-label'>Source filename<input id='csv-file-name' data-csv-field='fileName' value='${E(e.fileName)}' placeholder='positions.csv'></label>
 <label class='form-label'>Catalogue name<input id='csv-provider-name' data-csv-field='name' value='${E(e.name)}' placeholder='Files.MyHoldings'></label>
 <label class='form-label'>Description<textarea id='csv-description' data-csv-field='description' rows='2'>${E(e.description)}</textarea></label></div>
@@ -12287,17 +12371,23 @@ ${e.preview?.issues.length ? `<section class='card csv-diagnostics' aria-label='
           const file = input.files?.[0],
             editor = state.csvEditor;
           if (!file || !editor) return;
-          if (file.size > 1048576) {
-            editor.error = "Use a CSV sample of at most 1 MiB.";
+          const readId = (editor.fileReadId = (editor.fileReadId || 0) + 1);
+          function reject(message) {
+            editor.error = message;
             render();
+            options.onLessonFile?.(message);
+          }
+          if (file.size > 1048576) {
+            reject("Use a CSV sample of at most 1 MiB.");
             return;
           }
-          const readId = (editor.fileReadId = (editor.fileReadId || 0) + 1);
-          editor.loadedFile = file;
           const reader = new FileReader();
           reader.onload = () => {
-            if (state.csvEditor !== editor || editor.fileReadId !== readId)
+            if (stopped || state.csvEditor !== editor || editor.fileReadId !== readId)
               return;
+            const issue = options.validateLessonFile?.(file, String(reader.result));
+            if (issue) return reject(issue);
+            editor.loadedFile = file;
             editor.text = String(reader.result);
             editor.fileName = file.name;
             editor.sampleKey = null;
@@ -12307,12 +12397,12 @@ ${e.preview?.issues.length ? `<section class='card csv-diagnostics' aria-label='
             editor.error = "";
             editor.dirty = true;
             render();
+            options.onLessonFile?.("", file);
           };
           reader.onerror = () => {
-            if (state.csvEditor !== editor || editor.fileReadId !== readId)
+            if (stopped || state.csvEditor !== editor || editor.fileReadId !== readId)
               return;
-            editor.error = "The selected file could not be read.";
-            render();
+            reject("The selected file could not be read.");
           };
           reader.readAsText(file, editor.options.encoding);
         }
@@ -17045,6 +17135,26 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
           hasActiveJobs() {
             return jobTimers.size > 0;
           },
+          // Keep the exact editor DOM, event handlers and tab-only samples alive.
+          // A separate set of roots belongs to the temporary training app.
+          suspend() {
+            if (stopped || suspended || state.running || jobTimers.size)
+              throw Error("Wait for the preview or execution to finish before starting a lesson.");
+            const focus = document.activeElement, x = scrollX, y = scrollY;
+            const roots = [app, overlays, document.getElementById("toast-root")];
+            const replacements = roots.map(root => root.cloneNode(false));
+            suspended = true;
+            roots.forEach((root, i) => root.replaceWith(replacements[i]));
+            return () => {
+              replacements.forEach((root, i) => root.replaceWith(roots[i]));
+              suspended = false;
+              focus?.focus({ preventScroll: true });
+              window.scrollTo(x, y);
+            };
+          },
+          loadLessonSample(file) {
+            if (options.training) csvLoadFile({ files: [file] });
+          },
           stop() {
             stopped = true;
             listeners.abort();
@@ -18002,13 +18112,19 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
           box.scrollTop = box.scrollHeight;
         }
         function openPanel() {
+          if (lesson) return panel;
           if (!panel) {
             panel = document.createElement("div");
             panel.className = "demo-panel";
             panel.setAttribute("role", "dialog");
             panel.setAttribute("aria-label", "Automated demo");
             panel.innerHTML = `<div class='demo-head'><strong>▶ Automated demo</strong><button type='button' data-demo='min' title='Minimise'>–</button><button type='button' data-demo='close' title='Close'>✕</button></div>
-<div class='demo-body'><div class='demo-pick'><span>${SCENARIOS.length} scenarios</span><button type='button' data-demo='new' title='Select the updated workflows'>What’s new</button><button type='button' data-demo='all'>All</button><button type='button' data-demo='none'>None</button></div>
+<div class='demo-body'>
+              <section class="lesson-start"><strong>Build your first pipeline</strong>
+              <p>Start empty. Open holdings.csv and prepare 12 JSON objects in a temporary workspace.</p>
+              <button type="button" class="btn primary small" data-demo="follow">Follow along</button>
+              <button type="button" class="btn small" data-demo="watch">Watch</button> ${lessonLink}</section>
+              <div class='demo-pick'>Product tour · <span>${SCENARIOS.length} scenarios</span><button type='button' data-demo='new' title='Select the updated workflows'>What’s new</button><button type='button' data-demo='all'>All</button><button type='button' data-demo='none'>None</button></div>
 <div class='demo-list'>${SCENARIOS.map((s) => `<label><input type='checkbox' value='${s.id}' checked> ${esc(s.title)}</label>`).join("")}</div>
 <div class='demo-controls'><select id='demo-speed' aria-label='Speed'><option value='1.6'>Slow</option><option value='1' selected>Normal</option><option value='0.4'>Fast</option><option value='0.03'>Instant (test run)</option></select><button type='button' class='primary' data-demo='run'>Run</button><button type='button' data-demo='pause' disabled>Pause</button><button type='button' data-demo='stop' disabled>Stop</button></div>
 <div class='demo-caption' id='demo-caption' role='status'>Choose What’s new for a shorter tour, or select scenarios and press Run. Each scenario uses fresh sample data in memory. Your current work is saved first, and the app reopens from it afterwards.</div>
@@ -18023,6 +18139,7 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
               if (!b) return;
               const action = b.dataset.demo;
               if (action === "run") run();
+              if (action === "follow" || action === "watch") learn(action);
               if (action === "pause") {
                 demo.paused = !demo.paused;
                 b.textContent = demo.paused ? "Resume" : "Pause";
@@ -18047,12 +18164,12 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
         }
         // The panel stays while a demo runs: the run reports into it.
         function closePanel() {
-          if (demo.running) return;
+          if (demo.running || lesson) return;
           panel?.remove();
           panel = null;
         }
         async function run(options = {}) {
-          if (demo.running) return demo.results;
+          if (demo.running || lesson) return demo.results;
           openPanel();
           const ids = options.ids || $$(".demo-list input:checked", panel).map((i) => i.value);
           // options.scenarios adds scenarios to the built-in ones (used by the tests).
@@ -18143,12 +18260,514 @@ ${["JDBC", "HTTP JSON"].includes(provider.format) ? `<div class='notice'>${icon(
             true,
           ),
         );
+        // One sequence drives both modes. Each action is checked against the live
+        // editor, saved resources or preview before we move the teaching cursor.
+        const lessonLink = '<a href="demo-data/holdings.csv" download="holdings.csv">Get lesson files</a>';
+        const firstHolding = { portfolio: "Growth, Europe", isin: "GB0001000002", units: 100, price: 12.5, currency: "GBP" };
+        function validHoldings(records) {
+          return Array.isArray(records) && records.length === 12 &&
+            Object.keys(records[0]).length === 5 &&
+            Object.entries(firstHolding).every(([key, value]) => records[0][key] === value) &&
+            records.every(row => Number.isInteger(row.units) && Number.isFinite(row.price)) &&
+            records[11].units === 70 && records[11].price === 24.25;
+        }
+        function lessonSteps(design, result, watch) {
+          const steps = [];
+          let id, title;
+          function topic(number, name) { id = number; title = name; }
+          function add(kind, text, selector, check, value, hint, example) {
+            steps.push({ id, title, kind, text, selector, check, value, hint, example });
+          }
+          const read = (text, selector, check, example) => add("read", text, selector, check, null, null, example);
+          const click = (selector, text, check, hint) => add("click", text, selector, check, null, hint);
+          const field = (selector, value, text) => add("field", text, selector, null, value);
+          const nav = view => '.navigation [data-action="navigate"][data-view="' + view + '"]';
+          const action = name => '[data-action="' + name + '"]';
+          const pipelines = () => design().definitions.filter(d => d.kind === "Pipeline");
+          const empty = () => ["providers", "providerVersions", "connections", "definitions", "bindings", "stages", "runs"]
+            .every(key => design()[key].length === 0) && !rows();
+          const setup = name => ".setup-bar " + action(name);
+          const mapping = (key, i) => '[data-csv-map="' + key + '"][data-index="' + i + '"]';
+          const preview = () => !$(".progress-strip") && rows() === 12;
+          const output = () => design().output;
+          const savedOnce = () => pipelines().length === 1 && design().version === 1 &&
+            design().name === "Daily holdings" && design().bindings.length === 1 &&
+            design().bindings[0].providerVersion === 1 && design().stages.length === 2;
+          const sample = window.UnifyData.lessonCSV.split("\n").slice(0, 3).join("\n");
+          const json = JSON.stringify(firstHolding, null, 2);
+
+          topic("1.1", "Deliver daily holdings");
+          read("Your team needs 12 holdings as JSON. Turn a CSV into a two-stage pipeline and compare its first object with this target. Your own Workbench is on hold. Exit discards only this lesson.", null, empty, json);
+          topic("1.2", "Explore an empty workspace");
+          click(nav("providers") + ', .scope-empty [data-action="navigate"][data-view="providers"]', "Open Catalogue. A reader describes how to turn source records into columns.", empty);
+          click(nav("sources"), "There are no readers yet. Open Connections to see where files can be located.", empty);
+          click(nav("pipelines"), "No connections yet. Open Pipelines to check for saved designs.", empty);
+          topic("1.3", "How the pieces fit");
+          read("No pipelines yet. A connection locates a folder. A reader interprets a file. A binding pairs them and names the input. Your pipeline will pass that input straight to a JSON output.");
+          topic("1.4", "Inspect holdings.csv");
+          read(watch ? "Watch uses the bundled copy of holdings.csv. The header names five fields. The quotes keep Growth, Europe together." :
+            "Get the CSV below or find it in ui-mockup/demo-data. Open it in a text editor. Find the header, the quoted account and quantity 100. Keep the file for step 2.3.", null, null, sample);
+          topic("2.1", "Locate the files");
+          click(nav("sources"), "Open Connections to describe the folder that normally receives the files.");
+          click(action("new-source"), "Choose New connection. Saving settings gives the browser no access to disk.");
+          field("#new-source-name", "Position files", "Name the connection Position files so you can recognise it when binding the reader.");
+          field("#new-source-format", "CSV", "Choose CSV for the file connector. If already selected, continue with Next.");
+          field("#new-source-location", "/demo-data", "Enter /demo-data as the logical base directory. You’ll choose a local sample separately.");
+          click(action("confirm-source"), "Save the connection. You’ll use it again when adding the input.",
+            () => design().connections.length === 1 && design().connections[0].name === "Position files");
+          topic("2.2", "Create a CSV reader");
+          click(nav("pipelines"), "Open Pipelines. Start a new design with the guided route.");
+          click(action("setup-start"), "Start Guided setup. It links the regular editors and remembers your place.");
+          click(action("config-new-provider"), "Choose New reader. One reader can serve several pipelines.");
+          field('[data-config-field="format"]', "CSV", "Choose CSV to open the file reader. It starts without sample rows.");
+          topic("2.3", "Open holdings.csv");
+          add("file", watch ? "Loading the bundled holdings.csv through the CSV reader. No file is opened on your computer." :
+            "Click Choose file and select holdings.csv from your computer. Cancel to stay here, or use the labelled sample if you can’t access the file.",
+            "#csv-file", () => !!result.source && $("#csv-file-name")?.value === "holdings.csv" && !!$("#csv-source-text")?.value);
+          read("Check the loaded CSV text. The first data record starts with a quoted account. The file name will become a binding parameter.", "#csv-source-text");
+          field("#csv-provider-name", "Files.Holdings", "Enter Files.Holdings as the catalogue name. Files groups related readers.");
+          topic("2.4", "Read five fields");
+          read("Keep UTF-8, comma and double quote. Quotes protect the comma inside the account. Without them the first record would split into six fields.", ".csv-format-grid",
+            () => $("#csv-encoding").value === "UTF-8" && $("#csv-delimiter").value === "," && $("#csv-quote").value === '"');
+          click(action("csv-read"), "Choose Read CSV. Find Growth, Europe in a single cell.");
+          topic("2.5", "Exclude the header");
+          read("Keep the header on record 1. Start data at 2 and leave the end blank to include record 13. That gives 12 holdings.", ".csv-row-options",
+            () => $("#csv-has-header").checked && $("#csv-header-record").value === "1" && $("#csv-first-record").value === "2");
+          click(action("csv-map"), "Choose Map columns to define the five fields for JSON.");
+          topic("2.6", "Name and type each field");
+          ["portfolio", "isin", "units", "price", "currency"].forEach((name, i) => {
+            const source = ["Account", "ISIN", "Quantity", "Price", "Currency"][i];
+            field(mapping("outputName", i), name, "Map " + source + " to " + name + "." +
+              (i === 1 ? " Keep identifiers as text so they retain their formatting." : ""));
+            if (i === 2) field(mapping("type", i), "INT32", "Use INT32 for whole units. This makes 100 a number.");
+            if (i === 3) field(mapping("type", i), "DOUBLE", "Use DOUBLE for decimal prices. 12.50 becomes the number 12.5.");
+          });
+          topic("2.7", "Verify the mapping");
+          const mapped = 'table[aria-label="Mapped CSV preview"]';
+          click(action("csv-preview"), "Preview mapping to check all rows before saving the reader.", () => {
+            const records = $$(mapped + " tbody tr");
+            return records.length === 12 && Object.values(firstHolding).every((value, i) =>
+              records[0].cells[i + 1].textContent === String(value));
+          });
+          read("Record 2 is now the first holding. Compare the account, 100 units and price 12.5. All 12 records passed.", mapped, null, sample.split("\n")[1]);
+          topic("2.8", "Register the reader");
+          click(action("csv-save"), "Choose Save provider. This registers the reusable reader in the training catalogue.",
+            () => design().providers.length === 1 && design().providers[0].name === "Files.Holdings" && !pipelines().length);
+          read("Files.Holdings v1 is available to other designs. You haven’t saved a pipeline yet.", ".next-step");
+          topic("2.9", "Use the reader");
+          click('.next-step [data-action="bind-provider"]', "Choose Use as first input. You have one open draft. You’ll name it when saving version 1.");
+          topic("2.10", "Bind the input");
+          field("#config-connection", () => design().connections[0].id, "Choose Position files, the connection you just created.");
+          field("#binding-param-0", "holdings.csv", "Check that the file parameter is holdings.csv. It must match the loaded sample.");
+          field("#binding-name", "Holdings", "Use Holdings as the logical dataset name in this pipeline.");
+          field("#binding-alias", "h", "Use h as the short alias for future SQL queries.");
+          click(action("confirm-binding"), "Add the input. This creates the Source and Output stages in a draft.",
+            () => $$(".stage-card").length === 2 && design().bindings.length === 1 && !pipelines().length);
+          click(setup("setup-pause"), "Try Finish later. The draft and reader stay available while Guided setup pauses.",
+            () => /Paused.*Step 4/.test($(".setup-bar")?.textContent));
+          click(setup("setup-step"), "Resume setup. You’re back at Choose result with both stages intact.");
+          topic("2.11", "Prepare JSON");
+          click('.setup-bar [data-step="5"]', "Choose Prepare output. Send the input rows through unchanged.");
+          field('[data-config-field="input"]', "Holdings", "Check the prepared input result. Holdings is the direct result of the Source stage.");
+          field('[data-config-setting="format"]', "JSON", "Choose JSON to produce an array of objects.");
+          field("#binding-param-0", "holdings.json", "Set the destination filename to holdings.json. The local download will carry a preview- prefix.");
+          field('[data-config-setting="mode"]', "CREATE_NEW", "Choose Create new. An existing destination would cause an execution to fail instead of overwriting it.");
+          click(action("config-save"), "Apply the output to the draft. Check Holdings v1, holdings.json, JSON and CREATE_NEW.",
+            () => /Holdings v1.*holdings.json.*JSON.*CREATE_NEW/.test($(".setup-bar")?.textContent) && output().name === "holdings.json");
+          topic("2.12", "Preview both stages");
+          click(setup("run-pipeline"), "Preview the full pipeline. The mockup prepares the output without writing to a destination.", preview);
+          click(() => '.stage-card[data-id="' + design().stages.find(s => s.kind === "Output").id + '"]', "Select the Output stage to inspect what the 12 rows will look like.");
+          click(action("review-output"), "Choose Review output to see the serialized JSON.",
+            () => validHoldings(JSON.parse($(".config-serialized").textContent)));
+          read("Compare this first object with record 2. Both units and price are numbers. No destination has been written.", ".config-serialized", null, json);
+          topic("2.13", "Check the preview file");
+          add("download", watch ? "Watch captures preview-holdings.json in memory. Follow along offers the actual download." :
+            "Click Download prepared JSON to save preview-holdings.json locally. Only this click requests a download.",
+            action("config-download"), () => result.file?.name === "preview-holdings.json" && validHoldings(JSON.parse(result.file.text)) &&
+              result.file.text === $(".config-serialized").textContent);
+          read(watch ? "The captured JSON contains 12 objects. Check the first below and the last with 70 units at 24.25." :
+            "Open preview-holdings.json in a text editor. Compare the first of 12 objects below. Check the file here too, or choose Next after inspecting it yourself.", ".config-serialized", null, json);
+          click(action("config-back"), "Return to the Workbench. The design is still a draft.");
+          topic("2.14", "Save version 1");
+          click(setup("save-version"), "Choose Create pipeline v1. This stores the binding, reader version, stages and output settings.");
+          field("#save-name", "Daily holdings", "Name the pipeline Daily holdings.");
+          click(action("confirm-save"), "Confirm version 1. Saving a configuration doesn’t publish records or include the file contents.", savedOnce);
+          topic("2.15", "Reopen and repeat");
+          click(nav("pipelines"), "Open Pipelines and find Daily holdings v1.");
+          click(action("open-pipeline"), "Open the saved design. This tab still has your sample. In a fresh session you must supply it again.", savedOnce);
+          click(action("run-pipeline"), "Run another full preview to verify the same 12 holdings.", () => preview() && savedOnce() && design().runs.length === 2 && design().runs.every(r => r.kind === "Preview" && r.status === "Completed"));
+          return steps;
+        }
+        let lesson = null;
+        function learn(mode = "follow", speed) {
+          if (lesson || demo.running) return;
+          openPanel();
+          const watch = mode === "watch", store = memoryStorage();
+          const result = { mode, source: "", verified: false, checks: [], file: null, error: "", complete: false };
+          const rail = document.createElement("aside"), events = new AbortController();
+          const pace = speed || Number($("#demo-speed", panel).value);
+          let app, restore, timer, pending, sample, paused = false, busy = false;
+          let index = 0, review = 0, assist = false;
+          function design() {
+            const doc = JSON.parse(store.getItem(KEY));
+            const model = doc.structure;
+            return { ...doc, ...model.sessions[model.activeWorkspaceId].contexts[model.activeNamespaceId].draft };
+          }
+          const steps = lessonSteps(design, result, watch);
+          const current = () => steps[index];
+          const resolve = value => typeof value === "function" ? value() : value;
+          const target = () => current()?.selector ? $$(resolve(current().selector)).find(shown) : null;
+          const automatic = () => watch || (assist && !["file", "download"].includes(current()?.kind));
+          const listen = (node, type, fn, capture = false) =>
+            node.addEventListener(type, fn, { capture, signal: events.signal });
+          function exit() {
+            if (lesson?.result !== result) return;
+            clearTimeout(timer);
+            clearTimeout(pending);
+            events.abort();
+            rail.remove();
+            pointer.remove();
+            document.body.classList.remove("learning");
+            app?.stop();
+            restore?.();
+            lesson = null;
+            panel.style.display = "";
+            closePanel();
+            if (document.activeElement === document.body) $("[data-open-demo]")?.focus({ preventScroll: true });
+          }
+          function fail(message) {
+            result.error = (current()?.id || "Start") + " · " + message;
+            console.warn("Lesson stopped", result.error);
+            exit();
+            openPanel();
+            caption("Training stopped. " + result.error + " Your original session is back.");
+          }
+          function message(text) {
+            $(".lesson-message", rail).textContent = text;
+          }
+          function pointerText(step, element) {
+            if (step.kind === "file") return "Load bundled holdings.csv";
+            if (step.kind === "download") return "Capture preview-holdings.json in memory";
+            if (step.kind === "read") return ({
+              "2.3": "Check the quoted account",
+              "2.4": "Check UTF-8, comma and double quote",
+              "2.5": "Header on row 1 · Data from row 2",
+              "2.7": "Check 12 mapped records",
+              "2.8": "Files.Holdings v1 saved",
+              "2.12": "Compare the first JSON object",
+              "2.13": "Check 12 JSON objects",
+            })[step.id] || step.title;
+            if (step.kind === "field") {
+              const value = resolve(step.value);
+              const label = element.options
+                ? [...element.options].find(option => option.value === value)?.textContent
+                : value;
+              const verb = element.value === value ? "Check" : element.options ? "Choose" : "Enter";
+              return verb + " “" + label + "”";
+            }
+            if (element.matches(".stage-card")) return "Select the Output stage";
+            const label = element.textContent.trim();
+            return element.dataset.action === "navigate" ? "Open " + label : "Click “" + label + "”";
+          }
+          function positionPointer(element) {
+            const rect = element.getBoundingClientRect();
+            const x = rect.left + Math.min(rect.width / 2, 28);
+            const y = rect.top + Math.min(rect.height / 2, 18);
+            pointer.style.left = x + "px";
+            pointer.style.top = y + "px";
+            bubble(pointerText(current(), element));
+            // Leave the control unobscured and keep the label inside the workspace,
+            // whether the teaching panel is beside the app or below it.
+            const label = $(".demo-bubble", pointer), appRoot = $("#app");
+            label.style.maxWidth = Math.min(300, appRoot.clientWidth - 16) + "px";
+            const rightLimit = appRoot.clientWidth - label.offsetWidth - 8;
+            // Prefer the open space after the field name or preview heading.
+            const heading = element.previousElementSibling?.matches("h2") ? element.previousElementSibling : null;
+            const title = (heading || element.closest("label"))?.firstChild;
+            let besideTitle = null;
+            if (title?.nodeType === Node.TEXT_NODE) {
+              const range = document.createRange();
+              range.selectNodeContents(title);
+              const start = range.getBoundingClientRect().right + 12;
+              if (start <= rightLimit) besideTitle = start;
+            }
+            const above = rect.top - label.offsetHeight - 10;
+            const below = Math.max(rect.bottom + 10, y + 24);
+            const limit = appRoot.clientHeight - label.offsetHeight - 8;
+            const useAbove = below > limit || ((rect.height > 64 || besideTitle !== null) && above >= 8);
+            const left = useAbove && besideTitle !== null ? besideTitle : x + 24;
+            label.style.left = Math.max(8, Math.min(left, rightLimit)) + "px";
+            label.style.top = Math.max(8, Math.min(useAbove ? above : below, limit)) + "px";
+          }
+          function mark(element) {
+            $$(".lesson-target").forEach(node => node.classList.remove("lesson-target"));
+            // Only the current action and the teaching controls participate in Tab order.
+            for (const node of $$("#app :is(button,input,select,textarea,a,[tabindex]), #overlay-root :is(button,input,select,textarea,a,[tabindex])"))
+              node.tabIndex = node === element && !automatic() && !paused ? 0 : -1;
+            $(".modal")?.removeAttribute("aria-modal");
+            pointer.hidden = !automatic() || !element || paused;
+            if (!element) return;
+            element.classList.add("lesson-target");
+            element.scrollIntoView({ block: "center", inline: "nearest" });
+            if (!pointer.hidden) positionPointer(element);
+          }
+          function button(name, label, primary = false) {
+            return `<button type="button" class="btn small ${primary ? "primary" : ""}" data-lesson="${name}">${label}</button>`;
+          }
+          function draw() {
+            clearTimeout(timer);
+            const step = steps[review], previous = review < index;
+            const manual = !watch && !previous && !paused && !automatic();
+            const safe = step && !["file", "download"].includes(step.kind);
+            const el = previous ? null : target();
+            if (!busy && !previous && step?.selector && !el) return fail("Couldn’t find " + resolve(step.selector));
+            rail.dataset.step = step?.id || "complete";
+            rail.dataset.index = index;
+            rail.dataset.kind = step?.kind || "done";
+            rail.innerHTML = `
+              <header><strong>${watch ? "Watch" : "Follow along"} · Training</strong>${button("exit", "Exit")}</header>
+              <progress max="${steps.length}" value="${index}" aria-label="Lesson progress"></progress>
+              <section aria-live="polite" aria-atomic="true">
+                <small>${step ? (previous ? "Review · " : "") + "Step " + step.id + " · " + (review + 1) + " of " + steps.length : "Modules 1 and 2 complete"}</small>
+                <h2>${step ? step.title : "Daily holdings · v1"}</h2>
+                <p>${step ? esc(step.text) : "One reader, one binding and two stages produced 12 JSON objects. No destination was written. Exit returns to your original work and clears this training session."}</p>
+                ${step?.example ? "<pre>" + esc(step.example) + "</pre>" : ""}
+                ${step?.id === "1.4" || step?.kind === "file" ? lessonLink + " · holdings.csv" : ""}
+                ${manual && step?.kind === "read" && step.id === "2.13" ?
+                  '<label>Check downloaded JSON (optional)<input type="file" id="lesson-json" accept=".json,application/json"></label>' : ""}
+                ${result.verified ? '<div class="lesson-source">JSON checked · 12 matching objects</div>' : ""}
+                ${result.source ? '<div class="lesson-source">holdings.csv · ' + esc(result.source) + '</div>' : ""}
+                ${!step ? "<p>Try the direct route next time. Create the connection in Connections, register a CSV reader in Catalogue and use it as your first input. Configure Output, preview and save.</p>" : ""}
+              </section>
+              <div class="lesson-message" role="alert"></div>
+              <footer>
+                ${review > 0 && !busy ? button("previous", "Previous") : ""}
+                ${previous ? button("next", "Next", true) + button("return", "Return to current") :
+                  !step ? button("exit", "Return to Workbench", true) :
+                  (manual && ["read","field"].includes(step.kind) ? button("next", "Next", true) : "") +
+                  (manual && step.kind === "file" ? button("sample", "Use sample instead") : "") +
+                  (manual && safe && step.kind !== "read" ? button("show", "Show me") : "") +
+                  (manual ? button("hint", "Hint") : "") +
+                  (!watch && safe && !paused ? button("assist", assist ? "Take over" : result.file ? "Play to end" : result.source ? "Play to download" : "Play to file step") : "") +
+                  button("pause", paused ? "Resume" : "Pause")}
+              </footer>
+              <details><summary>Help and checks (${result.checks.length})</summary>
+              <p>Use the highlighted control. Confirm fields with Next or press Enter after typing. Previous reviews instructions without undoing your work. Exit ends training. Play stops for file selection and download.</p>
+              <ol>${result.checks.map(check => "<li>" + esc(check) + "</li>").join("")}</ol></details>`;
+            rail.scrollTop = 0;
+            mark(el);
+            if (paused) message("Paused. Resume when ready.");
+            if (manual && el && step.kind !== "read") {
+              el.focus({ preventScroll: true });
+              if (el.tagName === "INPUT" && el.type === "text") el.select();
+            } else ($("footer button.primary", rail) || $("footer [data-lesson=pause]", rail))?.focus({ preventScroll: true });
+            if (step && !previous && !paused && automatic() && !busy)
+              timer = setTimeout(() => perform(true), pace * (step.kind === "read" ? 6200 : 3600));
+          }
+          function settled(at, attempts = 0) {
+            if (events.signal.aborted || at !== index) return;
+            try {
+              const step = current();
+              if ($(".progress-strip")) {
+                if (attempts > 250) return fail("Preview did not finish.");
+                pending = setTimeout(() => settled(at, attempts + 1), 50);
+                return;
+              }
+              app.save();
+              if (step.check && !step.check()) return fail("Unexpected result after " + step.text);
+              result.checks.push(step.id + " · " + step.title + " · " + (step.kind === "field" ? resolve(step.value) : step.kind));
+              index++;
+              review = index;
+              busy = false;
+              result.complete = index === steps.length;
+              if (["file", "download"].includes(current()?.kind)) assist = false;
+              draw();
+            } catch (error) { fail(error.message); }
+          }
+          function hint() {
+            const step = current(), el = target();
+            message(step.hint || (step.kind === "field" ? "Set the highlighted field to " +
+              (el.options ? [...el.options].find(o => o.value === resolve(step.value))?.textContent : resolve(step.value)) + " and choose Next." :
+              step.kind === "file" ? "Use the original holdings.csv from demo-data, with its header and all 12 rows." :
+              step.kind === "click" || step.kind === "download" ? "Click “" + el.textContent.trim() + "” in the highlighted area." :
+              "Check the example and choose Next to continue."));
+            mark(el);
+          }
+          function perform(show) {
+            if (paused || busy || review !== index || !current()) return;
+            try {
+              const step = current(), el = target();
+              if (step.kind === "file") {
+                if (!watch) return;
+                return useSample();
+              }
+              if (step.kind === "click" || step.kind === "download") {
+                if (step.kind === "download" && !watch) return;
+                if (!el || el.disabled) return fail("Control unavailable for " + step.text);
+                el.click();
+                return;
+              }
+              if (step.kind === "field") {
+                const value = resolve(step.value);
+                if (show && el.value !== value) {
+                  el.value = value;
+                  if (!el.options) el.dispatchEvent(new Event("input", { bubbles: true }));
+                  el.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+                if (el.value !== value) return show ? fail("Expected field value " + value) : hint();
+                if (busy) return;
+                if (show && automatic() && pace >= .4) {
+                  busy = true;
+                  pending = setTimeout(() => settled(index), 750 * pace);
+                  return;
+                }
+              }
+              busy = true;
+              settled(index);
+            } catch (error) { fail(error.message); }
+          }
+          function useSample() {
+            if (busy || current()?.kind !== "file") return;
+            busy = true;
+            sample = new File([window.UnifyData.lessonCSV], "holdings.csv", { type: "text/csv" });
+            app.loadLessonSample(sample);
+          }
+          function validateLessonFile(file, text) {
+            const normalize = value => value.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trimEnd();
+            const actual = normalize(text), expected = normalize(window.UnifyData.lessonCSV);
+            if (file.name !== "holdings.csv") return "Select holdings.csv. Rename a numbered download in a separate folder.";
+            if (actual.split("\n")[0] !== expected.split("\n")[0]) return "The header must be Account,ISIN,Quantity,Price,Currency.";
+            if (actual !== expected) return "Use the unchanged lesson file with all 12 original holdings.";
+          }
+          function onLessonFile(error, file) {
+            if (events.signal.aborted) return;
+            if (error) {
+              busy = false;
+              if (watch) return fail(error);
+              mark(target());
+              message(error + " Choose the file again or use the sample.");
+              return;
+            }
+            result.source = file === sample ? "Bundled sample" : "File input";
+            settled(index);
+          }
+          async function compareDownload(event) {
+            const input = event.target, file = input.files?.[0];
+            if (input.id !== "lesson-json" || !file) return;
+            result.verified = false;
+            try {
+              if (file.size > 1048576) throw Error();
+              const records = JSON.parse(await file.text());
+              if (!input.isConnected || input.files[0] !== file) return;
+              const expected = JSON.parse(result.file.text);
+              if (!validHoldings(records) || !expected.every((row, i) =>
+                Object.keys(records[i]).length === 5 &&
+                Object.entries(row).every(([key, value]) => records[i][key] === value))) throw Error();
+              result.verified = true;
+              message("All 12 objects match the prepared preview, including numeric types.");
+            } catch {
+              if (input.isConnected && input.files[0] === file)
+                message("Choose the unchanged preview-holdings.json download. The selected file did not match the preview.");
+            }
+          }
+          function guard(event) {
+            const node = event.target;
+            if (rail.contains(node)) {
+              if (event.type === "keydown") event.stopImmediatePropagation();
+              return;
+            }
+            if (node.matches?.("a[download]")) return;
+            if (event.type === "keydown" && event.key === "Tab") {
+              event.stopImmediatePropagation();
+              return;
+            }
+            const step = current();
+            if (!step || busy || paused || index !== review || (automatic() && event.isTrusted) ||
+              step.kind === "read" || !node.closest?.(resolve(step.selector)) ||
+              (event.type === "keydown" && (event.key === "Escape" || (event.ctrlKey && !/^[acvxz]$/i.test(event.key))))) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              return;
+            }
+            if (event.type === "keydown" && step.kind === "field" && !node.options && event.key === "Enter") {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              if (!event.repeat) perform(false);
+              return;
+            }
+            if (event.type === "change" && step.kind === "field" && node.options && node.value !== resolve(step.value)) {
+              event.stopImmediatePropagation();
+              node.selectedIndex = [...node.options].findIndex(option => option.defaultSelected);
+              hint();
+              return;
+            }
+            if (event.type === "change" && step.kind === "field" && node.options)
+              queueMicrotask(() => { if (!busy && !events.signal.aborted) mark(target()); });
+            if (event.type === "change" && step.kind === "file") {
+              busy = !!node.files?.length;
+              return;
+            }
+            // Selecting CSV replaces the format field immediately. Other fields
+            // stay editable until the learner confirms the value with Next.
+            const opensCSV = event.type === "change" && node.dataset.configField === "format" && node.value === "CSV";
+            if (opensCSV || (event.type === "click" && ["click","download"].includes(step.kind))) {
+              busy = true;
+              const at = index;
+              pending = setTimeout(() => settled(at), 0);
+            }
+          }
+          function controls(event) {
+            const name = event.target.closest("[data-lesson]")?.dataset.lesson;
+            if (!name) return;
+            if (name === "exit") return exit();
+            if (name === "pause") paused = !paused;
+            else if (busy) return;
+            else if (name === "previous") review = Math.max(0, review - 1);
+            else if (name === "return") review = index;
+            else if (name === "next" && review < index) review++;
+            else if (name === "next") return perform(false);
+            else if (name === "hint") return hint();
+            else if (name === "sample") return useSample();
+            else if (name === "show") return perform(true);
+            else if (name === "assist") assist = !assist;
+            draw();
+          }
+          lesson = { result, exit };
+          try {
+            restore = window.UnifyApp.page?.suspend();
+            panel.style.display = "none";
+            rail.id = "lesson";
+            rail.setAttribute("aria-label", "Build your first pipeline");
+            document.body.classList.add("learning");
+            document.body.append(rail, pointer);
+            pointer.setAttribute("aria-hidden", "true");
+            app = window.UnifyApp.start({
+              storage: store, training: true, validateLessonFile, onLessonFile,
+              onDownload(name, text) {
+                result.file = { name, text };
+                return watch;
+              },
+            });
+            listen(rail, "click", controls);
+            listen(rail, "change", compareDownload);
+            for (const type of ["click", "keydown", "change", "beforeinput", "drop", "pointerdown"])
+              listen(window, type, guard, true);
+            listen(window, "resize", () => mark(target()));
+            draw();
+          } catch (error) { fail(error.message); }
+          return result;
+        }
         window.UnifyDemo = {
+          learn,
+          exitLesson: () => lesson?.exit(),
           open: openPanel,
           close: closePanel,
           run,
           scenarios: SCENARIOS.map(({ id, title }) => ({ id, title })),
         };
+        const query = new URLSearchParams(location.search);
+        if (window.UnifyApp.page && ["watch", "follow"].includes(query.get("learn")))
+          learn(query.get("learn"), query.get("speed") === "instant" ? 0.03 : undefined);
       })();
     </script>
   </body>

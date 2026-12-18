@@ -6556,6 +6556,9 @@ UnifyTests.group("ui");
       document.querySelector('[data-action="execute-pipeline"]').click();
       document.querySelector('[data-action="confirm-execution"]').click();
       assert.equal(page.hasActiveJobs(), true);
+        const blockedLesson = window.UnifyDemo.learn("watch", .01);
+        assert.match(blockedLesson.error, /execution to finish/);
+        assert.equal(document.querySelector("#lesson"), null);
       const blocked = await window.UnifyDemo.run({ ids: ["catalogue"], speed: 0.03 });
       assert.deepEqual(blocked, []);
       assert.match(document.getElementById("demo-caption").textContent, /Wait for your execution/);
@@ -7170,6 +7173,218 @@ UnifyTests.group("ui");
       }
     };
 
+      const training = (t) => {
+        const store = memoryStorage();
+        window.UnifyApp.page = window.UnifyApp.start({ storage: store });
+        t.after(() => {
+          window.UnifyDemo.exitLesson();
+          window.UnifyDemo.close();
+          window.UnifyApp.page.stop();
+          window.UnifyApp.page = null;
+        });
+        return store;
+      };
+      const lessonButton = name => document.querySelector('[data-lesson="' + name + '"]');
+      const rail = () => document.getElementById("lesson");
+      const waitLesson = async (result, condition, label) => {
+        await until(() => result.error || condition(), label, 20000);
+        assert.equal(result.error, "");
+      };
+      test("learning: Watch builds and reopens one pipeline from empty, pauses and restores the exact original draft", { timeout: 30000 }, async t => {
+        const store = training(t), files = captureDownloads(t);
+        const sql = document.querySelector("#sql-editor");
+        sql.value = "SELECT * FROM Holdings";
+        sql.dispatchEvent(new Event("input", { bubbles: true }));
+        const before = store.getItem(STORAGE);
+        const result = window.UnifyDemo.learn("watch", .01);
+        const label = document.querySelector(".demo-pointer .demo-bubble");
+        const captions = new Set();
+        const observer = new MutationObserver(() => {
+          if (label.getClientRects().length) captions.add(label.textContent);
+        });
+        observer.observe(label, { childList: true });
+        t.after(() => observer.disconnect());
+        assert.equal(document.querySelectorAll(".stage-card").length, 0);
+        assert.equal(document.querySelector("#role-select").value, "Publisher");
+        lessonButton("pause").click();
+        await wait(125);
+        assert.equal(result.checks.length, 0);
+        lessonButton("pause").click();
+        await waitLesson(result, () => result.complete, "end of Watch");
+        for (const cue of ["Open Catalogue", "Enter “Position files”", "Choose “CSV”",
+          "Load bundled holdings.csv", "Check 12 mapped records", "Capture preview-holdings.json in memory"])
+          assert.ok(captions.has(cue), "Missing visible pointer cue: " + cue);
+        assert.equal(label.getClientRects().length, 0, "pointer hidden on completion");
+        assert.equal(result.source, "Bundled sample");
+        assert.equal(files.length, 0);
+        assert.equal(result.file.name, "preview-holdings.json");
+        assert.equal(JSON.parse(result.file.text).length, 12);
+        assert.equal(new Set(result.checks.map(c => c.split(" ")[0])).size, 19);
+        assert.equal(document.querySelectorAll(".stage-card").length, 2);
+        assert.match(document.querySelector("h1").textContent, /Daily holdings/);
+        lessonButton("exit").click();
+        assert.equal(document.querySelector("#sql-editor"), sql);
+        assert.equal(sql.value, "SELECT * FROM Holdings");
+        assert.equal(store.getItem(STORAGE), before);
+        assert.equal(document.querySelector("#lesson, .demo-pointer, .demo-shield"), null);
+      });
+      test("learning: Follow along waits for a valid FileReader result and a separate download click", { timeout: 30000 }, async t => {
+        training(t);
+        const files = captureDownloads(t), result = window.UnifyDemo.learn("follow", .01);
+        lessonButton("next").click();
+        lessonButton("previous").click();
+        lessonButton("next").click();
+        assert.equal(result.checks.length, 1);
+        lessonButton("hint").click();
+        assert.match(rail().querySelector(".lesson-message").textContent, /Catalogue/);
+        lessonButton("show").click();
+        await waitLesson(result, () => result.checks.length === 2, "one assisted click");
+        lessonButton("assist").click();
+        await waitLesson(result, () => rail()?.dataset.kind === "file", "file step");
+        assert.equal(document.querySelector(".demo-pointer").hidden, true, "the learner controls file selection");
+        const frame = document.createElement("iframe");
+        frame.style.cssText = "position:fixed;left:0;top:0;border:0;opacity:0;pointer-events:none";
+        document.body.append(frame);
+        t.after(() => frame.remove());
+        const page = frame.contentDocument;
+        page.head.append(document.querySelector("style").cloneNode(true));
+        page.body.classList.add("learning");
+        page.body.append(document.querySelector("#app").cloneNode(true), rail().cloneNode(true));
+        for (const [width, height] of [[1600,1000], [1366,768], [1100,800], [390,844]]) {
+          frame.width = width;
+          frame.height = height;
+          frame.getBoundingClientRect();
+          const input = page.querySelector("#csv-file");
+          input.scrollIntoView({ block: "center", inline: "nearest" });
+          const box = input.getBoundingClientRect(), guide = page.querySelector("#lesson").getBoundingClientRect();
+          assert.ok(box.width > 0 && box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height,
+            "File control clipped at " + width + " " + JSON.stringify(box));
+          assert.ok(box.right <= guide.left || box.bottom <= guide.top, "File control under guide at " + width);
+          const exit = page.querySelector("[data-lesson=exit]").getBoundingClientRect();
+          assert.ok(exit.right <= width && exit.bottom <= height && exit.width > 0, "Exit clipped at " + width);
+        }
+        frame.remove();
+        const select = (text, name = "holdings.csv", selector = "#csv-file") => {
+          const node = document.querySelector(selector), data = new DataTransfer();
+          if (text !== null) data.items.add(new File([text], name));
+          node.files = data.files;
+          node.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        select(null);
+        assert.equal(rail().dataset.kind, "file");
+        for (const [text, name, issue] of [
+          [D.lessonCSV, "other.csv", "Select holdings.csv"],
+          ["Private header\nsecret", "holdings.csv", "header must"],
+          [D.lessonCSV.replace("12.50", "24.50"), "holdings.csv", "unchanged"],
+          ["x".repeat(1048577), "large.csv", "1 MiB"],
+        ]) {
+          select(text, name);
+          await waitLesson(result, () => rail().querySelector(".lesson-message").textContent.includes(issue), issue);
+          assert.equal(document.querySelector("#csv-source-text").value, "");
+          assert.equal(result.source, "");
+        }
+        select("\ufeff" + D.lessonCSV.replaceAll("\n", "\r\n"));
+        await waitLesson(result, () => result.source, "CSV loaded");
+        assert.equal(result.source, "File input");
+        assert.ok(!JSON.stringify(result.checks).includes("secret"));
+        lessonButton("next").click();
+        lessonButton("next").click();
+        assert.match(rail().querySelector(".lesson-message").textContent, /Files.Holdings/);
+        const name = document.querySelector("#csv-provider-name");
+        name.value = "Files.Holdings";
+        name.dispatchEvent(new Event("input", { bubbles: true }));
+        name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        assert.equal(rail().dataset.step, "2.4");
+        lessonButton("assist").click();
+        await waitLesson(result, () => rail()?.dataset.kind === "download", "download step");
+        assert.equal(files.length, 0);
+        assert.equal(lessonButton("show"), null);
+        const download = document.querySelector('[data-action="config-download"]');
+        download.click();
+        download.click();
+        await waitLesson(result, () => rail()?.dataset.kind === "read", "download");
+        assert.equal(files.length, 1);
+        assert.equal(files[0].name, "preview-holdings.json");
+        const text = await files[0].blob.text();
+        assert.equal(text, document.querySelector(".config-serialized").textContent);
+        const records = JSON.parse(text);
+        assert.equal(records.length, 12);
+        assert.deepEqual(records[0], { portfolio: "Growth, Europe", isin: "GB0001000002", units: 100, price: 12.5, currency: "GBP" });
+        select(text.replace('"units": 100', '"units": "100"').replace("24.25", "25.25"), "changed.json", "#lesson-json");
+        await waitLesson(result, () => rail().textContent.includes("did not match"), "wrong JSON");
+        assert.equal(result.verified, false);
+        select(text, files[0].name, "#lesson-json");
+        await waitLesson(result, () => result.verified, "checking downloaded JSON");
+        lessonButton("assist").click();
+        await waitLesson(result, () => result.complete, "reopened pipeline");
+      });
+      test("learning: interactive fields and navigation work without autoplay, and the original CSV remains open", { timeout: 30000 }, async t => {
+        const store = training(t);
+        document.querySelector('[data-action="navigate"][data-view="providers"]').click();
+        document.querySelector('[data-action="register-provider"]').click();
+        const original = document.querySelector("#csv-source-text");
+        original.value = "Code,Value\nLocal,12";
+        original.dispatchEvent(new Event("input", { bubbles: true }));
+        const before = store.getItem(STORAGE);
+        const files = captureDownloads(t);
+        const result = window.UnifyDemo.learn("follow");
+        const fields = ["Position files", "CSV", "/demo-data", "CSV", "Files.Holdings",
+          "portfolio", "isin", "units", "INT32", "price", "DOUBLE", "currency",
+          "Position files", "holdings.csv", "Holdings", "h", "Holdings", "JSON",
+          "holdings.json", "CREATE_NEW", "Daily holdings"];
+        for (let i = 0; !result.complete && i < 75; i++) {
+          const at = rail().dataset.index, kind = rail().dataset.kind;
+          const el = document.querySelector(".lesson-target");
+          if (kind === "read") lessonButton("next").click();
+          else if (kind === "file") lessonButton("sample").click();
+          else if (kind === "field") {
+            const value = fields.shift();
+            if (el.id === "new-source-format") {
+              el.value = "JSON";
+              el.dispatchEvent(new Event("change", { bubbles: true }));
+              assert.match(rail().querySelector(".lesson-message").textContent, /CSV/);
+            }
+            el.value = value === "Position files" && el.options ?
+              [...el.options].find(o => o.textContent === value).value : value;
+            if (!el.options) el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+            if (el.dataset.configField !== "format") lessonButton("next").click();
+          } else el.click();
+          await waitLesson(result, () => rail()?.dataset.index !== at, "manual action " + at);
+        }
+        assert.equal(result.complete, true);
+        assert.equal(fields.length, 0);
+        assert.equal(files.length, 1);
+        lessonButton("exit").click();
+        assert.equal(document.querySelector("#csv-source-text"), original);
+        assert.equal(original.value, "Code,Value\nLocal,12");
+        assert.equal(store.getItem(STORAGE), before);
+      });
+      test("learning: sample fallback is labelled and exit during a lesson leaves no timer or resource behind", { timeout: 15000 }, async t => {
+        const store = training(t), before = store.getItem(STORAGE);
+        const result = window.UnifyDemo.learn("follow", .01);
+        lessonButton("assist").click();
+        await waitLesson(result, () => !!lessonButton("sample"), "sample option");
+        lessonButton("sample").click();
+        await waitLesson(result, () => result.source, "sample loaded");
+        assert.equal(result.source, "Bundled sample");
+        lessonButton("assist").click();
+        lessonButton("exit").click();
+        await wait(100);
+        assert.equal(store.getItem(STORAGE), before);
+        document.querySelector("[data-open-demo]").click();
+        demoButton("follow").click();
+        assert.equal(rail().dataset.step, "1.1");
+        assert.equal(document.querySelectorAll(".stage-card").length, 0);
+        const missing = document.querySelector('.navigation [data-view="providers"]');
+        missing.remove();
+        document.querySelector('.scope-empty [data-view="providers"]')?.remove();
+        lessonButton("next").click();
+        assert.equal(rail(), null);
+        assert.match(panel().textContent, /Training stopped/);
+        assert.ok(document.querySelector('.navigation [data-view="providers"]'));
+        assert.equal(store.getItem(STORAGE), before);
+      });
     test("the demo panel opens from the sidebar, selects scenarios, asks for one before running, minimises and closes", (t) => {
       const ui = workspace(t);
       t.after(() => window.UnifyDemo.close());

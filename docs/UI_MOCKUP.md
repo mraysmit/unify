@@ -5,9 +5,26 @@ Version 1.4.0
 
 The mockup lives in the top-level [ui-mockup/](../ui-mockup/) folder. Open [index.html](../ui-mockup/index.html) directly in a browser. All UI, styling, and application JavaScript are embedded in that single HTML file. Data is separate in **data.js**.
 
-The folder contains exactly three files: **index.html**, **data.js**, and **tests.js** (the in-browser tests). Copy **index.html** and **data.js** to run or share the mockup; add **tests.js** to run the tests too. Nothing beyond HTML and JavaScript is needed: no build step, server, Node.js, npm, internet connection, or database setup. Nothing is remotely hosted.
+Copy **index.html**, **data.js** and the [demo-data folder](../ui-mockup/demo-data/) together. Include **tests.js** to run the in-browser tests. The mockup works offline without a build step, server or database.
 
 ## Automated demo
+
+### Build your first pipeline
+
+Open **Run demo** in the sidebar. The first card starts a continuous lesson in an empty Training namespace. You are signed in as a simulated Publisher. Your original session stays in memory. Wait for any running preview or execution to finish before starting.
+
+1. Choose **Get lesson files** to download [holdings.csv](../ui-mockup/demo-data/holdings.csv), or use that file in the packaged folder. Open it in a text editor and find the quoted account in the first data record.
+2. Choose **Follow along**. Click the highlighted controls, enter the suggested values and use **Next** to confirm fields and reading steps. You’ll create **Position files** and use Guided setup to build a CSV reader.
+3. At step 2.3 click **Choose file** and select the unchanged `holdings.csv`. Cancelling leaves the lesson at the same step. If the filename or contents are wrong, choose the original again. **Use sample instead** switches to the labelled bundled copy.
+4. Map the five columns and check that all 12 rows pass. Save **Files.Holdings**, bind it as **Holdings** with alias **h**, and prepare JSON in create-new mode. Preview the full pipeline.
+5. At step 2.13 click **Download prepared JSON**. Open `preview-holdings.json` in a text editor and compare it with the [answer key](../ui-mockup/demo-data/README.md). **Check downloaded JSON** optionally reads your copy and compares every object with the preview locally.
+6. Save **Daily holdings** v1, reopen it from Pipelines and repeat the preview. Exit returns to your original session. Training resources are temporary. The mockup never writes to the configured output destination. Files you downloaded remain on your computer.
+
+**Hint** explains the current action. **Show me** performs one safe action. **Play** can handle the intervening actions up to file selection, download or the end. **Take over** returns control to you. **Previous** reviews instructions without repeating changes. Use **Pause** and **Resume** to take a break in this tab. **Exit** ends training and discards its draft. Reloading also ends the lesson.
+
+**Watch** builds the same pipeline from scratch with the bundled CSV. During Watch and assisted playback, the pointer shows a short instruction beside each control, such as “Open Catalogue” or “Check 12 mapped records”. The lesson panel explains why the step matters. Watch captures the prepared JSON in memory. Choose the speed before starting. For a direct launch, append `?learn=follow` or `?learn=watch` to the local page URL. [See the walkthrough and checks](HANDOVER.md#first-pipeline-lessons).
+
+### Independent product tour
 
 Open **Run demo** at the bottom of the sidebar. Select **What’s new** for an 11-scenario tour of the updated workflows, choose a speed and press **Run**. The tour starts by taking three CSV holdings through to a saved JSON pipeline. For that journey alone, select **None**, tick **Build a CSV-to-JSON pipeline with Guided setup** and press **Run**.
 

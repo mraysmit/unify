@@ -661,6 +661,7 @@ ORDER BY h.portfolio, h.isin;`;
         ),
       },
     },
+    lessonCSV: "Account,ISIN,Quantity,Price,Currency\n\"Growth, Europe\",GB0001000002,100,12.50,GBP\n\" Income \",US0001000003,25,41.20,usd\nGrowth,FR0001000004,80,22.75,EUR\nIncome,JP0001000005,10,1300,JPY\nReserve,CH0001000006,30,84.10,CHF\nGrowth,CA0001000007,50,33.05,CAD\nIncome,GB0001000008,15,10.25,GBP\nReserve,US0001000009,300,9.50,USD\nGrowth,DE0001000010,90,7.20,EUR\nIncome,JP0001000011,40,810,JPY\nReserve,CH0001000012,12,55.75,CHF\nGrowth,CA0001000013,70,24.25,CAD\n",
     csvExample: {
       fileName: "holdings.csv",
       text: 'Account,ISIN,Quantity,Price,Currency,Comment\n" Growth Fund ",US0001000001,1250,187.42,USD,"Keep the comma, here"\nIncome Fund,GB0001000002,840,42.75,GBP,Second record\nBalanced Fund,DE0001000003,360,128.60,EUR,Third record\n',
