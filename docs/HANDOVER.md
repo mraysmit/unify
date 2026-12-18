@@ -1,8 +1,29 @@
-# Unify UI mockup handover — 17 December 2026
+# Unify UI mockup handover — 18 December 2026
 
 The [UX implementation plan](UX_IMPLEMENTATION_PLAN.md) tracks the current local changes. The coverage figures below describe the earlier baseline at `77d5095`. They have not been remeasured for these edits.
 
 The mockup is one HTML file, [ui-mockup/index.html](../ui-mockup/index.html), which holds six inline scripts: core, CSV, config, the SQL engine, the app, and the automated demo. Sample data is in [data.js](../ui-mockup/data.js) and the tests are in [tests.js](../ui-mockup/tests.js). [UI_MOCKUP.md](UI_MOCKUP.md) describes the mockup, but parts of it are out of date (see [Documentation review](#documentation-review)).
+
+## First pipeline lessons
+
+The [learning plan](DEMO_LEARNING_PLAN.md) stops for review after Modules 1 and 2. Open [index.html](../ui-mockup/index.html) locally and choose **Run demo → Build your first pipeline → Follow along**. [Instructions](UI_MOCKUP.md#build-your-first-pipeline) and the [answer key](../ui-mockup/demo-data/README.md) cover the file handoff.
+
+| Walkthrough | What to check |
+| --- | --- |
+| [Start empty](learning/start.png) | The learner is a simulated Publisher. The Training namespace has no saved resources, draft stages or prior runs. |
+| [Open holdings.csv](learning/file-step.png) | This Watch capture shows where the local chooser lives. Watch uses the bundled copy. Follow along waits for a selection or an explicit sample fallback. |
+| [Compare the prepared JSON](learning/json.png) | The quoted account stays together, units and price are numeric, and the output has 12 objects. |
+| [Reopen Daily holdings v1](learning/reopened.png) | The design has one pinned input, Source and Output stages, a JSON create-new destination and a second successful preview. |
+
+**Implementation.** Both modes use the same 19 topics and 61 actions. The lesson runs one instance of the regular editors with a memory store. The original instance, DOM and tab-only data are suspended until Exit or a failed check restores them. No checkpoint survives Exit. The 23 independent scenarios and 11-scenario What’s new selection still use the original tour runner and its separate reset behaviour.
+
+**Automated evidence.** The documented Edge runner passed 431 tests, up from the 427-test baseline. The four new workflows cover Watch, assisted Follow along, interaction without autoplay and sample fallback with interrupted playback and failure recovery. They include file cancellation and retry, filename, header, size and content errors, comparison of the captured download with the serialized preview, rejecting changed JSON, and restoration of the original draft and CSV text. The existing running-job test also covers training. The browser tests use synthetic files and intercepted download blobs.
+
+The final run of `.\scripts\run-ui-mockup-tests.ps1` passed 66 logic tests and 365 UI workflows. At 1600 × 1000, 1366 × 768, 1100 × 800 and 390 × 844, the layout test checked that the CSV input was in view, clear of the teaching panel and that Exit was visible. This covers the file step only.
+
+When changing the example, compare the physical CSV with `UnifyData.lessonCSV` before running the [existing suite](../scripts/README.md#run-ui-mockup-testsps1). For this delivery the two matched after normalising line endings. The page intentionally avoids fetching sibling files over `file://`.
+
+**Review still needed.** Neither Chrome nor Edge exposed its window to Windows accessibility automation in this session. The native chooser and independent inspection of a file saved on disk remain unverified. On a desktop, cancel once, try a different file, select the packaged CSV, download and open the JSON, then select it in **Check downloaded JSON**. Repeat with keyboard only and at high zoom. Have a first-time user try the same task without assistance. Record where they hesitate and whether they can explain the difference between saving and publishing. Revisit the pace and wording before starting Module 3.
 
 ## December 17 UX changes
 
