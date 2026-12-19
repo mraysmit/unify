@@ -15,15 +15,17 @@
  */
 package dev.mars.jtable.io.files.jdbc;
 
+import dev.mars.jtable.io.common.datasource.DbConnection;
 import dev.mars.jtable.io.common.datasource.IDataSource;
 import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
 import dev.mars.jtable.io.common.datasource.IJDBCDataSource;
-import dev.mars.jtable.io.common.datasource.DbConnection;
+
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -56,25 +58,19 @@ public class JDBCReader implements IJDBCReader {
     @Override
     public void readData(IJDBCDataSource dataSource, IDataSourceConnection connection, Map<String, Object> options) {
         // Ensure we have a JDBC connection
-        if (!(connection instanceof DbConnection)) {
+        if (!(connection instanceof DbConnection db)) {
             throw new IllegalArgumentException("Connection must be a JDBCConnection");
         }
-        DbConnection DbConnection = (DbConnection) connection;
 
         // Extract options
         String tableName = options != null && options.containsKey("tableName") ? (String) options.get("tableName") : null;
         String query = options != null && options.containsKey("query") ? (String) options.get("query") : null;
 
-        // Connect if not already connected
-        if (!DbConnection.isConnected()) {
-            DbConnection.connect();
-        }
-
         // Call the appropriate JDBC-specific method
         if (query != null) {
-            readFromQuery(dataSource, DbConnection, query);
+            readFromQuery(dataSource, db, query);
         } else if (tableName != null) {
-            readFromDatabase(dataSource, DbConnection, tableName);
+            readFromDatabase(dataSource, db, tableName);
         } else {
             throw new IllegalArgumentException("Either 'tableName' or 'query' must be specified in options");
         }
@@ -101,52 +97,51 @@ public class JDBCReader implements IJDBCReader {
      */
     public void readFromQuery(IJDBCDataSource dataSource, DbConnection connection, String query) {
         try {
-            // Get the raw JDBC connection
-            Connection jdbcConnection = (Connection) connection.getRawConnection();
-
-            try (Statement statement = jdbcConnection.createStatement();
-                 ResultSet resultSet = statement.executeQuery(query)) {
-
-                ResultSetMetaData metaData = resultSet.getMetaData();
-                int columnCount = metaData.getColumnCount();
-
-                // Create columns based on the result set metadata
-                LinkedHashMap<String, String> columns = new LinkedHashMap<>();
-                for (int i = 1; i <= columnCount; i++) {
-                    String columnName = metaData.getColumnName(i);
-                    String columnType = mapSqlTypeToTableType(metaData.getColumnType(i));
-                    columns.put(columnName, columnType);
-                }
-                dataSource.setColumns(columns);
-
-                // Process all rows in the result set
-                while (resultSet.next()) {
-                    Map<String, String> row = new HashMap<>();
-                    for (int i = 1; i <= columnCount; i++) {
-                        String columnName = metaData.getColumnName(i);
-                        String value = resultSet.getString(i);
-
-                        // Convert boolean values to lowercase
-                        if (value != null && (value.equalsIgnoreCase("TRUE") || value.equalsIgnoreCase("FALSE"))) {
-                            value = value.toLowerCase();
-                        }
-
-                        row.put(columnName, value != null ? value : "");
-                    }
-                    dataSource.addRow(row);
-                }
-            }
-        } catch (SQLException e) {
-            System.err.println("Error reading from database: " + e.getMessage());
-        } catch (IllegalArgumentException e) {
-            System.err.println("Error processing database data: " + e.getMessage());
+            readQuery(dataSource, connection, query);
+        } catch (SQLException failure) {
+            throw new IllegalStateException("JDBC read failed", failure);
         }
     }
 
-    // The mapSqlTypeToTableType method remains unchanged
-    private String mapSqlTypeToTableType(int sqlType) {
-        // Existing implementation...
-        return "string"; // Simplified for example
+    public void readQuery(IJDBCDataSource dataSource, DbConnection connection, String query) throws SQLException {
+        if (!connection.isConnected() && !connection.connect()) {
+            throw new SQLException("Could not open JDBC connection");
+        }
+        Connection jdbcConnection = (Connection) connection.getRawConnection();
+        try (Statement statement = jdbcConnection.createStatement();
+             ResultSet resultSet = statement.executeQuery(query)) {
+            ResultSetMetaData metaData = resultSet.getMetaData();
+            LinkedHashMap<String, String> columns = new LinkedHashMap<>();
+            for (int i = 1; i <= metaData.getColumnCount(); i++) {
+                String label = metaData.getColumnLabel(i);
+                if (columns.putIfAbsent(label, mapSqlTypeToTableType(metaData.getColumnType(i))) != null) {
+                    throw new IllegalArgumentException("Duplicate column label " + label + ", use distinct aliases");
+                }
+            }
+            dataSource.setColumns(columns);
+            while (resultSet.next()) {
+                Map<String, String> row = new HashMap<>();
+                int index = 1;
+                for (var column : columns.entrySet()) {
+                    String value = resultSet.getString(index);
+                    if (value != null && column.getValue().equals("boolean")) {
+                        value = Boolean.toString(resultSet.getBoolean(index));
+                    }
+                    row.put(column.getKey(), value);
+                    index++;
+                }
+                dataSource.addRow(row);
+            }
+        }
     }
 
+    private String mapSqlTypeToTableType(int sqlType) {
+        return switch (sqlType) {
+            case Types.TINYINT, Types.SMALLINT, Types.INTEGER -> "int";
+            case Types.REAL, Types.FLOAT, Types.DOUBLE -> "double";
+            case Types.BOOLEAN -> "boolean";
+            // Keep driver text for large integers, exact decimals and temporal formats.
+            default -> "string";
+        };
+    }
 }
