@@ -15,6 +15,8 @@
  */
 package dev.mars.jtable.io.files.records;
 
+import dev.mars.jtable.core.schema.ColumnDefinition;
+import dev.mars.jtable.core.schema.LogicalType;
 import dev.mars.jtable.core.schema.RecordBatch;
 import dev.mars.jtable.core.schema.SchemaInference;
 import dev.mars.jtable.core.schema.SourceValue;
@@ -72,6 +74,21 @@ public final class CsvRecordSource implements RecordSource {
             if (format.header()) {
                 checkHeader();
             }
+        } catch (IOException | RuntimeException e) {
+            reader.close();
+            throw e;
+        }
+    }
+
+    /** Takes ownership of a headered UTF-8 decoded CSV stream and preserves field spelling. */
+    public CsvRecordSource(Reader input) throws IOException {
+        format = CsvFormat.DEFAULT;
+        reader = input;
+        try {
+            skipByteOrderMark();
+            if (!readRecord()) throw new IOException("Missing CSV header");
+            schema = TableSchema.of(fields.stream()
+                    .map(name -> ColumnDefinition.nullable(name, LogicalType.STRING)).toList());
         } catch (IOException | RuntimeException e) {
             reader.close();
             throw e;
