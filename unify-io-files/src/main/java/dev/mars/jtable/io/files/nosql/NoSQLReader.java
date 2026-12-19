@@ -20,11 +20,10 @@ import dev.mars.jtable.io.common.datasource.IDataSource;
 import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
 import dev.mars.jtable.io.common.datasource.NoSQLConnection;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Implementation of IDataReader for reading data from NoSQL databases.
+ * Reserved for a future NoSQL transport. Reads fail before modifying the destination.
  */
 public class NoSQLReader implements IDataReader {
     /**
@@ -40,53 +39,6 @@ public class NoSQLReader implements IDataReader {
         if (!(connection instanceof NoSQLConnection)) {
             throw new IllegalArgumentException("Connection must be a NoSQLConnection");
         }
-        NoSQLConnection nosqlConnection = (NoSQLConnection) connection;
-
-        // Extract options
-        String query = options != null && options.containsKey("query") ? (String) options.get("query") : null;
-        Integer limit = options != null && options.containsKey("limit") ? (Integer) options.get("limit") : null;
-        
-        // Connect if not already connected
-        if (!nosqlConnection.isConnected()) {
-            nosqlConnection.connect();
-        }
-
-        try {
-            // This is a placeholder for actual NoSQL database reading logic
-            // In a real implementation, this would use a specific NoSQL driver
-            // For example, with MongoDB:
-            // MongoClient mongoClient = (MongoClient) nosqlConnection.getRawConnection();
-            // MongoDatabase db = mongoClient.getDatabase(nosqlConnection.getDatabase());
-            // MongoCollection<Document> collection = db.getCollection(nosqlConnection.getCollection());
-            // FindIterable<Document> documents;
-            // if (query != null) {
-            //     documents = collection.find(Document.parse(query));
-            // } else {
-            //     documents = collection.find();
-            // }
-            // if (limit != null) {
-            //     documents = documents.limit(limit);
-            // }
-            // for (Document doc : documents) {
-            //     // Convert document to row and add to dataSource
-            // }
-            
-            // For demonstration purposes, we'll just create a simple column and row
-            LinkedHashMap<String, String> columns = new LinkedHashMap<>();
-            columns.put("id", "string");
-            columns.put("name", "string");
-            columns.put("value", "string");
-            dataSource.setColumns(columns);
-            
-            // Add a sample row
-            Map<String, String> row = new LinkedHashMap<>();
-            row.put("id", "1");
-            row.put("name", "Sample");
-            row.put("value", "This is a sample row from NoSQL database");
-            dataSource.addRow(row);
-            
-        } catch (Exception e) {
-            System.err.println("Error reading from NoSQL database: " + e.getMessage());
-        }
+        throw new UnsupportedOperationException("NoSQL reads are not implemented");
     }
 }
