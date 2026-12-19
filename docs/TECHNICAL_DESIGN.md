@@ -328,7 +328,7 @@ Identifiers are always quoted, so any dataset or column name, including reserved
 
 Non-nullable columns are declared NOT NULL, so the engine enforces nullability as well as the batch.
 
-**DuckDB loader.** The native appender (`DuckDBAppender`) appends each checked value with its typed method inside the load transaction. Query results stream with `jdbc_stream_results`, so DuckDB does not materialize a whole result before the first batch. With a database file, DuckDB can spill intermediate work to disk; the caller owns and removes the file.
+**DuckDB loader.** `TIME` and `LOCAL_DATETIME` have microsecond precision. If a value has finer precision, the loader reports the record and column and rolls back the load. Reads use zone-free local timestamps, including times within a daylight saving gap. The native appender (`DuckDBAppender`) appends each checked value with its typed method inside the load transaction. Query results stream with `jdbc_stream_results`, so DuckDB does not materialize a whole result before the first batch. With a database file, DuckDB can spill intermediate work to disk; the caller owns and removes the file.
 
 **SQLite loader.** One prepared INSERT with typed bindings, executed in statement batches of 1,000 inside the single load transaction. STRICT tables make SQLite itself reject a value of the wrong storage class; booleans and temporal values are restored from the dataset schema on read.
 
@@ -858,7 +858,7 @@ Because Calcite now derives result types, `ExecutionEngine.query` no longer need
 
 | Behaviour | SQLite | DuckDB | Profile | Translation |
 | --- | --- | --- | --- | --- |
-| INT32 `/` INT32 | `7/2` = 3; `-7/2` = −3 | `7/2` = 3.5; `-7 // 2` = −3 | Integer result, truncated toward zero | SQLite `/`; DuckDB `//`. Both truncate toward zero (measured) |
+| `INT32 / INT32` | `7/2` = 3 | `7/2` = 3.5 | `DOUBLE` result (7/2 = 3.5 and −7/2 = −3.5) | Cast the numerator to `REAL` in SQLite and `DOUBLE` in DuckDB before division |
 | Division by zero | NULL | Infinity, or NULL for `//` | Error | `CASE WHEN d = 0 THEN NULL ELSE … END`, with the error code set when `d = 0` |
 | INT32 overflow | Silently widens to 64-bit | Overflow error | Error | Range check on the 64-bit result sets the error code, on both engines. DuckDB arithmetic is first widened to BIGINT so it never raises mid-statement |
 | Non-finite DOUBLE (`1e308 * 10`) | Infinity | Infinity | Error | Finite check sets the error code. DuckDB uses `isfinite`; SQLite compares against ±9e999, which it reads as infinity |
