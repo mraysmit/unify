@@ -17,19 +17,17 @@ package dev.mars.jtable.integration.db;
 
 import dev.mars.jtable.core.model.ITable;
 import dev.mars.jtable.core.table.TableCore;
-import dev.mars.jtable.io.common.datasource.DbConnection;
+import dev.mars.jtable.integration.utils.DatabaseProperties;
 import dev.mars.jtable.io.common.adapter.JDBCDataSourceTableAdapter;
+import dev.mars.jtable.io.common.datasource.DbConnection;
 import dev.mars.jtable.io.common.mapping.ColumnMapping;
 import dev.mars.jtable.io.common.mapping.MappingConfiguration;
 import dev.mars.jtable.io.files.jdbc.JDBCReader;
-import dev.mars.jtable.integration.utils.DatabaseProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -91,19 +89,7 @@ public class SQLiteQueryManager {
             // Create a data source adapter for the table
             JDBCDataSourceTableAdapter adapter = new JDBCDataSourceTableAdapter(table);
 
-            // Create options for the JDBC reader
-            Map<String, Object> options = new HashMap<>();
-            options.put("query", query);
-
-            // Execute the query and read the results into the table
-            jdbcReader.readData(adapter, connection, options);
-
-            // Check if the query was successful
-            if (table.getRowCount() == 0 && query.toLowerCase().contains("nonexistent_table")) {
-                // Since we can't directly access the error message from JDBCReader,
-                // we'll throw an exception for queries that should return results but don't
-                throw new SQLException("Table does not exist: nonexistent_table");
-            }
+            jdbcReader.readQuery(adapter, connection, query);
 
             logger.info("Successfully executed query: {}", query);
             logger.info("Query returned {} rows", table.getRowCount());
@@ -146,19 +132,7 @@ public class SQLiteQueryManager {
             // Create a data source adapter for the table
             JDBCDataSourceTableAdapter adapter = new JDBCDataSourceTableAdapter(table);
 
-            // Create options for the JDBC reader
-            Map<String, Object> options = new HashMap<>();
-            options.put("query", query);
-
-            // Execute the query and read the results into the table
-            jdbcReader.readData(adapter, connection, options);
-
-            // Check if the query was successful
-            if (table.getRowCount() == 0 && query.toLowerCase().contains("nonexistent_table")) {
-                // Since we can't directly access the error message from JDBCReader,
-                // we'll throw an exception for queries that should return results but don't
-                throw new SQLException("Table does not exist: nonexistent_table");
-            }
+            jdbcReader.readQuery(adapter, connection, query);
 
             logger.info("Successfully executed query: {}", query);
             logger.info("Query returned {} rows", table.getRowCount());
