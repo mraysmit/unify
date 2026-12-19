@@ -15,6 +15,7 @@
  */
 package dev.mars.jtable.engine.duckdb;
 
+import dev.mars.jtable.core.schema.ColumnDefinition;
 import dev.mars.jtable.core.schema.LogicalType;
 import dev.mars.jtable.core.schema.RecordBatch;
 import dev.mars.jtable.core.schema.TableSchema;
@@ -27,7 +28,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -92,6 +95,15 @@ public final class DuckDbEngine extends JdbcEngine {
     }
 
     @Override
+    protected Object readValue(ResultSet results, int index, ColumnDefinition column) throws SQLException {
+        // java.sql.Timestamp normalizes local times in a daylight-saving gap.
+        if (column.type() == LogicalType.LOCAL_DATETIME && results.getMetaData().getColumnType(index) == Types.TIMESTAMP) {
+            return results.getObject(index, LocalDateTime.class);
+        }
+        return super.readValue(results, index, column);
+    }
+
+    @Override
     protected long append(String table, List<String> columns, RecordSource source) throws SQLException, IOException {
         TableSchema schema = source.schema();
         long rows = 0;
@@ -99,6 +111,14 @@ public final class DuckDbEngine extends JdbcEngine {
         try (DuckDBAppender appender = connection.unwrap(DuckDBConnection.class).createAppender("main", table)) {
             for (RecordBatch batch = source.nextBatch(); batch != null; batch = source.nextBatch()) {
                 for (int r = 0; r < batch.rowCount(); r++) {
+                    for (int c = 0; c < schema.size(); c++) {
+                        Object value = batch.value(r, c);
+                        if ((value instanceof LocalTime time && time.getNano() % 1000 != 0)
+                                || (value instanceof LocalDateTime stamp && stamp.getNano() % 1000 != 0)) {
+                            throw new IOException("DuckDB supports microsecond precision at record "
+                                    + (rows + r + 1) + ", column " + schema.column(c).name());
+                        }
+                    }
                     appender.beginRow();
                     for (int c = 0; c < schema.size(); c++) {
                         appendValue(appender, batch.value(r, c));
