@@ -44,7 +44,34 @@ public final class ReleaseCheck {
         List<String> problems = new ArrayList<>();
         Set<String> rerunIds = new HashSet<>();
         for (TestedUseCase t : rerun) {
-            rerunIds.add(t.id());
+            if (!rerunIds.add(t.id())) {
+                problems.add("duplicate rerun of " + t.id());
+            }
+            TestedUseCase expected = profile.testedUseCases().get(t.id());
+            if (expected == null) {
+                problems.add("unknown tested use case " + t.id());
+                continue;
+            }
+            if (t.shape() != expected.shape() || t.records() != expected.records()
+                    || !Objects.equals(t.width(), expected.width()) || !Objects.equals(t.sources(), expected.sources())
+                    || t.state() != expected.state() || t.budget() != expected.budget()
+                    || !Objects.equals(t.os(), expected.os())) {
+                problems.add("workload changed for " + t.id());
+            }
+            for (String engine : SelectionProfile.ENGINES) {
+                var run = t.results().get(engine);
+                if (run == null) continue;
+                if (!Objects.equals(run.dataShape(), expected.results().get(engine).dataShape())) {
+                    problems.add("data shape changed for " + t.id() + " on " + engine);
+                }
+                try {
+                    if (run.engineVersion() != null && !profile.engineVersions().get(engine).contains(run.engineVersion())) {
+                        problems.add("untested version of " + engine + " for " + t.id());
+                    }
+                } catch (IllegalArgumentException e) {
+                    problems.add("invalid version of " + engine + " for " + t.id());
+                }
+            }
             problems.addAll(t.problems(SelectionProfile.ENGINES));
             UseCase useCase = profile.match(t);
             Optional<String> decided = t.decide(profile.tieMargin());
