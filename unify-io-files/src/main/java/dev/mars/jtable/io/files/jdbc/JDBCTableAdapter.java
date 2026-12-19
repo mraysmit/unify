@@ -16,6 +16,7 @@
 package dev.mars.jtable.io.files.jdbc;
 
 import dev.mars.jtable.core.model.ITable;
+import dev.mars.jtable.core.table.TableCore;
 import dev.mars.jtable.io.common.adapter.DataSourceTableAdapter;
 import dev.mars.jtable.io.common.datasource.DataSourceConnectionFactory;
 import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
@@ -52,7 +53,7 @@ public class JDBCTableAdapter extends DataSourceTableAdapter implements IJDBCDat
      * @param password the database password
      */
     public JDBCTableAdapter(String connectionString, String tableName, String username, String password) {
-        super(null);
+        super(new TableCore());
         this.connectionString = connectionString;
         this.tableName = tableName;
         this.username = username;
@@ -68,7 +69,7 @@ public class JDBCTableAdapter extends DataSourceTableAdapter implements IJDBCDat
      * @param password the database password
      */
     public JDBCTableAdapter(String connectionString, String query, String username, String password, boolean isQuery) {
-        super(null);
+        super(new TableCore());
         this.connectionString = connectionString;
         this.query = query;
         this.username = username;
@@ -113,7 +114,6 @@ public class JDBCTableAdapter extends DataSourceTableAdapter implements IJDBCDat
 
     public ITable readTable() {
         // Create a JDBC data source
-        IJDBCDataSource dataSource = createJDBCDataSource();
 
         // Create a JDBC connection using the factory
         IDataSourceConnection connection = DataSourceConnectionFactory.createDatabaseConnection(
@@ -128,20 +128,11 @@ public class JDBCTableAdapter extends DataSourceTableAdapter implements IJDBCDat
         }
 
         // Read data using the reader
-        JDBCReader reader = new JDBCReader();
-        reader.readData(dataSource, connection, options);
-
-        // Convert the data source to a table
-        return convertDataSourceToTable(dataSource);
-    }
-
-    // Helper method to create a JDBC data source
-    private IJDBCDataSource createJDBCDataSource() {
-        return this;
-    }
-
-    // Helper method to convert a data source to a table
-    private ITable convertDataSourceToTable(IJDBCDataSource dataSource) {
-        return getTable();
+        try {
+            new JDBCReader().readData(this, connection, options);
+            return getTable();
+        } finally {
+            connection.disconnect();
+        }
     }
 }
