@@ -1362,6 +1362,32 @@ UnifyTests.group("logic");
     assert.equal(division.columns[0].type, "DOUBLE");
     assert.equal(division.rows[0].half, 2.5);
   });
+  test("SQL checks intermediate numbers and validates types independently of sample size", () => {
+    const t = C.json('[{"n":2147483647,"s":"a"}]');
+    for (const sql of [
+      "SELECT (n + 1) - 1 AS x FROM T",
+      "SELECT n FROM T WHERE n + 1 > 0",
+      "SELECT SUM(n + 1) AS x FROM T",
+      "SELECT -(-2147483648) AS x FROM T",
+    ]) assert.throws(() => C.query(sql, () => t), /INT32 range/);
+    assert.equal(C.query("SELECT n + 1.0 AS x FROM T", () => t).rows[0].x, 2147483648);
+    for (const rows of [t.rows, []]) {
+      const resolve = () => ({ ...t, rows });
+      assert.throws(() => C.query("SELECT s + 1 AS x FROM T WHERE n = 0", resolve), /numeric/);
+      assert.throws(() => C.query("SELECT n FROM T WHERE s", resolve), /BOOLEAN/);
+      assert.throws(() => C.query("SELECT +s AS x FROM T", resolve), /numeric/);
+      assert.throws(() => C.query("SELECT COALESCE(s, n) AS x FROM T", resolve), /CAST/);
+      assert.throws(() => C.query("SELECT CASE WHEN TRUE THEN s ELSE n END AS x FROM T", resolve), /CAST/);
+      assert.throws(() => C.query("SELECT n FROM T WHERE s = 1", resolve), /Comparison/);
+      assert.throws(() => C.query("SELECT LENGTH(n) AS x FROM T", resolve), /STRING/);
+    }
+  });
+  test("JSON rejects non-finite numbers in both directions", () => {
+    assert.throws(() => C.json('[{"n":1e400}]'), /finite/);
+    const t = C.json('[{"n":1}]');
+    t.rows[0].n = Infinity;
+    assert.throws(() => C.serialize(t, { format: "JSON" }), /finite/);
+  });
   test("SQL executes real arbitrary tables, typed parameters, expressions, joins, grouping and limits", () => {
     const tables = {
       Sales: table([
@@ -6988,6 +7014,32 @@ UnifyTests.group("ui");
     (target || ui.d.activeElement || ui.d.body).dispatchEvent(
       new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
     );
+
+  test("Save stays reachable with the keyboard at 200% desktop zoom", async (t) => {
+    const ui = workspace(t);
+    const root = ui.d.documentElement;
+    const original = root.style.zoom;
+    t.after(() => { root.style.zoom = original; });
+    root.style.zoom = "2";
+    const opener = ui.get('[data-action="navigate"][data-view="workspace"]');
+    opener.focus();
+    key(ui, { key: "s", ctrlKey: true });
+    const modal = ui.get(".modal");
+    await Promise.all(modal.getAnimations().map((a) => a.finished));
+    const bounds = modal.getBoundingClientRect();
+    assert.ok(bounds.top >= 0 && bounds.bottom <= innerHeight + 1, "dialog fits the viewport");
+    const controls = modal.querySelectorAll("button:not([disabled]), input:not([disabled]), textarea");
+    const last = controls[controls.length - 1];
+    last.focus();
+    key(ui, { key: "Tab" });
+    assert.equal(ui.d.activeElement, controls[0]);
+    key(ui, { key: "Tab", shiftKey: true });
+    assert.equal(ui.d.activeElement, last);
+    assert.ok(last.getBoundingClientRect().bottom <= innerHeight + 1, "last control is visible");
+    key(ui, { key: "Escape" });
+    assert.ok(!ui.d.querySelector(".modal"));
+    assert.equal(ui.d.activeElement, opener);
+  });
 
   test("the data browser widens and narrows, follows the keyboard within 200–640 pixels, resets on double-click and keeps its width", (t) => {
     const ui = workspace(t);
