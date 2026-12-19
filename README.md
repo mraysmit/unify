@@ -8,12 +8,12 @@
 [![Modules](https://img.shields.io/badge/Modules-5-blue.svg)](#modules)
 [![Data Formats](https://img.shields.io/badge/Formats-CSV%20|%20JSON%20|%20XML%20|%20JDBC%20|%20REST-informational.svg)](#supported-data-formats)
 
-**Unify** is a comprehensive Java data integration framework that provides a unified interface for working with diverse data sources and formats. Built on the adapter pattern, Unify enables seamless data transformation, mapping, and processing across multiple data formats including CSV, JSON, XML, databases (JDBC), REST APIs, and NoSQL databases.
+**Unify** is a comprehensive Java data integration framework that provides a unified interface for working with diverse data sources and formats. Built on the adapter pattern, Unify enables seamless data transformation, mapping, and processing across multiple data formats including CSV, JSON, XML, databases (JDBC) and REST APIs.
 
 ## 🚀 Key Features
 
 - **Universal Data Access**: Connect to multiple data sources through a unified table interface
-- **Format Agnostic**: Support for CSV, JSON, XML, JDBC, REST APIs, and NoSQL databases
+- **Format Agnostic**: Support for CSV, JSON, XML, JDBC and REST APIs
 - **Flexible Mapping**: Configurable data mapping with serialization support (JSON, YAML, JDBC)
 - **Performance Optimized**: Multiple table implementations optimized for different usage patterns
 - **Modular Architecture**: Clean separation of concerns with dedicated modules for core, I/O, and integration
@@ -39,8 +39,8 @@ Unify is built around a modular architecture that separates core functionality f
 | **JSON** | ✅ | ✅ | Nested objects, arrays, schema validation |
 | **XML** | ✅ | ✅ | XPath queries, namespace support, schema validation |
 | **JDBC** | ✅ | ✅ | Multiple databases (H2, SQLite, MySQL, PostgreSQL) |
-| **REST APIs** | ✅ | ✅ | HTTP methods, authentication, response format detection |
-| **NoSQL** | ✅ | ✅ | MongoDB support with document mapping |
+| **REST APIs** | ✅ | ❌ | UTF-8 flat JSON, headered CSV, or raw XML in a single `response` field |
+| **NoSQL** | ❌ | ❌ | Reserved API. Connection and read attempts throw `UnsupportedOperationException`. |
 
 ## 📦 Modules
 
@@ -65,7 +65,6 @@ File format specific implementations
 - CSV, JSON, XML readers and writers
 - JDBC database connectivity
 - REST API client functionality
-- NoSQL database support
 
 ### 4. **unify-integration**
 Integration examples and demonstrations
@@ -152,6 +151,7 @@ reader.readData(adapter, restConnection, options);
 ### Prerequisites
 - Java 23 or higher
 - Maven 3.8+
+- A running Docker engine for the PostgreSQL integration test
 
 ### Build Commands
 
@@ -171,7 +171,12 @@ mvn package
 
 ### Running Integration Tests
 
+The default Maven test run uses Testcontainers to start `postgres:18.6-alpine` on a dynamically assigned port. The CSV round-trip and rollback test uses container credentials and removes the container on completion. No local PostgreSQL configuration is needed.
+
 ```bash
+# Run the PostgreSQL test from the repository root
+mvn -pl unify-integration -am test -Dtest=CSVToPostgreSQLDemoTest "-Dsurefire.failIfNoSpecifiedTests=false"
+
 # Run specific integration tests
 mvn test -Dtest=CSVToSQLiteDemoTest
 mvn test -Dtest=CSVToH2DemoTest
