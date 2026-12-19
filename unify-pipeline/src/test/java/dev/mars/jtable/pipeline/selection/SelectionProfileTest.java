@@ -202,4 +202,25 @@ class SelectionProfileTest {
         assertTrue(problems.stream().anyMatch(p -> p.contains(flipped.id()) && p.contains("decides duckdb")));
         assertTrue(problems.stream().anyMatch(p -> p.contains("was not rerun")));
     }
+
+
+    @Test
+    void releaseRequiresTheSameWorkloadAndCompatibleMeasurements() {
+        var p = profile();
+        var cases = new ArrayList<>(allGroups());
+        var t = cases.get(0);
+        cases.set(0, new TestedUseCase(t.id(), t.description(), t.shape(), 2, t.width(), t.sources(),
+                t.state(), t.budget(), t.os(), t.results()));
+        assertFalse(ReleaseCheck.contradictions(p, cases).isEmpty());
+        for (var invalid : List.of(run("9.9.9", 5, 1, false), run(SQLITE_VERSION, Double.POSITIVE_INFINITY, 1, false))) {
+            var results = new java.util.HashMap<>(t.results());
+            results.put("sqlite", invalid);
+            cases.set(0, new TestedUseCase(t.id(), t.description(), t.shape(), t.records(), t.width(), t.sources(),
+                    t.state(), t.budget(), t.os(), results));
+            assertFalse(ReleaseCheck.contradictions(p, cases).isEmpty());
+        }
+        cases.set(0, t);
+        cases.add(t);
+        assertFalse(ReleaseCheck.contradictions(p, cases).isEmpty());
+    }
 }
