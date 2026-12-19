@@ -257,4 +257,33 @@ class CsvRecordsTest {
         long bound = dev.mars.jtable.io.common.size.SizeEstimate.fromBytes(
                 dev.mars.jtable.io.common.size.SourceSize.fileBytes(bytes), CsvFormat.DEFAULT.minimumRecordWidth(schema)).records();
         assertTrue(bound >= readAll(file, schema, CsvFormat.DEFAULT).size(), "the estimate must not undercount");
-    }}
+    }
+
+
+    @Test
+    void headerlessDataCanStartWithABomCharacter() throws IOException {
+        var schema = TableSchema.of(required("name", LogicalType.STRING));
+        var format = CsvFormat.DEFAULT.withHeader(false);
+        var target = dir.resolve("data.csv");
+        try (var sink = new CsvRecordSink(target, schema, format)) {
+            sink.write(RecordBatch.builder(schema, 1).add("\uFEFFalpha").build());
+            sink.complete();
+        }
+        try (var source = new CsvRecordSource(target, schema, format)) {
+            assertEquals("\uFEFFalpha", source.nextBatch().value(0, 0));
+        }
+        var invalid = dir.resolve("invalid.csv");
+        assertThrows(IOException.class, () -> {
+            try (var sink = new CsvRecordSink(invalid, schema, format)) {
+                sink.write(RecordBatch.builder(schema, 1).add("a\ud800z").build());
+                sink.complete();
+            }
+        });
+        assertFalse(Files.exists(invalid));
+    }
+
+    @Test
+    void nullTokenCannotBeMistakenForAnEncodingMarker() {
+        assertThrows(IllegalArgumentException.class, () -> CsvFormat.DEFAULT.withNullToken("\uFEFFnull"));
+    }
+}
