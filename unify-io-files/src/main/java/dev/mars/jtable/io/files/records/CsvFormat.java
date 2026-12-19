@@ -43,10 +43,10 @@ public final class CsvFormat {
         if (isLineBreak(delimiter) || isLineBreak(quote)) {
             throw new IllegalArgumentException("The delimiter and quote character cannot be line breaks");
         }
-        if (nullToken == null || nullToken.indexOf(delimiter) >= 0 || nullToken.indexOf(quote) >= 0
+        if (nullToken == null || nullToken.startsWith("\uFEFF") || nullToken.indexOf(delimiter) >= 0 || nullToken.indexOf(quote) >= 0
                 || nullToken.indexOf('\n') >= 0 || nullToken.indexOf('\r') >= 0) {
             throw new IllegalArgumentException(
-                    "The null token cannot be null or contain the delimiter, the quote character or a line break");
+                    "Invalid null token: check for a leading BOM, delimiter, quote character or line break");
         }
         if (batchSize < 1 || maxFieldChars < 1) {
             throw new IllegalArgumentException("batchSize and maxFieldChars must be at least 1");
