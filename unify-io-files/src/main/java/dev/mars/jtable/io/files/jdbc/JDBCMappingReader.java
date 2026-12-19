@@ -16,6 +16,7 @@
 package dev.mars.jtable.io.files.jdbc;
 
 import dev.mars.jtable.core.model.ITable;
+import dev.mars.jtable.io.common.datasource.DbConnection;
 import dev.mars.jtable.io.common.mapping.ColumnMapping;
 import dev.mars.jtable.io.common.mapping.MappingConfiguration;
 
@@ -47,6 +48,11 @@ public class JDBCMappingReader {
      * @throws SQLException if there is an error reading from the database
      */
     public void readFromDatabase(ITable table, MappingConfiguration config) throws SQLException {
+        readFromDatabase(table, config, null);
+    }
+
+    /** A supplied connection stays open and retains the caller's transaction. */
+    public void readFromDatabase(ITable table, MappingConfiguration config, DbConnection supplied) throws SQLException {
         // Validate input parameters
         if (table == null) {
             String errorMsg = "Table cannot be null";
@@ -87,10 +93,17 @@ public class JDBCMappingReader {
             throw new IllegalArgumentException(errorMsg);
         }
 
+        if (supplied != null && !connectionString.equals(supplied.getConnectionString())) {
+            throw new IllegalArgumentException("Mapping and connection specify different destinations");
+        }
+        if (supplied != null && !supplied.isConnected()) {
+            throw new SQLException("Database connection is not established");
+        }
         // Set up the table columns based on the mapping configuration
         table.setColumns(config.createColumnDefinitions());
 
-        try (Connection connection = DriverManager.getConnection(connectionString, username, password)) {
+        try (Connection owned = supplied == null ? DriverManager.getConnection(connectionString, username, password) : null) {
+            Connection connection = supplied == null ? owned : (Connection) supplied.getRawConnection();
             // Prepare the query
             String sql;
             if (query != null) {
