@@ -15,13 +15,14 @@
  */
 package dev.mars.jtable.io.files.xml;
 
+import dev.mars.jtable.io.common.datasource.FileConnection;
 import dev.mars.jtable.io.common.datasource.IDataSource;
 import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
-import dev.mars.jtable.io.common.datasource.FileConnection;
 import dev.mars.jtable.io.common.datasource.IXMLDataSource;
+
 import java.io.BufferedWriter;
-import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -90,7 +91,12 @@ public class XMLWriter implements IXMLWriter {
      */
     @Override
     public void writeToXML(IXMLDataSource dataSource, String fileName, String rootElement, String rowElement, boolean indentOutput) {
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(fileName))) {
+        checkName(rootElement);
+        checkName(rowElement);
+        for (int i = 0; i < dataSource.getColumnCount(); i++) {
+            checkName(dataSource.getColumnName(i));
+        }
+        try (BufferedWriter writer = Files.newBufferedWriter(Path.of(fileName))) {
             // Write XML declaration
             writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
             writer.newLine();
@@ -141,9 +147,13 @@ public class XMLWriter implements IXMLWriter {
             writer.write("</" + rootElement + ">");
             writer.newLine();
         } catch (IOException e) {
-            System.err.println("Error writing XML file: " + e.getMessage());
-        } catch (IllegalArgumentException e) {
-            System.err.println("Error processing XML data: " + e.getMessage());
+            throw new java.io.UncheckedIOException("Error writing XML file", e);
+        }
+    }
+
+    private static void checkName(String name) {
+        if (name == null || !name.matches("[\\p{L}_][\\p{L}\\p{M}\\p{Nd}_.-]*")) {
+            throw new IllegalArgumentException("Invalid XML element name: " + name);
         }
     }
 
@@ -158,7 +168,12 @@ public class XMLWriter implements IXMLWriter {
             return "";
         }
 
+        if (value.codePoints().anyMatch(c -> !(c == 9 || c == 10 || c == 13
+                || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || c >= 0x10000))) {
+            throw new IllegalArgumentException("Invalid XML 1.0 character");
+        }
         return value.replace("&", "&amp;")
+                .replace("\r", "&#13;")
                    .replace("<", "&lt;")
                    .replace(">", "&gt;")
                    .replace("\"", "&quot;")
