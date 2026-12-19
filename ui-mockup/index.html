@@ -1878,7 +1878,7 @@ Version 1.4.0
         border-radius: 12px;
         box-shadow: var(--shadow);
         width: min(570px, 100%);
-        max-height: calc(100dvh - 50px);
+        max-height: 100%;
         overflow: auto;
         animation: enter 0.16s ease;
       }
@@ -2430,9 +2430,6 @@ Version 1.4.0
         }
         .backdrop {
           padding: 12px;
-        }
-        .modal {
-          max-height: calc(100dvh - 24px);
         }
         .modal-header,
         .modal-body {
@@ -5706,6 +5703,8 @@ Version 1.4.0
               const n = Number(m[0]);
               if (n < -2147483648 || n > 2147483647)
                 exactIntegers.push([p, p + m[0].length]);
+            } else if (/^[-\d]/.test(m[0]) && !Number.isFinite(Number(m[0]))) {
+              throw Error("JSON number is outside the finite DOUBLE range.");
             }
             p += m[0].length;
           }
@@ -6413,7 +6412,11 @@ Version 1.4.0
                   columns.map((c) => [c.name, ROW.get(row, c.name) ?? null]),
                 ),
               ),
-              null,
+              (key, value) => {
+                if (typeof value === "number" && !Number.isFinite(value))
+                  throw Error("Cannot export a non-finite JSON number.");
+                return value;
+              },
               settings.pretty === false ? 0 : 2,
             );
           if (settings.format === "XML") {
@@ -6633,6 +6636,7 @@ Version 1.4.0
               out.push({
                 type: "literal",
                 value: Number(number[0]),
+                numericType: /[.eE]/.test(number[0]) ? "DOUBLE" : "INT32",
                 pos: i,
                 end: i + number[0].length,
               });
@@ -6705,7 +6709,7 @@ Version 1.4.0
             if (!t) throw Error("Incomplete expression.");
             if (t.type === "literal") {
               p++;
-              return { kind: "literal", value: t.value };
+              return { kind: "literal", value: t.value, numericType: t.numericType };
             }
             if (take("?")) {
               if (paramCount >= parameters.length)
@@ -6720,8 +6724,13 @@ Version 1.4.0
               expect(")");
               return n;
             }
-            if (take("-")) return { kind: "unary", op: "-", node: primary() };
-            if (take("+")) return primary();
+            if (take("-")) {
+              const node = primary();
+              if (node.numericType === "INT32" && node.value === 2147483648)
+                return { ...node, value: -2147483648 };
+              return { kind: "unary", op: "-", node };
+            }
+            if (take("+")) return { kind: "unary", op: "+", node: primary() };
             // As in standard SQL, NOT applies to a whole comparison
             // (NOT a > 1 is NOT (a > 1)) and binds tighter than AND and OR.
             if (take("NOT"))
@@ -6977,6 +6986,13 @@ Version 1.4.0
             !!node &&
             ((node.kind === "call" && aggregateNames.has(node.name)) ||
               children(node).some(isAggregate));
+          function checkedNumber(node, value) {
+            if (!Number.isFinite(value))
+              throw Error("Non-finite arithmetic result.");
+            if (typeOf(node) === "INT32" && (value < -2147483648 || value > 2147483647))
+              throw Error("Value is outside the INT32 range.");
+            return value;
+          }
           function evaluate(node, row, group) {
             if (node.kind === "literal") return node.value;
             if (node.kind === "ref") {
@@ -7008,7 +7024,7 @@ Version 1.4.0
               }
               if (typeof value !== "number")
                 throw Error("Arithmetic requires numeric inputs.");
-              return -value;
+              return checkedNumber(node, node.op === "-" ? -value : value);
             }
             if (node.kind === "binary") {
               const a = evaluate(node.left, row, group),
@@ -7056,9 +7072,7 @@ Version 1.4.0
                 "*": () => a * b,
                 "/": () => a / b,
               }[op]();
-              if (!Number.isFinite(value))
-                throw Error("Non-finite arithmetic result.");
-              return value;
+              return checkedNumber(node, value);
             }
             if (node.kind === "call") {
               if (["COUNT", "SUM", "AVG", "MIN", "MAX"].includes(node.name)) {
@@ -7079,9 +7093,9 @@ Version 1.4.0
                 )
                   throw Error(node.name + " requires numeric values.");
                 return node.name === "SUM"
-                  ? values.reduce((a, b) => a + b, 0)
+                  ? checkedNumber(node, values.reduce((a, b) => a + b, 0))
                   : node.name === "AVG"
-                    ? values.reduce((a, b) => a + b, 0) / values.length
+                    ? checkedNumber(node, values.reduce((a, b) => a + b, 0) / values.length)
                     : values.reduce((a, b) =>
                         node.name === "MIN" ? (a < b ? a : b) : a > b ? a : b,
                       );
@@ -7112,7 +7126,16 @@ Version 1.4.0
                     : Array.from(value).length;
             }
           }
+          function commonType(nodes) {
+            const types = new Set(nodes.map(typeOf).filter(Boolean));
+            if (types.size > 1) {
+              if ([...types].every((t) => numeric.includes(t))) return "DOUBLE";
+              throw Error("Expression types differ. Use CAST explicitly.");
+            }
+            return types.values().next().value || "STRING";
+          }
           function typeOf(node) {
+            if (node.numericType) return node.numericType;
             if (node.kind === "ref") return locate(node).column.type;
             if (node.kind === "literal")
               return node.value === null
@@ -7144,26 +7167,29 @@ Version 1.4.0
                   : "INT32";
             if (node.kind === "unary") return typeOf(node.node);
             if (node.kind === "case") {
-              const ts = [
-                ...node.cases.map((c) => typeOf(c.then)),
-                typeOf(node.otherwise),
-              ].filter((t) => t);
-              return ts.includes("DOUBLE") &&
-                ts.every((t) => ["DOUBLE", "INT32"].includes(t))
-                ? "DOUBLE"
-                : ts[0] || "STRING";
+              return commonType([...node.cases.map((c) => c.then), node.otherwise]);
             }
             if (node.kind === "call") {
               if (["COUNT", "LENGTH"].includes(node.name)) return "INT32";
               if (node.name === "AVG") return "DOUBLE";
               if (node.name === "COALESCE")
-                return node.args.map(typeOf).find((t) => t) || "STRING";
+                return commonType(node.args);
               if (["SUM", "MIN", "MAX", "NULLIF"].includes(node.name))
                 return typeOf(node.args[0]);
               return "STRING";
             }
           }
+          function requireType(node, allowed, message) {
+            const type = typeOf(node);
+            if (type && !allowed.includes(type)) throw Error(message);
+          }
+          const numeric = ["INT32", "DOUBLE"];
+          function predicate(node, clause) {
+            requireType(node, ["BOOLEAN"], clause + " requires BOOLEAN.");
+          }
           function validateExpression(node) {
+            if (node.kind === "literal" && typeof node.value === "number")
+              checkedNumber(node, node.value);
             if (
               node.kind === "call" &&
               ![
@@ -7196,15 +7222,48 @@ Version 1.4.0
             if (node.kind === "binary") {
               validateExpression(node.left);
               validateExpression(node.right);
+              if (["+", "-", "*", "/"].includes(node.op)) {
+                for (const operand of [node.left, node.right])
+                  requireType(operand, numeric, "Arithmetic requires numeric fields.");
+              } else if (["AND", "OR"].includes(node.op)) {
+                predicate(node.left, node.op);
+                predicate(node.right, node.op);
+              } else if (node.op !== "||") {
+                const a = typeOf(node.left), b = typeOf(node.right);
+                if (a && b && a !== b && !(numeric.includes(a) && numeric.includes(b)))
+                  throw Error("Comparison types differ; use CAST explicitly.");
+              }
             }
             if (node.node) validateExpression(node.node);
-            if (node.args) node.args.forEach(validateExpression);
+            if (node.kind === "unary") {
+              if (node.op === "NOT") predicate(node.node, "NOT");
+              else requireType(node.node, numeric, "Arithmetic requires numeric inputs.");
+            }
+            if (node.args) {
+              node.args.forEach(validateExpression);
+              const { name, args } = node;
+              if (name === "NULLIF") {
+                if (args.length !== 2) throw Error("NULLIF requires two arguments.");
+                commonType(args);
+              } else if (name === "COALESCE") {
+                if (!args.length) throw Error("COALESCE requires an argument.");
+                commonType(args);
+              } else {
+                if (args.length !== 1) throw Error(name + " requires one argument.");
+                if (["AVG", "SUM"].includes(name))
+                  requireType(args[0], numeric, name + " requires numeric values.");
+                if (["TRIM", "LOWER", "UPPER", "LENGTH"].includes(name))
+                  requireType(args[0], ["STRING"], name + " requires STRING.");
+              }
+            }
             if (node.kind === "case") {
               node.cases.forEach((c) => {
                 validateExpression(c.when);
+                predicate(c.when, "WHEN");
                 validateExpression(c.then);
               });
               validateExpression(node.otherwise);
+              typeOf(node);
             }
           }
           // FR032: a join condition is one or more equality key pairs, each
@@ -7304,6 +7363,7 @@ Version 1.4.0
           // on whether the sample has rows.
           if (plan.where) {
             validateExpression(plan.where);
+            predicate(plan.where, "WHERE");
             contexts = contexts.filter(
               (row) => evaluate(plan.where, row) === true,
             );
@@ -7344,6 +7404,7 @@ Version 1.4.0
             ...plan.order.map((sort) => sort.node),
           ])
             if (clause) validateExpression(clause);
+          if (plan.having) predicate(plan.having, "HAVING");
           const aggregated =
             selected.some((s) => isAggregate(s.node)) ||
             plan.group.length > 0 ||
