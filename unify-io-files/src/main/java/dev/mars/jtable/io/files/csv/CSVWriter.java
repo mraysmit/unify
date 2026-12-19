@@ -22,7 +22,6 @@ import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
 
 import java.io.FileWriter;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -87,7 +86,7 @@ public class CSVWriter implements ICSVWriter {
                     if (columnName == null || columnName.isEmpty()) {
                         columnName = "Column" + (i + 1);
                     }
-                    writer.append(columnName);
+                    writer.append(escapeCSV(columnName));
                     if (i < dataSource.getColumnCount() - 1) {
                         writer.append(",");
                     }
@@ -100,11 +99,7 @@ public class CSVWriter implements ICSVWriter {
                 for (int j = 0; j < dataSource.getColumnCount(); j++) {
                     String columnName = dataSource.getColumnName(j);
                     String value = dataSource.getValueAt(i, columnName);
-                    if (value == null || value.isEmpty()) {
-                        writer.append("");
-                    } else {
-                        writer.append(value);
-                    }
+                    writer.append(escapeCSV(value));
                     if (j < dataSource.getColumnCount() - 1) {
                         writer.append(",");
                     }
@@ -116,5 +111,15 @@ public class CSVWriter implements ICSVWriter {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Error processing CSV data: " + e.getMessage(), e);
         }
+    }
+
+    static String escapeCSV(String text) {
+        String nullToken = dev.mars.jtable.io.files.records.CsvFormat.DEFAULT.nullToken();
+        if (text == null) return nullToken;
+        if (text.isEmpty() || text.equals(nullToken) || text.startsWith("\uFEFF") || text.contains(",") || text.contains("\"")
+                || text.contains("\r") || text.contains("\n")) {
+            return "\"" + text.replace("\"", "\"\"") + "\"";
+        }
+        return text;
     }
 }
