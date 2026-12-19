@@ -55,7 +55,6 @@ public abstract class JdbcEngine implements ExecutionEngine {
     private final String version;
     protected final Connection connection;
     private final Map<String, DatasetHandle> datasets = new HashMap<>();
-    private int tables = 0;
 
     protected JdbcEngine(String name, Connection connection) throws SQLException {
         this.name = name;
@@ -119,7 +118,7 @@ public abstract class JdbcEngine implements ExecutionEngine {
             throw new IOException("Dataset '" + dataset + "' already exists in " + name);
         }
         TableSchema schema = source.schema();
-        String table = "b" + (++tables);
+        String table = "b" + java.util.UUID.randomUUID().toString().replace("-", "");
         List<String> columns = new ArrayList<>(schema.size());
         for (int i = 1; i <= schema.size(); i++) {
             columns.add("c" + i);
@@ -247,6 +246,10 @@ public abstract class JdbcEngine implements ExecutionEngine {
             throw new IOException("The query returns " + metadata.getColumnCount()
                     + " columns but the declared result schema has " + schema.size());
         }
+    }
+
+    protected Object readValue(ResultSet results, int index, ColumnDefinition column) throws SQLException {
+        return toLogical(results.getObject(index), column);
     }
 
     /**
@@ -387,7 +390,7 @@ public abstract class JdbcEngine implements ExecutionEngine {
                     recordNumber++;
                     Object[] values = new Object[schema.size()];
                     for (int i = 0; i < values.length; i++) {
-                        values[i] = toLogical(results.getObject(i + 1), schema.column(i));
+                        values[i] = readValue(results, i + 1, schema.column(i));
                     }
                     builder.add(values);
                 }
