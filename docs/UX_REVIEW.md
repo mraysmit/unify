@@ -52,12 +52,12 @@ The screen spends much of its height on identification and setup. A copyright an
 
 | Edge render | Visible evidence | Recommended adjustment |
 | --- | --- | --- |
-| [1600 × 1000](ux-review/workbench-1600x1000.png) | All six stages fit. Execute wraps to a second row. **Preview this stage** is partly cut off at the bottom. Results are out of sight. | Keep pipeline identity and state together. Place stage preview in the editor toolbar. Move build information to the guide or footer. |
-| [1366 × 1800, tall capture](ux-review/workbench-1366x1800.png) | The SQL editor footer is near y=750. A large blank area extends to the bottom of the inspector. Results start near y=1,350 and the two unmatched inputs are reported around y=1,460. | Let editor and results share the central column independently of inspector height. Collapse secondary inspector sections. |
-| [1100 × 800](ux-review/workbench-1100x800.png) | The Stage settings button provides a useful fallback. Search is clipped at the right, Validation is partial, Output is offscreen and stage names are truncated. | Collapse the sidebar earlier, keep search reachable, show stage position and a labelled all-stages menu. Scroll the selected card into view. |
-| [390 × 1000, stress check](ux-review/workbench-390x1000.png) | Sign out overlaps the title and actions extend beyond the viewport. | Prioritise viewing run outcomes and issues on small displays. If full editing is supported, stack the panels and put account actions in a menu. |
+| 1600 × 1000 | All six stages fit. Execute wraps to a second row. **Preview this stage** is partly cut off at the bottom. Results are out of sight. | Keep pipeline identity and state together. Place stage preview in the editor toolbar. Move build information to the guide or footer. |
+| 1366 × 1800, tall capture | The SQL editor footer is near y=750. A large blank area extends to the bottom of the inspector. Results start near y=1,350 and the two unmatched inputs are reported around y=1,460. | Let editor and results share the central column independently of inspector height. Collapse secondary inspector sections. |
+| 1100 × 800 | The Stage settings button provides a useful fallback. Search is clipped at the right, Validation is partial, Output is offscreen and stage names are truncated. | Collapse the sidebar earlier, keep search reachable, show stage position and a labelled all-stages menu. Scroll the selected card into view. |
+| 390 × 1000, stress check | Sign out overlaps the title and actions extend beyond the viewport. | Prioritise viewing run outcomes and issues on small displays. If full editing is supported, stack the panels and put account actions in a menu. |
 
-![At 1100 pixels the stage strip cuts through Validation, and the search control reaches beyond the header.](ux-review/workbench-1100x800.png)
+At 1100 pixels the stage strip cuts through Validation, and the search control reaches beyond the header.
 
 The long capture establishes the vertical relationship of editor and results. It is not a measurement of a 768-pixel-high browser. The screenshots hide native scrollbars. Content outside the viewport may be reachable by scrolling.
 
