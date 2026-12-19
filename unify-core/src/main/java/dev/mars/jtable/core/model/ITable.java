@@ -85,6 +85,10 @@ public interface ITable {
     @SuppressWarnings("unchecked")
     Object convertValue(String value, IColumn<?> column);
 
+    /**
+     * Replaces the schema of an empty table. A rejected schema leaves the table unchanged.
+     * @throws IllegalStateException if the table already contains rows
+     */
     void setColumns(LinkedHashMap<String, String> columns);
 
     String inferType(String value);
