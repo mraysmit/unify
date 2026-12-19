@@ -10,11 +10,11 @@ This pass followed the Operator workflow for choosing a saved version while a di
 
 | Plan item | What went wrong | Verified behaviour |
 | --- | --- | --- |
-| 1.3 · Saved execution | The Pipelines row could describe draft settings while the action submitted the saved version. An incomplete saved query could inherit SQL from the open design. | With a SQLite draft targeting JSON, the row and [Operator review](ux-review/operator-review-1100x800.png) both identified saved v3, DuckDB, ValidatedExposure and the CSV destination. Submitting kept the draft intact. Missing SQL blocked submission. |
+| 1.3 · Saved execution | The Pipelines row could describe draft settings while the action submitted the saved version. An incomplete saved query could inherit SQL from the open design. | With a SQLite draft targeting JSON, the row and Operator review both identified saved v3, DuckDB, ValidatedExposure and the CSV destination. Submitting kept the draft intact. Missing SQL blocked submission. |
 | 1.2 and 1.3 · Draft execution | A preview without an output could enable execution. Review omitted the writer input and sampling limits. | Execution requires a current full preview with output. With limits of 10 per source and 4 for the result, review named the input dataset, showed 10 of 12 holdings and reported the 4-row cap. Ctrl+Enter left the dialog and underlying preview alone. |
 | 1.3 · Abandoned runs | Older records could suggest a repeat when the original settings were unavailable and display stage progress they never recorded. | DEMO-1037 shows an unknown destination outcome, unavailable result count and duplicate-write warning. Exact repeat is disabled. Reviewing the current design is a separate action. At 1100×800 the warning and both actions fit in the dialog without scrolling. |
-| 1.4 · Stage order | Moving a query before its input could silently break the pipeline. | Moving Calculate exposure before Join instruments opens a [warning naming EnrichedHoldings](ux-review/stage-order-1366x768.png). Keep order cancels the move. Move anyway allows a deliberate edit without rewriting the SQL. Independent stages can still move directly. |
-| 1.2 and 2.2 · Recovery | A failed preview could leave an earlier result label or misleading stage progress. | After a successful preview, querying MissingData read 22 source records. [Run detail](ux-review/failed-preview-1600x1000.png) showed three completed stages, Calculate exposure failed, two stages unstarted and no result count. The issue link returned focus to the SQL editor. |
+| 1.4 · Stage order | Moving a query before its input could silently break the pipeline. | Moving Calculate exposure before Join instruments opens a warning naming EnrichedHoldings. Keep order cancels the move. Move anyway allows a deliberate edit without rewriting the SQL. Independent stages can still move directly. |
+| 1.2 and 2.2 · Recovery | A failed preview could leave an earlier result label or misleading stage progress. | After a successful preview, querying MissingData read 22 source records. Run detail showed three completed stages, Calculate exposure failed, two stages unstarted and no result count. The issue link returned focus to the SQL editor. |
 
 **Decision.** Keep deliberate reordering available behind the warning. Keep the Operator's engine read-only. The next [moderated tasks](UX_REVIEW.md#moderated-evaluation-plan) should check whether Operators can predict which version will run and explain how to investigate an unknown write before retrying. These browser checks do not establish unassisted completion, screen reader or magnifier usability, or live publication behaviour.
 
@@ -24,7 +24,7 @@ This pass followed the Operator workflow for choosing a saved version while a di
 
 The full Edge run of `.\scripts\run-ui-mockup-tests.ps1` passed **440 of 440 tests** on 17 December, comprising 66 logic tests and 374 UI workflows. The follow-up added 13 workflows to the initial 427-test implementation. All four reproduced defects have passing regression cases. The [evaluation results](#follow-up-evaluation) distinguish browser checks from outstanding participant and accessibility tests.
 
-Compare the [original captures](UX_REVIEW.md#workbench-evidence) with the updated Workbench at [1100×800](ux-review/updated-workbench-1100x800.png), [1366×768](ux-review/updated-workbench-1366x768.png) and [1600×1000](ux-review/updated-workbench-1600x1000.png).
+Compare the [original captures](UX_REVIEW.md#workbench-evidence) with the updated Workbench at 1100×800, 1366×768 and 1600×1000.
 
 | Area | Available in the mockup | Further evaluation |
 | --- | --- | --- |
