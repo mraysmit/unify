@@ -17,6 +17,7 @@ package dev.mars.jtable.integration.db;
 
 import dev.mars.jtable.core.model.ITable;
 import dev.mars.jtable.io.common.datasource.DbConnection;
+import dev.mars.jtable.io.common.mapping.ColumnMapping;
 import dev.mars.jtable.io.common.mapping.MappingConfiguration;
 import dev.mars.jtable.io.files.jdbc.JDBCMappingReader;
 import dev.mars.jtable.io.files.jdbc.JDBCMappingWriter;
@@ -24,8 +25,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 
 /**
  * Processor for PostgreSQL database operations using the Unify framework.
@@ -46,21 +49,8 @@ public class PostgreSQLProcessor {
     public void readFromPostgreSQLDatabase(ITable table, 
                                          DbConnection connection, 
                                          MappingConfiguration mappingConfiguration) throws SQLException {
-        logger.info("Reading data from PostgreSQL database: {}", connection.getConnectionString());
-        
-        if (!connection.isConnected()) {
-            throw new SQLException("Database connection is not established");
-        }
-
-        JDBCMappingReader reader = new JDBCMappingReader();
-
-        try {
-            reader.readFromDatabase(table, mappingConfiguration);
-            logger.info("Successfully read {} rows from PostgreSQL database", table.getRowCount());
-        } catch (Exception e) {
-            logger.error("Error reading from PostgreSQL database: {}", e.getMessage(), e);
-            throw new SQLException("Failed to read from PostgreSQL database", e);
-        }
+        new JDBCMappingReader().readFromDatabase(table, mappingConfiguration, connection);
+        logger.info("Successfully read {} rows from PostgreSQL database", table.getRowCount());
     }
 
     /**
@@ -74,77 +64,26 @@ public class PostgreSQLProcessor {
     public void writeToPostgreSQLDatabase(ITable table, 
                                         DbConnection connection, 
                                         MappingConfiguration mappingConfiguration) throws SQLException {
-        logger.info("Writing data to PostgreSQL database: {}", connection.getConnectionString());
-        
         if (!connection.isConnected()) {
             throw new SQLException("Database connection is not established");
         }
-
-        // Create table if specified in options
-        if (Boolean.TRUE.equals(mappingConfiguration.getOptions().get("createTable"))) {
-            createTableIfNotExists(connection, mappingConfiguration);
-        }
-
-        JDBCMappingWriter writer = new JDBCMappingWriter();
-
-        try {
-            writer.writeToDatabase(table, mappingConfiguration);
-            logger.info("Successfully wrote {} rows to PostgreSQL database", table.getRowCount());
-        } catch (Exception e) {
-            logger.error("Error writing to PostgreSQL database: {}", e.getMessage(), e);
-            throw new SQLException("Failed to write to PostgreSQL database", e);
-        }
+        new PostgreSQLWriter().writeToDatabase(table, mappingConfiguration, connection);
+        logger.info("Successfully wrote {} rows to PostgreSQL database", table.getRowCount());
     }
 
-    /**
-     * Creates a table in PostgreSQL if it doesn't exist, based on the mapping configuration.
-     *
-     * @param connection the database connection
-     * @param mappingConfiguration the mapping configuration
-     * @throws SQLException if a database error occurs
-     */
-    private void createTableIfNotExists(DbConnection connection, 
-                                      MappingConfiguration mappingConfiguration) throws SQLException {
-        String tableName = (String) mappingConfiguration.getOptions().get("tableName");
-        if (tableName == null || tableName.trim().isEmpty()) {
-            throw new SQLException("Table name is required for table creation");
+    private static final class PostgreSQLWriter extends JDBCMappingWriter {
+        @Override
+        protected void bindValue(PreparedStatement statement, int index, String value) throws SQLException {
+            // pgJDBC sends these text parameters with an unspecified type. PostgreSQL uses the
+            // destination column's input function, including for integers, decimals and dates.
+            statement.setObject(index, value, Types.OTHER);
         }
 
-        StringBuilder createTableSQL = new StringBuilder();
-        createTableSQL.append("CREATE TABLE IF NOT EXISTS ").append(tableName).append(" (");
-
-        boolean first = true;
-        for (var columnMapping : mappingConfiguration.getColumnMappings()) {
-            if (!first) {
-                createTableSQL.append(", ");
-            }
-            
-            String columnName = columnMapping.getTargetColumnName();
-            String dataType = mapDataTypeToPostgreSQL(columnMapping.getTargetColumnType());
-            
-            createTableSQL.append(columnName).append(" ").append(dataType);
-            
-            // Add primary key constraint for id columns
-            if ("id".equalsIgnoreCase(columnName)) {
-                createTableSQL.append(" PRIMARY KEY");
-            }
-            
-            first = false;
-        }
-        
-        createTableSQL.append(")");
-
-        logger.debug("Creating PostgreSQL table with SQL: {}", createTableSQL.toString());
-
-        try (Connection conn = connection.getConnection();
-             Statement stmt = conn.createStatement()) {
-            
-            stmt.executeUpdate(createTableSQL.toString());
-            logger.info("Successfully created/verified PostgreSQL table: {}", tableName);
-            
-        } catch (SQLException e) {
-            logger.error("Error creating PostgreSQL table {}: {}", tableName, e.getMessage(), e);
-            throw e;
+        @Override
+        protected String columnDefinition(ColumnMapping mapping) {
+            String name = mapping.getTargetColumnName();
+            String type = mapDataTypeToPostgreSQL(mapping.getTargetColumnType());
+            return name + " " + type + ("id".equalsIgnoreCase(name) ? " PRIMARY KEY" : "");
         }
     }
 
@@ -154,7 +93,7 @@ public class PostgreSQLProcessor {
      * @param genericType the generic data type
      * @return the PostgreSQL-specific data type
      */
-    private String mapDataTypeToPostgreSQL(String genericType) {
+    private static String mapDataTypeToPostgreSQL(String genericType) {
         if (genericType == null) {
             return "TEXT";
         }
