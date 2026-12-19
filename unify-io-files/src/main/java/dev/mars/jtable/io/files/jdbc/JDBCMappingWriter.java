@@ -16,17 +16,17 @@
 package dev.mars.jtable.io.files.jdbc;
 
 import dev.mars.jtable.core.model.ITable;
+import dev.mars.jtable.io.common.datasource.DbConnection;
 import dev.mars.jtable.io.common.mapping.ColumnMapping;
 import dev.mars.jtable.io.common.mapping.MappingConfiguration;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -45,6 +45,10 @@ public class JDBCMappingWriter {
      */
     public void writeToDatabase(ITable table, MappingConfiguration config) throws SQLException {
         // Validate input parameters
+        writeToDatabase(table, config, null);
+    }
+
+    public void writeToDatabase(ITable table, MappingConfiguration config, DbConnection supplied) throws SQLException {
         if (table == null) {
             String errorMsg = "Table cannot be null";
             logger.error(errorMsg);
@@ -78,91 +82,52 @@ public class JDBCMappingWriter {
         String password = (String) config.getOption("password", "");
         boolean createTable = (boolean) config.getOption("createTable", false);
 
-        if (tableName == null) {
+        if (tableName == null || tableName.isBlank()) {
             String errorMsg = "'tableName' must be specified in options";
             logger.error(errorMsg);
             throw new IllegalArgumentException(errorMsg);
         }
 
-        try (Connection connection = DriverManager.getConnection(connectionString, username, password)) {
-            // Create the table if requested
-            if (createTable) {
-                createTable(connection, tableName, table, columnMappings);
-            }
-
-            // Generate the INSERT statement
-            StringBuilder insertSql = new StringBuilder("INSERT INTO " + tableName + " (");
-            StringBuilder placeholders = new StringBuilder(") VALUES (");
-
-            for (int i = 0; i < columnMappings.size(); i++) {
-                ColumnMapping mapping = columnMappings.get(i);
-                String sourceColumnName = mapping.usesSourceColumnName() ? mapping.getSourceColumnName() : null;
-
-                // For the database column, we use the target column name from the mapping
-                String dbColumnName = mapping.getTargetColumnName();
-
-                insertSql.append(dbColumnName);
-                placeholders.append("?");
-
-                if (i < columnMappings.size() - 1) {
-                    insertSql.append(", ");
-                    placeholders.append(", ");
+        if (supplied != null && !connectionString.equals(supplied.getConnectionString())) {
+            throw new IllegalArgumentException("Mapping and connection specify different destinations");
+        }
+        List<String> sources = new ArrayList<>();
+        List<String> targets = new ArrayList<>();
+        for (ColumnMapping mapping : columnMappings) {
+            String name = mapping.getSourceColumnName();
+            if (mapping.usesSourceColumnIndex()) {
+                int index = mapping.getSourceColumnIndex();
+                if (index < 0 || index >= table.getColumnCount()) {
+                    throw new IllegalArgumentException("Invalid source column index " + index);
                 }
+                name = table.getColumnName(index);
             }
-            insertSql.append(placeholders).append(")");
+            if (name == null || table.getColumn(name) == null) {
+                throw new IllegalArgumentException("Unknown source column " + name);
+            }
+            String target = mapping.getTargetColumnName();
+            if (target == null || target.isBlank() || targets.contains(target)) {
+                throw new IllegalArgumentException("Invalid or duplicate target column " + target);
+            }
+            sources.add(name);
+            targets.add(target);
+        }
 
-            // Insert the data
-            try (PreparedStatement statement = connection.prepareStatement(insertSql.toString())) {
-                for (int rowIndex = 0; rowIndex < table.getRowCount(); rowIndex++) {
-                    for (int i = 0; i < columnMappings.size(); i++) {
-                        ColumnMapping mapping = columnMappings.get(i);
-                        String value = "";
-
-                        // Get the value from the source column
-                        if (mapping.usesSourceColumnName()) {
-                            String sourceColumnName = mapping.getSourceColumnName();
-                            if (sourceColumnName != null && !sourceColumnName.isEmpty()) {
-                                try {
-                                    value = table.getValueAt(rowIndex, sourceColumnName);
-                                } catch (Exception e) {
-                                    logger.warn("Error getting value for column '{}' at row {}: {}", sourceColumnName,
-                                            rowIndex, e.getMessage());
-                                }
-                            } else {
-                                logger.warn("Source column name is null or empty at index {}", i);
-                            }
-                        } else if (mapping.usesSourceColumnIndex()) {
-                            int sourceColumnIndex = mapping.getSourceColumnIndex();
-                            if (sourceColumnIndex >= 0 && sourceColumnIndex < table.getColumnCount()) {
-                                try {
-                                    String columnName = table.getColumnName(sourceColumnIndex);
-                                    value = table.getValueAt(rowIndex, columnName);
-                                } catch (Exception e) {
-                                    logger.warn("Error getting value for column index {} at row {}: {}", sourceColumnIndex,
-                                            rowIndex, e.getMessage());
-                                }
-                            } else {
-                                logger.warn("Source column index {} is out of bounds (0-{})", sourceColumnIndex,
-                                        (table.getColumnCount() - 1));
-                            }
-                        } else {
-                            logger.warn("Mapping at index {} does not specify a source column name or index", i);
-                        }
-
-                        // Use default value if the value is null or empty
-                        if (value == null || value.isEmpty()) {
-                            value = mapping.getDefaultValue() != null ? mapping.getDefaultValue() : "";
-                        }
-
-                        statement.setString(i + 1, value);
+        DbConnection db = supplied != null ? supplied : new DbConnection(connectionString, username, password);
+        JdbcTransactions.Work create = createTable ? c -> createTable(c, tableName, columnMappings) : null;
+        JdbcTransactions.write(db, create, connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(JdbcTransactions.insert(tableName, targets))) {
+                for (int row = 0; row < table.getRowCount(); row++) {
+                    for (int i = 0; i < sources.size(); i++) {
+                        String value = table.getValueAt(row, sources.get(i));
+                        String fallback = columnMappings.get(i).getDefaultValue();
+                        if (fallback != null && (value == null || value.isEmpty())) value = fallback;
+                        bindValue(statement, i + 1, value);
                     }
                     statement.executeUpdate();
                 }
             }
-        } catch (SQLException e) {
-            logger.error("Error writing to database: {}", e.getMessage());
-            throw e;
-        }
+        });
     }
 
     /**
@@ -170,19 +135,14 @@ public class JDBCMappingWriter {
      *
      * @param connection the database connection
      * @param tableName the name of the table to create
-     * @param table the table to get column information from
      * @param columnMappings the column mappings
      * @throws SQLException if there is an error creating the table
      */
-    private void createTable(Connection connection, String tableName, ITable table, List<ColumnMapping> columnMappings) throws SQLException {
+    private void createTable(Connection connection, String tableName, List<ColumnMapping> columnMappings) throws SQLException {
         StringBuilder createSql = new StringBuilder("CREATE TABLE IF NOT EXISTS " + tableName + " (");
 
         for (int i = 0; i < columnMappings.size(); i++) {
-            ColumnMapping mapping = columnMappings.get(i);
-            String dbColumnName = mapping.getTargetColumnName();
-            String dbColumnType = mapTableTypeToSqlType(mapping.getTargetColumnType());
-
-            createSql.append(dbColumnName).append(" ").append(dbColumnType);
+            createSql.append(columnDefinition(columnMappings.get(i)));
 
             if (i < columnMappings.size() - 1) {
                 createSql.append(", ");
@@ -193,6 +153,14 @@ public class JDBCMappingWriter {
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate(createSql.toString());
         }
+    }
+
+    protected void bindValue(PreparedStatement statement, int index, String value) throws SQLException {
+        statement.setString(index, value);
+    }
+
+    protected String columnDefinition(ColumnMapping mapping) {
+        return mapping.getTargetColumnName() + " " + mapTableTypeToSqlType(mapping.getTargetColumnType());
     }
 
     /**
