@@ -19,7 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
+import dev.mars.jtable.io.common.adapter.ITableAdapter;
 import dev.mars.jtable.io.common.datasource.FileConnection;
 import dev.mars.jtable.io.common.datasource.IDataSource;
 import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
@@ -105,65 +105,24 @@ public class JSONWriter implements IJSONWriter {
                 ObjectNode rowObject = mapper.createObjectNode();
                 for (int j = 0; j < dataSource.getColumnCount(); j++) {
                     String columnName = dataSource.getColumnName(j);
-                    String value = dataSource.getValueAt(i, columnName);
-                    addValueToObjectNode(rowObject, columnName, value);
+                    Object value = dataSource instanceof ITableAdapter adapter
+                            ? adapter.getTable().getValueObject(i, columnName)
+                            : dataSource.getValueAt(i, columnName);
+                    if (value instanceof Double number && !Double.isFinite(number)) {
+                        throw new IllegalArgumentException("Non-finite number in column " + columnName);
+                    }
+                    if (value == null) rowObject.putNull(columnName);
+                    else if (value instanceof Number || value instanceof Boolean) {
+                        rowObject.set(columnName, mapper.valueToTree(value));
+                    } else {
+                        rowObject.put(columnName, value.toString());
+                    }
                 }
                 rootArray.add(rowObject);
             }
-
-            // Write the array to the file
             mapper.writeValue(new File(fileName), rootArray);
         } catch (IOException e) {
-            System.err.println("Error writing JSON file: " + e.getMessage());
-        } catch (IllegalArgumentException e) {
-            System.err.println("Error processing JSON data: " + e.getMessage());
+            throw new java.io.UncheckedIOException("Error writing JSON file", e);
         }
-    }
-
-    /**
-     * Adds a value to an object node, converting it to the appropriate JSON type if possible.
-     *
-     * @param objectNode the object node to add the value to
-     * @param fieldName the name of the field
-     * @param value the value to add
-     */
-    private void addValueToObjectNode(ObjectNode objectNode, String fieldName, String value) {
-        if (value == null || value.isEmpty()) {
-            objectNode.putNull(fieldName);
-            return;
-        }
-
-        // Try to convert the value to the appropriate type
-        if (value.matches("-?\\d+")) {
-            try {
-                int intValue = Integer.parseInt(value);
-                objectNode.put(fieldName, intValue);
-                return;
-            } catch (NumberFormatException e) {
-                // If parsing as int fails, try as long
-                try {
-                    long longValue = Long.parseLong(value);
-                    objectNode.put(fieldName, longValue);
-                    return;
-                } catch (NumberFormatException e2) {
-                    // Fall back to string
-                }
-            }
-        } else if (value.matches("-?\\d*\\.\\d+")) {
-            try {
-                double doubleValue = Double.parseDouble(value);
-                objectNode.put(fieldName, doubleValue);
-                return;
-            } catch (NumberFormatException e) {
-                // Fall back to string
-            }
-        } else if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false")) {
-            boolean boolValue = Boolean.parseBoolean(value);
-            objectNode.put(fieldName, boolValue);
-            return;
-        }
-
-        // Default to string
-        objectNode.put(fieldName, value);
     }
 }
