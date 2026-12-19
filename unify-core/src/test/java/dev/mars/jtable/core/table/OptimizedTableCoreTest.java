@@ -309,4 +309,30 @@ public class OptimizedTableCoreTest {
         assertEquals("50000.50", concurrentTable.getValueAt(0, "Salary"));
         assertEquals("true", concurrentTable.getValueAt(0, "IsActive"));
     }
+
+
+    @Test
+    void editsAndRejectedSchemaChangesKeepValuesConsistent() {
+        for (ITable t : List.of(new TableCore(), new OptimizedTableCore())) {
+            t.setColumns(new LinkedHashMap<>(Map.of("amount", "double")));
+            t.addRow(Map.of("amount", "1.250"));
+            assertEquals("1.250", t.getValueAt(0, "amount"));
+            t.setValueAt(0, "amount", "7");
+            assertEquals(7.0, Double.parseDouble(t.getValueAt(0, "amount")));
+            t.setValueAt(0, "amount", "3.40");
+            t.setValue(0, "amount", 8.5);
+            assertEquals("8.5", t.getValueAt(0, "amount"));
+            t.setValueAt(0, "amount", "3.40");
+            t.getRow(0).setValue("amount", 9.5);
+            assertEquals("9.5", t.getValueAt(0, "amount"));
+            var replacement = new LinkedHashMap<String, String>();
+            replacement.put("other", "int");
+            replacement.put("bad", "unknown");
+            assertThrows(IllegalArgumentException.class, () -> t.setColumns(replacement));
+            assertThrows(IllegalStateException.class, () ->
+                    t.setColumns(new LinkedHashMap<>(Map.of("different", "string"))));
+            assertEquals("amount", t.getColumnName(0));
+            assertEquals(9.5, t.getValueObject(0, "amount"));
+        }
+    }
 }
