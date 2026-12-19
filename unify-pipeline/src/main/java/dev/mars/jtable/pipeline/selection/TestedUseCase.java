@@ -90,8 +90,9 @@ public record TestedUseCase(String id, String description, ShapeClass shape, lon
             if (run.engineVersion() == null || run.engineVersion().isBlank()) problems.add(where + ": no engine version");
             if (run.dataShape() == null || run.dataShape().isBlank()) problems.add(where + ": no data shape");
             if (run.runs() < MINIMUM_RUNS) problems.add(where + ": fewer than " + MINIMUM_RUNS + " timed runs");
-            if (!(run.startupMillis() >= 0)) problems.add(where + ": no startup time");
-            if (!(run.p50Millis() >= 0) || !(run.p95Millis() >= run.p50Millis())) problems.add(where + ": inconsistent p50/p95");
+            if (!Double.isFinite(run.startupMillis()) || run.startupMillis() < 0) problems.add(where + ": no startup time");
+            if (!Double.isFinite(run.p50Millis()) || !Double.isFinite(run.p95Millis())
+                    || run.p50Millis() < 0 || run.p95Millis() < run.p50Millis()) problems.add(where + ": inconsistent p50/p95");
             if (run.heapRetainedBytes() < 0 || run.nativeBytes() < 0 || run.tempDiskBytes() < 0) {
                 problems.add(where + ": negative memory or disk");
             }
