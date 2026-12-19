@@ -34,9 +34,6 @@ public class TableCore implements ITable {
     private boolean createDefaultValue = true;
     private String name;
 
-    // Constants for Double handling
-    private static final int MAX_FRACTION_DIGITS = 10;
-
     // Map to store original string representations of double values
     private final java.util.Map<String, java.util.Map<Integer, String>> originalDoubleStrings = new java.util.HashMap<>();
 
@@ -240,6 +237,10 @@ public class TableCore implements ITable {
     public void setValue(int rowIndex, String columnName, Object value) {
         IRow row = getRow(rowIndex);
         row.setValue(columnName, value);
+        Map<Integer, String> originals = originalDoubleStrings.get(columnName);
+        if (originals != null) {
+            originals.remove(rowIndex);
+        }
     }
 
     @Override
@@ -276,22 +277,14 @@ public class TableCore implements ITable {
                 throw new IllegalArgumentException("Column types cannot be null or blank");
             }
         }
-        if (newColumns.size() != new HashSet<>(newColumns.keySet()).size()) {
-            throw new IllegalArgumentException("Duplicate column names are not allowed");
+        Map<String, IColumn<?>> replacement = new LinkedHashMap<>();
+        newColumns.forEach((name, type) -> replacement.put(name, ColumnFactory.createColumn(name, type)));
+        if (!rows.isEmpty()) {
+            throw new IllegalStateException("Cannot replace columns on a populated table");
         }
-
-        // Clear existing columns
-        if (!columns.isEmpty()) {
-            columns.clear();
-        }
-
-        // Add new columns
-        for (Map.Entry<String, String> entry : newColumns.entrySet()) {
-            String columnName = entry.getKey();
-            String columnType = entry.getValue();
-            IColumn<?> column = ColumnFactory.createColumn(columnName, columnType);
-            columns.put(column.getName(), column);
-        }
+        columns.clear();
+        columns.putAll(replacement);
+        originalDoubleStrings.clear();
     }
 
     @Override
@@ -410,28 +403,13 @@ public class TableCore implements ITable {
 
         // General handling for Double values to preserve trailing zeros
         if (value instanceof Double) {
-            // Check if we have the original string representation
-            if (originalDoubleStrings.containsKey(columnName) &&
-                    originalDoubleStrings.get(columnName).containsKey(rowIndex)) {
-                return originalDoubleStrings.get(columnName).get(rowIndex);
+            // Rows can also be edited directly, bypassing setValue.
+            Map<Integer, String> originals = originalDoubleStrings.get(columnName);
+            String original = originals == null ? null : originals.get(rowIndex);
+            if (original != null && Double.valueOf(original).equals(value)) {
+                return original;
             }
-
-            // Use DecimalFormat to preserve decimal places
-            java.text.DecimalFormat df = new java.text.DecimalFormat();
-            df.setMinimumFractionDigits(0);
-            df.setMaximumFractionDigits(MAX_FRACTION_DIGITS);
-            df.setGroupingUsed(false);
-
-            // Check if the value has decimal places
-            String stringValue = value.toString();
-            if (stringValue.contains(".")) {
-                // Count the number of digits after decimal point in the original string
-                int decimalPlaces = stringValue.length() - stringValue.indexOf('.') - 1;
-                // Ensure we keep at least that many decimal places
-                df.setMinimumFractionDigits(decimalPlaces);
-            }
-
-            return df.format(value);
+            return value.toString();
         }
         // Handling for LocalDate values
         else if (value instanceof java.time.LocalDate) {
