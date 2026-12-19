@@ -15,10 +15,9 @@
  */
 package dev.mars.jtable.io.files.csv;
 
+import dev.mars.jtable.core.model.ITable;
 import dev.mars.jtable.io.common.mapping.ColumnMapping;
 import dev.mars.jtable.io.common.mapping.MappingConfiguration;
-import dev.mars.jtable.core.model.ITable;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -110,7 +109,7 @@ public class CSVMappingWriter {
                         logger.error(errorMsg);
                         throw new IllegalArgumentException(errorMsg);
                     }
-                    writer.append(columnName);
+                    writer.append(CSVWriter.escapeCSV(columnName));
                     if (i < columnMappings.size() - 1) {
                         writer.append(",");
                     }
@@ -156,12 +155,12 @@ public class CSVMappingWriter {
                     }
 
                     // Use default value if the value is null or empty
-                    if (value == null || value.isEmpty()) {
-                        value = mapping.getDefaultValue() != null ? mapping.getDefaultValue() : "";
+                    if ((value == null || value.isEmpty()) && mapping.getDefaultValue() != null) {
+                        value = mapping.getDefaultValue();
                     }
 
                     // Escape special characters in CSV
-                    value = escapeCSV(value);
+                    value = CSVWriter.escapeCSV(value);
 
                     writer.append(value);
                     if (i < columnMappings.size() - 1) {
@@ -180,27 +179,5 @@ public class CSVMappingWriter {
             logger.error("Error processing CSV data: {}", e.getMessage());
             throw e;
         }
-    }
-
-    /**
-     * Escapes special characters in a CSV value.
-     * 
-     * @param value the value to escape
-     * @return the escaped value
-     */
-    private String escapeCSV(String value) {
-        if (value == null) {
-            return "";
-        }
-
-        // If the value contains a comma, double quote, or newline, wrap it in double quotes
-        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
-            // Replace double quotes with two double quotes
-            value = value.replace("\"", "\"\"");
-            // Wrap the value in double quotes
-            value = "\"" + value + "\"";
-        }
-
-        return value;
     }
 }
