@@ -189,32 +189,22 @@ public class AsyncDataProcessor {
         
         logger.info("Creating processing pipeline for {} files with batch size {}", csvFiles.size(), batchSize);
         
-        List<CompletableFuture<PerformanceMetrics>> allFutures = new ArrayList<>();
-        
-        // Process files in batches to control resource usage
-        for (int i = 0; i < csvFiles.size(); i += batchSize) {
-            int endIndex = Math.min(i + batchSize, csvFiles.size());
-            List<String> batch = csvFiles.subList(i, endIndex);
-            
-            logger.debug("Processing batch {}-{} of {}", i + 1, endIndex, csvFiles.size());
-            
-            List<CompletableFuture<PerformanceMetrics>> batchFutures = batch.stream()
-                .map(csvFile -> processFileAsync(csvFile, configFactory.apply(csvFile)))
-                .collect(Collectors.toList());
-            
-            allFutures.addAll(batchFutures);
-            
-            // Wait for current batch to complete before starting next batch
-            if (i + batchSize < csvFiles.size()) {
-                CompletableFuture.allOf(batchFutures.toArray(new CompletableFuture[0])).join();
-                logger.debug("Completed batch {}-{}", i + 1, endIndex);
-            }
+        if (batchSize <= 0) {
+            throw new IllegalArgumentException("batchSize must be positive");
         }
-        
-        return CompletableFuture.allOf(allFutures.toArray(new CompletableFuture[0]))
-            .thenApply(v -> allFutures.stream()
-                .map(CompletableFuture::join)
-                .collect(Collectors.toList()));
+        var files = List.copyOf(csvFiles);
+        CompletableFuture<List<PerformanceMetrics>> result = CompletableFuture.completedFuture(new ArrayList<>());
+        for (int start = 0; start < files.size();) {
+            int end = start + Math.min(batchSize, files.size() - start);
+            var batch = files.subList(start, end);
+            result = result.thenCompose(processed -> processMultipleFilesAsync(batch, configFactory)
+                    .thenApply(done -> {
+                        processed.addAll(done);
+                        return processed;
+                    }));
+            start = end;
+        }
+        return result;
     }
     
     /**
