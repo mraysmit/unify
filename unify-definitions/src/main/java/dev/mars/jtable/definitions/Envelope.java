@@ -56,6 +56,11 @@ public record Envelope(int envelopeVersion, DefinitionKind kind, JsonNode body) 
         body = body.deepCopy();
     }
 
+    @Override
+    public JsonNode body() {
+        return body.deepCopy();
+    }
+
     /** The envelope as stored: {@code {"envelopeVersion":…, "kind":…, "body":…}}. */
     public ObjectNode toJson() {
         ObjectNode node = JSON.createObjectNode();
@@ -67,7 +72,8 @@ public record Envelope(int envelopeVersion, DefinitionKind kind, JsonNode body) 
 
     /** Reads a stored envelope. */
     public static Envelope fromJson(JsonNode node) {
-        if (node == null || !node.isObject() || !node.path("envelopeVersion").canConvertToInt()
+        if (node == null || !node.isObject() || !node.path("envelopeVersion").isIntegralNumber()
+                || !node.path("envelopeVersion").canConvertToInt()
                 || !node.path("kind").isTextual() || !node.path("body").isObject()) {
             throw new IllegalArgumentException("Not a definition envelope");
         }
