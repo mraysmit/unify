@@ -287,4 +287,51 @@ class ExecutionEngineContractTest {
             }
         }
     }
+
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sqlite", "duckdb"})
+    void canReuseDatabaseFile(String name, @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws IOException {
+        var file = dir.resolve("scratch.db");
+        var schema = TableSchema.of(required("id", LogicalType.INT32));
+        for (int i = 0; i < 2; i++) {
+            try (ExecutionEngine engine = name.equals("duckdb") ? DuckDbEngine.open(file) : SqliteEngine.open(file)) {
+                var handle = engine.load("data", sourceOf(schema, List.<Object[]>of(new Object[]{i}), 1));
+                assertEquals(i, drain(engine.scan(handle, 1)).get(0)[0]);
+            }
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.parallel.ResourceLock("java.util.TimeZone.default")
+    void readsLocalTimestampsWithoutNormalizingThroughTheJvmZone() throws IOException {
+        var original = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+            try (var engine = DuckDbEngine.inMemory()) {
+                var schema = TableSchema.of(required("ts", LogicalType.LOCAL_DATETIME));
+                var gap = LocalDateTime.parse("2025-03-09T02:30:00.123456");
+                var data = engine.load("gap", sourceOf(schema, List.<Object[]>of(new Object[]{gap}), 1));
+                assertEquals(gap, drain(engine.scan(data, 1)).get(0)[0]);
+            }
+        } finally {
+            java.util.TimeZone.setDefault(original);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void duckDbRejectsPrecisionLossAndRollsBack() throws IOException {
+        try (var engine = DuckDbEngine.inMemory()) {
+            var schema = TableSchema.of(required("time", LogicalType.TIME), required("ts", LogicalType.LOCAL_DATETIME));
+            var time = LocalTime.parse("01:02:03.123456");
+            var stamp = LocalDateTime.of(LocalDate.of(2026, 3, 1), time);
+            Object[] valid = {time, stamp};
+            for (Object[] invalid : List.of(new Object[]{time.plusNanos(1), stamp}, new Object[]{time, stamp.plusNanos(789)})) {
+                var failure = assertThrows(IOException.class, () -> engine.load("test", sourceOf(schema, List.of(valid, invalid), 1)));
+                assertTrue(failure.getMessage().contains("precision"));
+            }
+            var data = engine.load("test", sourceOf(schema, List.<Object[]>of(valid), 1));
+            assertArrayEquals(valid, drain(engine.scan(data, 1)).get(0));
+        }
+    }
 }
