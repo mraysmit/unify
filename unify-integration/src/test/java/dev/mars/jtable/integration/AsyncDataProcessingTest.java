@@ -284,4 +284,49 @@ public class AsyncDataProcessingTest {
         
         return new MappingConfiguration[]{csvConfig, dbConfig};
     }
+
+    @Test
+    void pipelineCanBeSubmittedByItsOnlyWorker() throws Exception {
+        var worker = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory());
+        try {
+            var processor = new AsyncDataProcessor(worker);
+            assertThrows(IllegalArgumentException.class,
+                    () -> processor.createProcessingPipeline(List.of(), 0, f -> null));
+            var submitted = worker.submit(() -> processor.createProcessingPipeline(
+                    List.of("missing-1.csv", "missing-2.csv"), 1,
+                    f -> new MappingConfiguration[]{new MappingConfiguration(), new MappingConfiguration()}));
+            var seconds = java.util.concurrent.TimeUnit.SECONDS;
+            assertEquals(2, submitted.get(3, seconds).get(5, seconds).size());
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    @Test
+    void sqliteUsesOnlyTheSuppliedDestination(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var processor = new dev.mars.jtable.integration.db.SQLiteProcessor();
+        var db = new dev.mars.jtable.io.common.datasource.DbConnection("jdbc:sqlite::memory:", "", "");
+        var table = new dev.mars.jtable.core.table.TableCore();
+        table.setColumns(new java.util.LinkedHashMap<>(Map.of("id", "int")));
+        table.addRow(Map.of("id", "1"));
+        var other = dir.resolve("other.db");
+        var config = new MappingConfiguration().setSourceLocation("jdbc:sqlite:" + other)
+                .setOption("tableName", "dest").setOption("createTable", true)
+                .addColumnMapping(new ColumnMapping(0, "id", "int"));
+        assertThrows(IllegalArgumentException.class, () -> processor.writeToSQLiteDatabase(table, db, config));
+        assertFalse(Files.exists(other));
+        assertFalse(db.isConnected());
+        config.setSourceLocation(db.getConnectionString());
+        try {
+            assertEquals(1, processor.writeToSQLiteDatabase(table, db, config));
+            try (var st = ((java.sql.Connection) db.getRawConnection()).createStatement();
+                 var rs = st.executeQuery("SELECT id FROM dest")) {
+                assertTrue(rs.next());
+                assertEquals(1, rs.getInt(1));
+            }
+        } finally {
+            db.disconnect();
+        }
+    }
 }
