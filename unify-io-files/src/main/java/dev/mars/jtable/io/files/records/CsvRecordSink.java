@@ -58,7 +58,7 @@ public final class CsvRecordSink implements RecordSink {
         }
         this.temporary = Files.createTempFile(this.target.getParent(), this.target.getFileName() + ".", ".partial");
         this.writer = new BufferedWriter(
-                new OutputStreamWriter(Files.newOutputStream(temporary), StandardCharsets.UTF_8), 1 << 16);
+                new OutputStreamWriter(Files.newOutputStream(temporary), StandardCharsets.UTF_8.newEncoder()), 1 << 16);
         try {
             if (format.header()) {
                 for (int i = 0; i < schema.size(); i++) {
@@ -143,7 +143,7 @@ public final class CsvRecordSink implements RecordSink {
     }
 
     private boolean needsQuotes(String text) {
-        if (text.isEmpty() || text.equals(format.nullToken())) {
+        if (text.isEmpty() || text.startsWith("\uFEFF") || text.equals(format.nullToken())) {
             return true;
         }
         for (int i = 0; i < text.length(); i++) {
