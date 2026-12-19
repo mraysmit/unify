@@ -56,24 +56,15 @@ public class SQLiteProcessor {
             throw new IllegalArgumentException("Mapping configuration cannot be null");
         }
 
-        try {
-            // Ensure the connection is established
-            if (!connection.isConnected() && !connection.connect()) {
-                throw new SQLException("Failed to connect to SQLite database: " + connection.getConnectionString());
-            }
-            logger.debug("Successfully connected to SQLite database");
-
-            // Write to SQLite database
-            JDBCMappingWriter sqliteWriter = new JDBCMappingWriter();
-            sqliteWriter.writeToDatabase(table, sqliteConfig);
-
-            int rowsWritten = table.getRowCount();
-            logger.info("Successfully wrote {} rows to SQLite database table: {}", rowsWritten, sqliteConfig.getOption("tableName", "person_data"));
-
-            return rowsWritten;
-        } finally {
-            // We don't disconnect here because the connection was passed in from outside
-            // The caller is responsible for managing the connection lifecycle
+        if (!connection.getConnectionString().equals(sqliteConfig.getSourceLocation())) {
+            throw new IllegalArgumentException("Mapping and connection specify different destinations");
         }
+        if (!connection.isConnected() && !connection.connect()) {
+            throw new SQLException("Failed to connect to SQLite database");
+        }
+        new JDBCMappingWriter().writeToDatabase(table, sqliteConfig, connection);
+        int rowsWritten = table.getRowCount();
+        logger.info("Wrote {} rows to SQLite table {}", rowsWritten, sqliteConfig.getOption("tableName", null));
+        return rowsWritten;
     }
 }
