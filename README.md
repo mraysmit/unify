@@ -1,11 +1,11 @@
 # Unify
 
-[![Java](https://img.shields.io/badge/Java-23-orange.svg)](https://openjdk.java.net/projects/jdk/23/)
-[![Maven](https://img.shields.io/badge/Maven-3.8+-blue.svg)](https://maven.apache.org/)
+[![Java](https://img.shields.io/badge/Java-25-orange.svg)](https://openjdk.java.net/projects/jdk/25/)
+[![Maven](https://img.shields.io/badge/Maven-3.9.11-blue.svg)](https://maven.apache.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Build Status](https://img.shields.io/badge/Build-Passing-brightgreen.svg)](#)
 [![Coverage](https://img.shields.io/badge/Coverage-JaCoCo-yellow.svg)](#)
-[![Modules](https://img.shields.io/badge/Modules-5-blue.svg)](#modules)
+[![Modules](https://img.shields.io/badge/Modules-14-blue.svg)](docs/TECHNICAL_DESIGN.md#module-architecture)
 [![Data Formats](https://img.shields.io/badge/Formats-CSV%20|%20JSON%20|%20XML%20|%20JDBC%20|%20REST-informational.svg)](#supported-data-formats)
 
 **Unify** is a comprehensive Java data integration framework that provides a unified interface for working with diverse data sources and formats. Built on the adapter pattern, Unify enables seamless data transformation, mapping, and processing across multiple data formats including CSV, JSON, XML, databases (JDBC) and REST APIs.
@@ -18,7 +18,7 @@
 - **Performance Optimized**: Multiple table implementations optimized for different usage patterns
 - **Modular Architecture**: Clean separation of concerns with dedicated modules for core, I/O, and integration
 - **Comprehensive Testing**: Extensive test coverage with JUnit 5 and property-based testing
-- **Production Ready**: Built with Java 23, Maven, and enterprise-grade logging
+- **Deployment** — Use the headless Java 25 library or package the React Workbench with Quarkus.
 
 ## 🏗️ Architecture Overview
 
@@ -44,114 +44,132 @@ Unify is built around a modular architecture that separates core functionality f
 
 ## 📦 Modules
 
-The Unify framework consists of five main modules:
+The Maven reactor contains 14 modules.
 
-### 1. **unify-core**
-Core table implementations and fundamental data structures
-- `TableCore`: Standard table implementation
-- `OptimizedTableCore`: Performance-optimized for specific usage patterns
-- `ProfiledOptimizedTableCore`: Includes performance profiling capabilities
-- Collection utilities and exception handling
+| Responsibility | Modules |
+| --- | --- |
+| Tables and connectors | `unify-core`, `unify-io-common`, `unify-io-files` |
+| Execution engines | `unify-engine-sqlite`, `unify-engine-duckdb` |
+| Headless use cases | `unify-definitions`, `unify-sql`, `unify-pipeline`, `unify-host` |
+| PostgreSQL configuration and migrations | `unify-store-postgres` |
+| Service and Workbench | `unify-api`, `unify-server`, `unify-ui` |
+| Examples and coverage | `unify-integration`, `unify-coverage` |
 
-### 2. **unify-io-common**
-Common I/O interfaces, adapters, and mapping framework
-- Base adapter classes and interfaces
-- Data source connection management
-- Mapping configuration serialization (JSON, YAML, JDBC)
-- Connection factories for different data sources
+## Embedded Java example
 
-### 3. **unify-io-files**
-File format specific implementations
-- CSV, JSON, XML readers and writers
-- JDBC database connectivity
-- REST API client functionality
-
-### 4. **unify-integration**
-Integration examples and demonstrations
-- End-to-end workflow examples
-- Database integration demos
-- Performance benchmarks and testing utilities
-
-### 5. **unify-coverage**
-Code coverage reporting and analysis
-- JaCoCo integration for comprehensive coverage reports
-- Multi-module coverage aggregation
-
-## 🚀 Quick Start
-
-### Basic Table Operations
+Compile this as `Example.java` against the Java 25 module `dev.mars.jtable.core`. It prints one row.
 
 ```java
-// Create a table instance
-ITable table = new TableCore("MyTable");
+import dev.mars.jtable.core.model.ITable;
+import dev.mars.jtable.core.table.Column;
+import dev.mars.jtable.core.table.TableCore;
+import java.util.Map;
 
-// Add columns
-table.addColumn(new Column<>("id", "int"));
-table.addColumn(new Column<>("name", "string"));
-table.addColumn(new Column<>("value", "double"));
-
-// Add data
-Map<String, String> row = new HashMap<>();
-row.put("id", "1");
-row.put("name", "Sample");
-row.put("value", "123.45");
-table.addRow(row);
+public class Example {
+    public static void main(String[] args) {
+        ITable table = new TableCore("Holdings");
+        table.addColumn(new Column<>("id", Integer.class, null));
+        table.addColumn(new Column<>("name", String.class, null));
+        table.addRow(Map.of("id", "1", "name", "Sample"));
+        System.out.println(table.getRowCount());
+    }
+}
 ```
 
-### CSV Integration
+For runnable connector examples see the [CSV mapping tests](unify-io-files/src/test/java/dev/mars/jtable/io/files/csv/CSVMappingConnectionIntegrationTest.java), [PostgreSQL round trip](unify-integration/src/test/java/dev/mars/jtable/integration/CSVToPostgreSQLDemoTest.java) and [HTTP reader tests](unify-io-files/src/test/java/dev/mars/jtable/io/files/rest/RESTReaderTest.java).
 
-```java
-// Read from CSV
-ITable table = new TableCore();
-CSVUtils.readFromCSV(table, "data.csv", true, false);
+## Production Workbench
 
-// Write to CSV
-CSVUtils.writeToCSV(table, "output.csv", true);
+The Quarkus application serves the React Workbench and the versioned Java API. Both support workspace selection, reader registration and bundle exchange, scoped drafts, immutable versions, SQLite and DuckDB preview, queued execution, cancellation and run history. Each saved version pins its readers and any published SQL views. See the [processing checks](docs/IMPLEMENTATION_PLAN.md#p04-processing-evidence) for the verified scope.
+
+Run `mvn clean verify` on JDK 25. Keep the entire `unify-server/target/quarkus-app/` directory together. Configure the following environment variables before launching `java -jar unify-server/target/quarkus-app/quarkus-run.jar`.
+
+| Variable | Value |
+| --- | --- |
+| `UNIFY_ISSUER` | OIDC issuer URL with discovery and signing keys |
+| `UNIFY_AUDIENCE` | Required API access-token audience |
+| `UNIFY_BROWSER_CLIENT` | Public client ID for authorization code with PKCE. Register the exact HTTPS callback ending in `/ui/` and allow the Workbench origin at the issuer. |
+| `UNIFY_DB_URL` | JDBC URL for a dedicated PostgreSQL 19 database |
+| `UNIFY_DB_USER`, `UNIFY_DB_PASSWORD` | Database credentials. The application account needs permission to apply Flyway migrations in its schema. |
+| `UNIFY_ORGANISATION`, `UNIFY_NAMESPACE` | Stable UUIDs for the first organisation and its default namespace on a fresh installation |
+| `UNIFY_ADMIN_GROUP` | Exact OIDC group for the initial organisation administrator grant |
+| `UNIFY_CSV_ROOT` | Required server directory for namespace inputs and outputs. Use an absolute path on a local filesystem supporting hard links. |
+| `UNIFY_WORKERS` | Optional concurrent execution limit per instance, 1–16, default 2 |
+
+**Preparing a namespace** requires a trusted directory at `<UNIFY_CSV_ROOT>/<organisation UUID>/<namespace UUID>/`. Use the scope IDs shown in the Workbench. Give the service read access to `input.csv` and permission to create files, links and temporary files in that directory. Keep the directory under deployment control, avoid symbolic links and keep the input stable during a run. The server stages the output beside the input and publishes it as `<run UUID>.csv` without overwriting an existing file. Each run reads the current input. The first binding reads `input.csv`. Additional bindings read `reader-<provider UUID>.csv` in the same directory. The deployment operator supplies the live files.
+
+**Upgrading from P01** requires an explicit administrator group. The old `UNIFY_DISCOVERY_GROUP` is ignored. Choose a group with administrative authority. To preserve read-only access, add the former group as a Viewer using the grants API. The service seeds an empty store once. Restarting does not recreate revoked grants. The previous workflow stored no user definitions to migrate. Keep the configured issuer stable because grants and preferences use its group names and subject IDs.
+
+Use `GET /api/v1/contexts` to discover authorised combinations of organisation, namespace and workspace. Administrators use `POST /api/v1/orgs/{org}/grants` with a group and role, optionally adding `?namespace={ns}` to limit the grant. Read and revoke it at the same scope. Roles are `VIEWER`, `EDITOR`, `PUBLISHER`, `OPERATOR` and `ADMINISTRATOR`. The last organisation-wide administrator is protected.
+
+**Saving work** starts with a Publisher or Administrator registering a CSV reader. As an Editor, choose **Start pipeline**, enter a name and select **Apply draft**. Paste a headered sample into **CSV sample**, choose **Preview sample** and inspect or download the first five records. **Save version** repeats the sample check and publishes an immutable version in the namespace. The sample stays local to the open editor between requests. Supply it again after reopening a draft. For a stale draft, keep your edits with **Save as copy** or reload before trying again. An API client uses `If-Match: "0"` for a new draft, then sends the latest quoted revision. A stale draft returns 412. Saving from an older published version returns 409 and leaves the draft intact.
+
+**Using typed processing** is optional for CSV. Open **Processing** and choose **Use id and name example**. Select SQLite or DuckDB, then **Check plan** to inspect the output types and field origins without reading data. The example expects the following sample.
+
+```csv
+id,name
+002,Marie
+001,Chen
 ```
 
-### Database Integration
+Apply the draft, preview and check that `001,Chen` is first. Change the JSON definition to match a different header. Every binding declares an ordered field list, an alias and a pinned reader. Each stage names the inputs that its query can see. The final stage must be `OUTPUT`. Keep column and alias case exact. Use double quotes for SQL identifiers containing spaces or reserved words. For multiple bindings, paste one JSON object with a string in the corresponding sample format for each alias. The [holdings fixture](unify-server/src/test/java/dev/mars/unify/server/StagesTest.java) shows the complete six-stage example with the expected file.
 
-```java
-// Create database connection
-IDataSourceConnection dbConnection = DataSourceConnectionFactory
-    .createDatabaseConnection("jdbc:h2:./demo", "sa", "");
+### Connectors and exchange
 
-// Create mapping configuration
-MappingConfiguration config = new MappingConfiguration();
-config.setSourceLocation("jdbc:h2:./demo");
-config.addColumnMapping(new ColumnMapping("id", "ID", "int"));
-config.addColumnMapping(new ColumnMapping("name", "NAME", "string"));
+Choose **Register reader** and select a format. Starting a pipeline with a non-CSV reader fills in an editable two-column recipe. Match its fields to the data before applying. In **Processing**, choose the output format and edit the binding’s `source` and the recipe’s `output` for additional options. Changing the output format resets its options. A CSV input can omit `source` and a CSV output can omit `output`.
 
-// Read data using JDBC adapter
-JDBCTableAdapter adapter = new JDBCTableAdapter(table);
-JDBCReader reader = new JDBCReader();
-reader.readData(adapter, dbConnection, config.getOptions());
-```
+| Format | Reader settings | Output settings |
+| --- | --- | --- |
+| CSV | `headerRecord` defaults to 1. Use 0 with positional fields. Blank records fail unless `skipBlank` is true. | Use `headerRecord: 0` to omit the header. Choose LF or CRLF with `separator`. Both directions accept `delimiter`, `quote` and `nullToken`. |
+| JSON | Read an array of flat objects. Set `member` for an array under one object key. | Set `member` for a wrapper and `indented: true` for pretty printing. |
+| XML | Match `root`, `row` and `namespace` by local name and URI. Defaults are `records`, `row` and no namespace. | The same settings control element names. Null uses the XML Schema instance nil attribute. |
+| H2 or SQLITE | Use a server-configured table or parameterised SELECT. Paste CSV with a header to sample result rows offline. | Append to an existing compatible table in one transaction. |
+| HTTP_JSON | Paste a JSON response for preview. A run stages one response before loading the engine. | Input only. |
 
-### REST API Integration
+All inputs accept inclusive, one-based `first` and `last`. CSV counts logical records including a preamble and header. JDBC counts result rows. For example, `{"format":"CSV","headerRecord":2,"first":3,"last":8,"skipBlank":true}` selects up to six records following the header. Check skipped counts in the preview and run history.
 
-```java
-// Create REST connection
-IDataSourceConnection restConnection = DataSourceConnectionFactory
-    .createRESTConnection("https://api.example.com/data");
+Use **Load sample file**, paste text, or choose **Use example sample** for the default id and name fields. A failed reload restores the last accepted sample for the applied draft. Preview downloads use the actual UTF-8 output encoder. JDBC previews display rows only. File inputs use the CSV directory convention above with the appropriate extension. The default output is `<run UUID>.<csv|json|xml>`. Setting `"replace":true` explicitly targets `output.<extension>` and requires atomic replacement support on that filesystem.
 
-// Configure request options
-Map<String, Object> options = new HashMap<>();
-options.put("method", "GET");
-options.put("responseFormat", "json");
+**Server connections** belong in the namespace directory. Use **Definition details** to find the provider UUID. Keep these UTF-8 Java properties files under deployment control.
 
-// Read data from REST API
-RESTTableAdapter adapter = new RESTTableAdapter(table);
-RESTReader reader = new RESTReader();
-reader.readData(adapter, restConnection, options);
-```
+- For a JDBC reader, create `reader-<provider UUID>.properties`. Set `file=market` for an existing `market.mv.db` or `market.sqlite`. Set `table=prices` or `query=SELECT * FROM prices WHERE id > ? ORDER BY id` with `param.1=100`. Use consecutive parameter numbers. H2 accepts `user` and an environment variable reference such as `credential=UNIFY_SECRET_MARKET`.
+- For JDBC output, use `output.properties` with `format=H2` or `format=SQLITE`, a database basename in `file`, and the exact destination `table`. H2 uses the same credential convention.
+- For HTTP, use `reader-<provider UUID>.properties` with `url`, optional `timeoutMs` (default 5000, maximum 10000) and optional Bearer credential reference. Use HTTPS except for loopback tests. Permitted header properties are `header.Accept`, `header.Accept-Language`, `header.User-Agent` and `header.X-Request-ID`. Redirects fail. The response must be JSON within 16 MiB.
+
+**Validate format** checks the saved reader without contacting its source. **Test connection** checks directory access, database connectivity or the network handshake. **Test GET** explicitly sends an HTTP request and discards its body. Verify deployment settings separately. Keep secrets out of names, descriptions, URLs and SQL.
+
+**Export bundle** in **Definition details** downloads the selected version and its pinned dependencies. In the target namespace, open **Import bundle**, select the file and assign a new name for every conflict. Use **Check names** and confirm the import. All versions are created together under new IDs. Provision the target files and connections for those IDs before running.
+
+**Running a version** requires Operator or Administrator access. Choose **Saved pipelines** and **Run version**. Check **Run history** for counts and the destination outcome. Prepared records become a published file only on `COMMITTED`. **Cancel run** requests cancellation until publication begins. For `UNKNOWN`, check the destination and run ID before resubmitting. The service never retries an abandoned run automatically.
+
+A client sends `POST /api/v1/orgs/{org}/namespaces/{ns}/executions` with `pipelineId`, `version` and a UUID `submissionKey`. Reuse the key after a lost response to recover the same run for that subject and namespace. A different version with the same key returns 409. Follow the returned location for status, append `/events` for authenticated progress or POST to `/cancel`. The namespace's `/runs` endpoint accepts `limit` and a `before` run ID.
+
+**Workbench limits** are 256 KiB per preview sample, 16 MiB per live file or HTTP response and 250,000 total source records per execution, 128 columns and 32,768 characters per field. Default CSV uses UTF-8 with a header, comma separators and double quotes. Unquoted `\N` represents null. Quoted `"\N"` is literal text. The default copy preserves text, including leading zeros and decimal precision. Typed numeric fields use INT32 or floating-point DOUBLE. Preview checks at most five records per input and shows at most five output rows. A malformed later record can fail the full run.
+
+Use HTTPS at the deployment boundary. Open `/ui/` on that origin. The browser keeps tokens in memory. Reloading or signing out clears the local session. The identity provider may still have a session. A service client can send a bearer token to `GET /api/v1/orgs/{org}/namespaces/{ns}/capabilities`. The live contract is at `/q/openapi?format=json` and readiness at `/q/health/ready`.
+
+After an intentional API change, run `mvn -Prefresh-openapi -pl unify-server -am verify "-Dmaven.test.skip=true"`, review the [snapshot](unify-api/src/main/openapi/openapi.json) for compatibility, then run the full build. An ordinary build compares the snapshot with the generated and served schemas.
+
+### Practice with holdings
+
+Open **Holdings lesson** in the production Workbench. The exercise uses a fixed in-memory recipe and never opens a live reader, saves a draft or publishes to a destination. Choose **Watch** to run the example or **Get lesson files** to download `holdings.csv` and follow along. The service checks the uploaded sample against the lesson and uses the regular Java preview encoders. Download the JSON and reopen it for comparison. Closing the lesson leaves the open pipeline unchanged.
+
+The CSV columns are account (STRING), units (INT32), price (DOUBLE) and rate (DOUBLE). For the input `B,3,5,1.2`, multiply 3 units by 5 to get 15 local units and multiply 15 by 1.2 to get 18 USD. The corresponding JSON object is `{"account":"B","usd":18.0}`. Expect 12 inputs and 12 results, zero rejected rows and no unmatched identifiers because the exchange rate is supplied on each row.
+
+| Account | A, Fund | B | C | D | E | F | G | H | J | K | L | M |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| USD | 20 | 18 | 15 | 12 | 8.75 | 0.18 | 12 | 8 | 1 | 13.5 | 50 | 12 |
+
+## Portable pipeline configurations
+
+Open the [Workbench](ui-mockup/index.html) to build a pipeline. **Versions → Export configuration** downloads a JSON bundle. Reopen it under **Pipelines → Import bundle**, inspect it with the standalone [read-only visualizer](ui-mockup/visualizer.html), or run it with the [Node.js middleware](docs/USER_GUIDE.md#portable-pipeline-configurations). The browser tools work offline. The standalone runner uses the same processing code as the Workbench.
 
 ## 🛠️ Building and Testing
 
 ### Prerequisites
-- Java 23 or higher
-- Maven 3.8+
-- A running Docker engine for the PostgreSQL integration test
+- JDK 25 and Maven (verified with 3.9.11)
+- Edge on Windows or Playwright Chromium elsewhere for the packaged tests. Override the installed browser channel with `-Dunify.browser=...`. Maven installs Node 22.22.2 and npm 10.9.4 locally.
+- A running Docker engine for the PostgreSQL tests. The packaged tests start their own PostgreSQL 19 container and local identity provider. No deployment credentials are needed.
 
 ### Build Commands
 
@@ -162,8 +180,8 @@ mvn clean compile
 # Run tests
 mvn test
 
-# Generate coverage report
-mvn verify
+# Verify the service, UI, contracts, packaged browser workflow and coverage
+mvn clean verify
 
 # Package all modules
 mvn package
@@ -171,19 +189,17 @@ mvn package
 
 ### Running Integration Tests
 
-The default Maven test run uses Testcontainers to start `postgres:18.6-alpine` on a dynamically assigned port. The CSV round-trip and rollback test uses container credentials and removes the container on completion. No local PostgreSQL configuration is needed.
+The legacy connector tests use Testcontainers to start `postgres:18.6-alpine` on a dynamically assigned port. The packaged service tests use `postgres:19-alpine` separately during `verify`. The CSV round-trip and rollback test uses container credentials and removes the container on completion. No local PostgreSQL configuration is needed.
 
 ```bash
 # Run the PostgreSQL test from the repository root
 mvn -pl unify-integration -am test -Dtest=CSVToPostgreSQLDemoTest "-Dsurefire.failIfNoSpecifiedTests=false"
 
 # Run specific integration tests
-mvn test -Dtest=CSVToSQLiteDemoTest
-mvn test -Dtest=CSVToH2DemoTest
+mvn -pl unify-integration -am test "-Dtest=CSVToSQLiteDemoTest,CSVToH2DemoTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 
 # Run all integration tests
-cd unify-integration
-mvn test
+mvn -pl unify-integration -am test
 ```
 
 ## 📊 Performance Considerations
@@ -210,11 +226,9 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 
 ## 🔗 Related Documentation
 
-- [Functional Design](docs/FUNCTIONAL_DESIGN.md) — draft product scope, workflows, requirements, and acceptance scenarios
-- [UI/UX Mockup](docs/UI_MOCKUP.md) — local interactive HTML/JavaScript design for the main workflows
-- [Technical Design](docs/TECHNICAL_DESIGN.md) — draft implementation design derived from the functional requirements
-- [Unify Concepts Guide](docs/UNIFY_CONCEPTS_README.md)
-- [Performance Considerations](docs/Are_there_any_performance_considerations.md)
+[User guide](docs/USER_GUIDE.md) · [Functional design](docs/FUNCTIONAL_DESIGN.md) · [Technical design](docs/TECHNICAL_DESIGN.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+
+Start with the user guide for the offline Workbench. The implementation plan distinguishes the current Java library from the packaged production workflow. [Historical reviews and evidence](docs/archive/2026-12-21/) remain available.
 - [Module-specific READMEs](unify-io-common/src/main/java/dev/mars/jtable/io/common/adapter/README.MD)
 
 ---
