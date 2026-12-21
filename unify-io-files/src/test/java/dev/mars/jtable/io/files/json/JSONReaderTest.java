@@ -50,6 +50,48 @@ class JSONReaderTest {
     }
 
     @Test
+    void legacyReadReportsMissingAndMalformedFilesToStandardError() throws Exception {
+        Path file = tempDir.resolve("broken.json");
+        var original = System.err;
+        var errors = new java.io.ByteArrayOutputStream();
+        try (var output = new java.io.PrintStream(errors)) {
+            System.setErr(output);
+            jsonReader.readFromJSON(dataSource, file.toString(), "data");
+            assertTrue(errors.toString().contains("Error reading JSON file"));
+            errors.reset();
+            java.nio.file.Files.writeString(file, "{");
+            jsonReader.readFromJSON(dataSource, file.toString(), "data");
+            assertTrue(errors.toString().contains("Error reading JSON file"));
+            assertEquals(0, dataSource.getRowCount());
+        } finally {
+            System.setErr(original);
+        }
+    }
+
+    @Test
+    void checkedReadDistinguishesMissingAndMalformedInput() throws Exception {
+        Path file = tempDir.resolve("input.json");
+        var failure = assertThrows(dev.mars.jtable.io.files.FileReadException.class,
+                () -> jsonReader.readChecked(dataSource, file, "data"));
+        assertEquals(file, failure.path());
+        assertEquals("JSON", failure.format());
+        assertNotNull(failure.getCause());
+        for (String content : java.util.List.of(
+                "{",
+                "{\"data\":[{},1]}",
+                "{}",
+                "{\"data\":[]}{}")) {
+            java.nio.file.Files.writeString(file, content);
+            assertThrows(dev.mars.jtable.io.files.FileReadException.class,
+                    () -> jsonReader.readChecked(dataSource, file, "data"), content);
+            assertEquals(0, dataSource.getRowCount());
+        }
+        java.nio.file.Files.writeString(file, "{\"data\":[{\"id\":1}]}");
+        jsonReader.readChecked(dataSource, file, "data");
+        assertEquals(1, dataSource.getRowCount());
+    }
+
+    @Test
     void testReadFromJSON() throws Exception {
         // Create a test JSON file
         File testFile = tempDir.resolve("test.json").toFile();
