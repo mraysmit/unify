@@ -59,6 +59,15 @@ public interface ExecutionEngine extends AutoCloseable {
      */
     RecordSource query(String sql, TableSchema resultSchema, int batchSize) throws IOException;
 
+    /** Internal plan output includes a final ordering ordinal. Arguments are always bound. */
+    default DatasetHandle materialize(String dataset, TableSchema schema, String sql,
+                                      java.util.List<Object> parameters, long limit) throws IOException {
+        throw new IOException("Engine cannot materialize plans");
+    }
+
+    /** Best effort interrupt of the active materialization, safe from the operation's monitor. */
+    default void cancelStatement() throws IOException {}
+
     /** Streams every record of a loaded dataset in load order, using the schema in its handle. */
     RecordSource scan(DatasetHandle dataset, int batchSize) throws IOException;
 
