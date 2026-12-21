@@ -34,6 +34,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class SelectionProfileTest {
 
     @Test
+    void mechanicallyValidProfileStillNeedsReleaseEvidence() {
+        var issues = ReleaseCheck.qualification(profile(), allGroups());
+        assertTrue(issues.stream().anyMatch(issue -> issue.contains("10000000")));
+        assertTrue(issues.contains(OS + " missing width wide"));
+        assertTrue(issues.contains(OS + " missing source http"));
+        assertTrue(issues.contains(OS + " missing 4-source workload"));
+    }
+
+    @Test
     void shapeClassesApplyInOrder() {
         assertEquals(ShapeClass.MULTI_JOIN, ShapeClass.classify(2, true, false, true));
         assertEquals(ShapeClass.JOIN_AGGREGATE, ShapeClass.classify(1, false, true, false));
