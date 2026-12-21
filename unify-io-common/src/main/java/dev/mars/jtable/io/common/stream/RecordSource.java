@@ -35,6 +35,9 @@ public interface RecordSource extends AutoCloseable {
     /** The schema every batch from this source conforms to. */
     TableSchema schema();
 
+    /** Physical records omitted by range or blank-record policy. */
+    default int skipped() { return 0; }
+
     /**
      * The next non-empty batch, or {@code null} when the source is exhausted. A record that
      * cannot be read or converted fails the call with a located error.
