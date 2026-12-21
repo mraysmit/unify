@@ -18,6 +18,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>dev.mars</groupId>
+            <artifactId>unify-sql</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>dev.mars.jtable.io.common</groupId>
             <artifactId>unify-io-common</artifactId>
             <version>1.0-SNAPSHOT</version>
