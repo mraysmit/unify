@@ -56,12 +56,15 @@ All Java source files must include the following license header:
 
 ### Runtime Dependencies
 
+#### Standalone pipeline runner
+- **@xmldom/xmldom** (0.9.12) - MIT License. The Node.js runner uses this package for XML input. The browser uses its native DOM parser.
+
 #### JSON Processing
 - **Jackson Databind** (2.13.0) - Apache License 2.0
 - **Jackson Dataformat YAML** (2.15.2) - Apache License 2.0
 
 #### Database Drivers
-- **H2 Database Engine** (2.2.224) - Mozilla Public License 2.0 / Eclipse Public License 1.0
+- **H2 Database Engine** (2.1.214, 2.2.224 and 2.4.240) - Mozilla Public License 2.0 / Eclipse Public License 1.0
 - **SQLite JDBC Driver** (3.42.0.0) - Apache License 2.0
 
 #### Logging
@@ -69,6 +72,10 @@ All Java source files must include the following license header:
 - **Logback Classic** (1.4.11) - Eclipse Public License 1.0 / GNU Lesser General Public License 2.1
 
 ### Test Dependencies
+
+#### UI architecture checks
+- **acorn** (8.16.0) and **acorn-walk** (8.3.4) parse and traverse JavaScript during Node tests. Both use the MIT license.
+- **eslint-scope** (7.2.2) distinguishes ambient globals from local declarations. It and its dependencies **esrecurse** (4.3.0) and **estraverse** (5.3.0) use BSD-2-Clause.
 
 #### Testing Frameworks
 - **JUnit Jupiter** (5.8.1) - Eclipse Public License 2.0
