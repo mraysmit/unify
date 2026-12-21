@@ -18,6 +18,8 @@ package dev.mars.jtable.io.files.xml;
 import dev.mars.jtable.io.common.datasource.IDataSource;
 import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
 import dev.mars.jtable.io.common.datasource.FileConnection;
+import dev.mars.jtable.io.files.FileReadException;
+import dev.mars.jtable.io.files.internal.LegacyReadErrors;
 import dev.mars.jtable.io.common.datasource.IXMLDataSource;
 import dev.mars.jtable.io.files.xml.IXMLReader;
 import java.io.BufferedReader;
@@ -113,7 +115,7 @@ public class XMLReader implements IXMLReader {
             Matcher rootMatcher = rootPattern.matcher(xml);
 
             if (!rootMatcher.find()) {
-                System.err.println("Root element '" + rootElement + "' not found in XML file");
+                LegacyReadErrors.report("Root element '" + rootElement + "' not found in XML file");
                 return;
             }
 
@@ -177,9 +179,49 @@ public class XMLReader implements IXMLReader {
                 dataSource.addRow(rowData);
             }
         } catch (IOException e) {
-            System.err.println("Error reading XML file: " + e.getMessage());
+            LegacyReadErrors.report("Error reading XML file: " + e.getMessage());
         } catch (IllegalArgumentException e) {
-            System.err.println("Error processing XML data: " + e.getMessage());
+            LegacyReadErrors.report("Error processing XML data: " + e.getMessage());
+        }
+    }
+
+    /** Read a well-formed document with direct row elements and scalar child fields. */
+    public void readChecked(IXMLDataSource dataSource, Path file, String rootElement, String rowElement)
+            throws FileReadException {
+        try (var input = java.nio.file.Files.newInputStream(file)) {
+            var factory = javax.xml.parsers.DocumentBuilderFactory.newDefaultInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            var parser = factory.newDocumentBuilder();
+            parser.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());
+            var root = parser.parse(input).getDocumentElement();
+            if (!rootElement.equals(root.getTagName())) {
+                throw new IOException("Expected XML root " + rootElement);
+            }
+            List<Map<String, String>> records = new ArrayList<>();
+            for (var node = root.getFirstChild(); node != null; node = node.getNextSibling()) {
+                if (!(node instanceof org.w3c.dom.Element row)) continue;
+                if (!rowElement.equals(row.getTagName())) throw new IOException("Expected row " + rowElement);
+                Map<String, String> values = new LinkedHashMap<>();
+                for (var child = row.getFirstChild(); child != null; child = child.getNextSibling()) {
+                    if (!(child instanceof org.w3c.dom.Element field)) continue;
+                    String name = field.getTagName();
+                    if (field.getElementsByTagName("*").getLength() != 0 || values.containsKey(name)) {
+                        throw new IOException("Expected a single scalar field " + name);
+                    }
+                    values.put(name, field.getTextContent().trim());
+                }
+                records.add(values);
+            }
+            if (records.isEmpty()) return;
+            var columns = new LinkedHashMap<String, String>();
+            records.getFirst().forEach((name, value) -> columns.put(name, dataSource.inferType(value)));
+            dataSource.setColumns(columns);
+            records.forEach(dataSource::addRow);
+        } catch (IOException | javax.xml.parsers.ParserConfigurationException | org.xml.sax.SAXException
+                 | RuntimeException failure) {
+            throw new FileReadException(file, "XML", failure);
         }
     }
 
