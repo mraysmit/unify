@@ -1,11 +1,20 @@
-# Java Header Management Scripts
-
-This directory contains PowerShell scripts for managing Java file headers in the Unify project.
+# Unify development scripts
 
 ## Scripts
 
+### `test-production-stack.ps1`
+
+Run from the Unify repository root with sibling checkouts named `unify-query-studio` and `annper`. Use `-ProjectsRoot` to specify another parent directory. This read-only check compares the shared section of all three [production plans](../docs/IMPLEMENTATION_PLAN.md#adoption-across-the-three-projects). A missing plan or different baseline fails either command.
+
+```powershell
+./scripts/test-production-stack.ps1
+./scripts/test-production-stack.ps1 -RequireManifests
+```
+
+The first command reports outstanding implementation gaps. The second also fails for missing or inconsistent tracked declarations. It checks the root Java release, Quarkus BOM and direct extensions, and exact versions of the main UI packages. The paths for planned modules follow the working plans. Update them if the qualified layout changes. This check cannot verify resolved transitive versions, screen behavior or architectural boundaries. Those require the builds and acceptance tests in each project.
+
 ### `run-ui-mockup-tests.ps1`
-Runs the UI mockup's in-browser tests (`ui-mockup/index.html?tests`) in headless Microsoft Edge or Google Chrome and exits with 0 (all passed), 1 (a test failed) or 2 (no result). Nothing to install. See [docs/UI_MOCKUP.md](../docs/UI_MOCKUP.md#verification).
+Runs the UI mockup's in-browser tests (`ui-mockup/index.html?tests`) in headless Microsoft Edge or Google Chrome and exits with 0 (all passed), 1 (a test failed) or 2 (no result). Nothing to install. See [docs/UI_MOCKUP.md](../docs/USER_GUIDE.md#verification).
 
 ```powershell
 ./run-ui-mockup-tests.ps1            # all tests
@@ -13,6 +22,8 @@ Runs the UI mockup's in-browser tests (`ui-mockup/index.html?tests`) in headless
 ./run-ui-mockup-tests.ps1 logic      # or: ui
 ./run-ui-mockup-tests.ps1 -All       # list every test, not only failures
 ```
+
+Keep the [offline files](../docs/USER_GUIDE.md#offline-files) together, including the `js/` folder. For ordinary offline startup, open [index.html](../ui-mockup/index.html) or [visualizer.html](../ui-mockup/visualizer.html) without the test query. From the repository root, run `npm ci --prefix ui-mockup --ignore-scripts` after checkout or a lockfile change, then `npm test --prefix ui-mockup` and `.\scripts\run-ui-mockup-tests.ps1 -Desktop`. The 20 December run passed all 65 Node tests and 465 Edge cases. The [verification record](../docs/archive/2026-12-21/UI_MODULARISATION_TASKS.md#implementation-record) distinguishes automated chooser tests from native dialog interaction.
 
 ### `add-license-headers.ps1`
 Adds Apache License 2.0 headers to Java files that don't have them.
