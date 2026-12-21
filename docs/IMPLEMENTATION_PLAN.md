@@ -329,8 +329,8 @@ Use this register for status and sequencing. The [archived handover](archive/202
 | DOC04 | Review | P01. Reconcile historical completion claims against code and close discrepancies between functional 0.15 and technical 0.4. The old performance note is archived. |
 | QA01 | Optional | P07. Evaluate mutation testing and coverage scripts against the existing suite. |
 | QA02 | Verified | At 1100 pixels and 200% zoom, the packaged browser used the keyboard to select a late stage in a 25-stage pipeline, moved it and checked for horizontal page overflow. Component tests also check fixed source and output boundaries. |
-| QA03 | Manual check open | The packaged test exercises wrong-file recovery and the 12-row round trip with Playwright file selection. Confirm native Windows chooser cancellation and retry interactively. |
-| UX01 | Review | P06. Verify first-time user completion, scope switches, saved versus draft selection, downstream rename impact, mapping errors and conflict recovery against FR047. |
+| QA03 | Manual check open | Playwright covers wrong-file recovery and the 12-row round trip. Run the [native file checks](#training-verification) on Windows. |
+| UX01 | Review | Run the [moderated desktop evaluation](#moderated-desktop-evaluation) against FR047. Record findings separately from automated results. |
 
 ### Library backlog
 
@@ -440,14 +440,57 @@ The [earlier list](archive/2026-12-21/tasks.md) contains completed and proposed 
 
 ### Training backlog
 
-Review these P06 checks against the [lesson design](archive/2026-12-21/DEMO_LEARNING_PLAN.md#4-subsequent-implementation-backlog). The first lesson already runs. Verify the remaining course, answer keys, checkpoint recovery, and real file interaction before closing each item. QA03 covers the shared native chooser check.
+The [current holdings exercise](../README.md#practice-with-holdings) runs a fixed four-column sample through Java. It verifies a file round trip. The proposed course below asks learners to build the pipeline themselves using a separate five-column input. Keep the two answer keys distinct. The course, checkpoint recovery and participant evaluation remain open.
+
+#### Course sequence
+
+Start in an isolated training namespace with Publisher access, an empty workspace and no prebuilt data resources. Keep one session across lessons. Let the learner pause, stop or resume without changing their regular workspace. Use the production UI and Java processing path. Keep live destinations inaccessible during training.
+
+| Module | Learner task | Evidence of completion |
+| --- | --- | --- |
+| 1. Orientation | Inspect the target JSON and raw CSV. Locate the catalogue, connections and pipelines. Explain the connection, reader, binding and output. | Identify the header, a quoted comma and a numeric value. Confirm the workspace is empty. |
+| 2. First pipeline | Create **Position files**, register **Files.Holdings** v1, bind **Holdings** as `h` and choose create-new JSON output. Pause and resume. Preview, download, save **Daily holdings** v1 and reopen it. | One connection, one pinned reader and a two-stage pipeline. Verify 12 JSON objects, numeric types and no destination write. Reattach the file when required and reproduce the result. |
+| 3. Transformation | Trim account whitespace, uppercase currency codes, convert values and reorder two rules that produce different results. Connect Output to the transformed data and save v2. | Compare raw and transformed values side by side. Verify the final JSON reflects the chosen order and retains all 12 rows. |
+| 4. Validation | Diagnose a non-numeric quantity first. Then check required ISIN, minimum units, permitted currencies and required price. Compare fail and skip policies. Park and resume an edit. | Locate each bad record and explain the correction. Keep conversion failures from passing registration. Verify 12 valid rows after correction. |
+| 5. Join | Bind instruments by ISIN. Review colliding field names, compare INNER and LEFT joins, then introduce a duplicate instrument. | Identify two unmatched holdings, explain 10 versus 12 output rows and demonstrate a many-to-one violation. Restore the valid lookup. |
+| 6. SQL and currency | Query `EnrichedHoldings`, select named columns, calculate units × price and replace a literal threshold with a typed parameter. Join FX rates. Introduce and undo a query error. | Verify a worked conversion, parameter effects and upstream dependencies. Retain both unmatched holdings unless explicitly filtered out. |
+| 7. Runs and recovery | Compare stage and final previews, caps, stale results and engine choice. Review the pinned version, target and write mode. Simulate execution under the authorised role, inspect history and repeat with next-day data. | Show how the original configuration can produce a different count and total. A stale preview must not authorise publication. |
+| 8. Advanced connectors (optional) | Use JSON, XML, recorded HTTP and JDBC samples, prepared database output, reusable definitions, views, composite keys, wide mappings and more complex SQL. | Declare prerequisites and expected results for each lesson. Clearly identify recorded inputs and simulated writes. |
+| 9. Collaboration (optional) | Change scopes and roles, compare versions, recover conflicting edits, save a copy and inspect a bundle transfer. | Preserve both edits. Reject an incomplete import as a whole. Keep all changes inside training. |
+
+Review modules 1–2 with a first-time learner before expanding the course. Preserve the last successful version before each deliberate failure. Group lessons by prerequisites, offer restart and resume, and measure durations in actual sessions.
+
+#### Course fixtures and modes
+
+- Map `Account` to `portfolio` (STRING), `ISIN` to `isin` (STRING), `Quantity` to `units` (INT32), `Price` to `price` (DOUBLE) and `Currency` to `currency` (STRING). The course copy of `holdings.csv` has 12 rows, a quoted comma, visible whitespace and lowercase currency.
+- Provide `instruments.csv` with ten unique matches, `instruments-duplicates.csv` with one duplicate and `fx-rates.csv` with six currencies. State the reporting currency, rate direction and unit rate for the reporting currency. Record the two unmatched identifiers.
+- Supply invalid, validation-only, corrected and next-day holdings files. Record exact defect positions for non-numeric quantity, missing ISIN, negative quantity, unsupported currency and missing price. The validation-only file corrects the conversion error and uses explicit null settings. Change both quantity and row count for the next day and calculate the total independently.
+- Include semicolon-delimited and larger CSV exercises plus equivalent JSON and XML examples. **Watch** labels bundled input and keeps the prepared output in memory. **Follow along** waits for real file selection and explicit download. **Practice** checks equivalent configurations and results, accepts alternative valid paths and offers hints, a solution and retry.
+
+#### Checkpoint recovery
+
+| Checkpoint | Expected state |
+| --- | --- |
+| CP0 | Empty training workspace |
+| CP1 | File connection saved |
+| CP2 | Holdings reader registered |
+| CP3 | Two-stage CSV-to-JSON pipeline v1 |
+| CP4 | Cleaned and validated holdings |
+| CP5 | Instrument enrichment with two identified unmatched holdings |
+| CP6 | Complete multi-source reporting pipeline |
+
+#### Training verification
+
+Run TR001–TR013 against the production Workbench. For QA03, use the native Windows chooser, cancel once, then try a wrong file, a renamed file and malformed content. Retry with the correct CSV, download and independently open the JSON, compare all 12 records, reload and reattach the source. Record each outcome separately from Playwright simulations.
+
+Verify continuous playback and every checkpoint without duplicate resources. Compare workspace, draft, samples, history and stored data before and after completion, Stop, cancellation and an injected failure. Check active-job protection and cleanup of overlays, listeners, timers and downloads. Block release for hidden prerequisites, a bundled sample presented as a disk read, an obstructed exit, incorrect success feedback or loss of the original work.
 
 - **TR001** Define a small answer key in the README before implementing automation. Include field types, one raw and mapped record, unmatched identifiers, rejected rows, expected row counts and independently worked monetary values. Use one row whose local value and converted value differ.
-- **TR002** Distribute the physical files with the mockup. Offer **Get lesson files** using the packaged examples. Watch uses equivalent bundled contents in [js/data.js](../ui-mockup/js/data.js) and identifies them as samples. Avoid a runtime dependency on fetching neighbouring files over `file://`.
+- **TR002** Package independent course fixtures with the production Workbench. Offer **Get lesson files** and use the same contents for Watch. Keep the prototype read-only.
 - **TR003** Verify the disk and bundled examples agree, including quoted fields, headers and record counts. Exercise the same parsing and mapping code for both. Document the comparison in the existing test workflow.
 - **TR004** Manually perform the entire first lesson through existing controls in an empty namespace. Record any dependency on seeded data, a preselected connection or a hard-coded stage name.
 - **TR005** Describe each step with an ID, prerequisite, visible control, explanation, expected action, success condition, corrective hint and recovery point. Share the same success check between Watch and Follow along.
-- **TR006** Adapt the existing `find`, `point`, `click`, `type`, `choose`, `say` and `check` helpers. Locate controls by stable action and resource identity. Reacquire controls after rendering. Advance on observable results instead of fixed delays.
+- **TR006** Locate production controls by stable action and resource identity. Reacquire controls after rendering. Advance on observable results instead of fixed delays.
 - **TR007** In Follow along, allow the relevant controls, keyboard focus and native dialogs through the current demo shield. Suspend timeouts while waiting for the learner. Keep Stop and Help accessible. Detect a correct action even if the learner takes another valid route.
 - **TR008** Perform a real Follow along run from disk. Cancel the picker once, select an incorrect file once, recover, download the preview and open it independently.
 - **TR009** Have a first-time user attempt the same task without the teaching overlay. Record completion, requests for help, incorrect actions and confusion about saving versus publication. Do not infer usability from automated checks.
@@ -455,3 +498,21 @@ Review these P06 checks against the [lesson design](archive/2026-12-21/DEMO_LEAR
 - **TR011** Before jumping ahead, list what already exists, why it exists and which files are needed. Offer **Inspect starting configuration**, **Start this lesson** and **Build from scratch**.
 - **TR012** Keep progress separate from normal app storage. Store checkpoint ID, lesson position, course version and completion metadata only. Restore packaged training examples or request the learner's files again. Explain any loss of unsaved custom work before restart.
 - **TR013** If a prerequisite changes, mark dependent lessons for rechecking. Never silently reset a learner's valid work or substitute a different sample.
+
+### Moderated desktop evaluation
+
+**UX01 remains open.** Recruit integration maintainers new to Unify, experienced SQL users and operators. Include keyboard, screen reader and magnification users. Start without guidance or prompts naming the controls. Ask participants to predict outcomes before acting. Compare direct and guided setup on equivalent datasets, alternating the order.
+
+| Task | Success criterion |
+| --- | --- |
+| Prepare JSON from CSV without writing to a destination | Identify the draft or saved version, produce the right preview and avoid duplicate readers or execution. |
+| Reuse a reader in a second workspace | Choose the correct pinned version without registering it again. Explain which settings are shared and when a sample must be reattached. |
+| Keep holdings without a matching instrument | Preserve 12 rows, identify both missing names and explain the limits of a sampled join. |
+| Change a filter and rename a result | Recognise stale results, inspect downstream SQL changes and preview the intended stage or pipeline version. |
+| Correct a bad units value and resume work | Locate the record and field, repair the cause, retain other edits and preserve validation. |
+| Recover when another editor saves first | Preserve both changes without overwriting the newer design. |
+| Investigate an abandoned append with a different draft open | Identify the original version, target, engine and duplicate risk. Pause for reconciliation when the destination outcome is unknown. |
+
+Repeat with interrupted edits, long pipelines, wide mappings and less common field types. Check focus restoration, shortcut permissions, reduced motion, readable errors, unobstructed controls and 200% zoom at desktop sizes including 1600×1000, 1366×768 and 1100×800. Verify the operator can identify the saved engine and recognise unavailable repeat settings.
+
+Record first clicks, time to useful preview, independent completion, wrong turns, duplicate resources, assistance, lost work and incorrect explanations. Evaluate whether guidance improves first-time completion without slowing repeat edits. Keep observations separate from automated test counts. Treat wrong-target execution, silent data loss, cross-workspace sample exposure and a preview mistaken for a committed write as release blockers.
