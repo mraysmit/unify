@@ -525,20 +525,7 @@ public class OptimizedTableCore implements ITable {
 
     @Override
     public void printTable() {
-        // Print column names
-        for (IColumn<?> column : columns.values()) {
-            System.out.print(column.getName() + "\t");
-        }
-        System.out.println();
-
-        // Print rows
-        for (IRow row : rows) {
-            for (IColumn<?> column : columns.values()) {
-                ICell<?> cell = row.getCell(column.getName());
-                System.out.print(cell.getValueAsString() + "\t");
-            }
-            System.out.println();
-        }
+        TablePresenter.print(this, System.out);
     }
 
     @Override
