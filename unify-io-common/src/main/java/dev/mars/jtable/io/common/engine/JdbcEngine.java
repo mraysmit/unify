@@ -54,6 +54,7 @@ public abstract class JdbcEngine implements ExecutionEngine {
     private final String name;
     private final String version;
     protected final Connection connection;
+    private volatile Statement active;
     private final Map<String, DatasetHandle> datasets = new HashMap<>();
 
     protected JdbcEngine(String name, Connection connection) throws SQLException {
@@ -113,11 +114,48 @@ public abstract class JdbcEngine implements ExecutionEngine {
 
     @Override
     public DatasetHandle load(String dataset, RecordSource source) throws IOException {
+        return create(dataset, source.schema(), (table, columns) -> append(table, columns, source));
+    }
+
+    @Override
+    public DatasetHandle materialize(String dataset, TableSchema schema, String sql,
+                                     List<Object> parameters, long limit) throws IOException {
+        if (limit < 0 || limit >= Integer.MAX_VALUE) throw new IllegalArgumentException("Invalid row budget");
+        return create(dataset, schema, (table, columns) -> {
+            String insert = "INSERT INTO " + table + " SELECT * FROM (" + sql + ") result LIMIT " + (limit + 1);
+            try (var statement = connection.prepareStatement(insert)) {
+                for (int i = 0; i < parameters.size(); i++) statement.setObject(i + 1, parameters.get(i));
+                active = statement;
+                try { statement.executeUpdate(); }
+                finally { active = null; }
+            }
+            try (var statement = connection.createStatement();
+                 var result = statement.executeQuery("SELECT COUNT(*) FROM " + table)) {
+                result.next();
+                long count = result.getLong(1);
+                if (count > limit) throw new IOException("Generated record limit exceeded");
+                return count;
+            }
+        });
+    }
+
+    @Override public void cancelStatement() throws IOException {
+        var running = active;
+        if (running == null) return;
+        try { running.cancel(); }
+        catch (SQLException e) { throw new IOException("Query cancellation failed", e); }
+    }
+
+    @FunctionalInterface
+    private interface Populate {
+        long insert(String table, List<String> columns) throws IOException, SQLException;
+    }
+
+    private DatasetHandle create(String dataset, TableSchema schema, Populate populate) throws IOException {
         requireName(dataset);
         if (datasets.containsKey(dataset)) {
             throw new IOException("Dataset '" + dataset + "' already exists in " + name);
         }
-        TableSchema schema = source.schema();
         String table = "b" + java.util.UUID.randomUUID().toString().replace("-", "");
         List<String> columns = new ArrayList<>(schema.size());
         for (int i = 1; i <= schema.size(); i++) {
@@ -131,7 +169,7 @@ public abstract class JdbcEngine implements ExecutionEngine {
                 try (Statement statement = connection.createStatement()) {
                     statement.execute(createTable(table, columns, schema));
                 }
-                long rows = append(table, columns, source);
+                long rows = populate.insert(table, columns);
                 connection.commit();
                 DatasetHandle handle = new DatasetHandle(name, dataset, schema, rows, table, columns);
                 datasets.put(dataset, handle);
