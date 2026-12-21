@@ -1,3 +1,18 @@
+Unify
+Copyright 2025 Mark Andrew Ray-Smith Cityline Ltd
+
+The Unify module notices are maintained in NOTICE.md. The database driver
+artifacts selected by the engine, service and integration modules declare these licenses
+in their published Maven metadata.
+
+  org.duckdb:duckdb_jdbc:1.5.6.0             MIT
+  org.postgresql:postgresql:42.7.1           BSD-2-Clause
+  org.postgresql:postgresql:42.7.14          BSD-2-Clause
+  com.mysql:mysql-connector-j:8.2.0          GPL v2 with Universal FOSS Exception v1.0
+
+Historical attribution retained from PeeGeeQ follows. Its dependency list
+describes that project. See the Unify Maven manifests for current versions.
+
 PeeGeeQ - Production-Ready PostgreSQL Message Queue
 Copyright 2025 Mark Andrew Ray-Smith Cityline Ltd
 
