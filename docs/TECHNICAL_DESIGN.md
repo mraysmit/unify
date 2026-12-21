@@ -1,15 +1,27 @@
-© Mark Andrew Ray-Smith Cityline Ltd 2025\
-Version 0.4
+© Mark Andrew Ray-Smith Cityline Ltd 2025
 
-# Unify Technical Design
+# Unify technical design
 
-Status: Draft derived from the functional design; revised by ADR-001 to ADR-005  
-Date: 2026-11-24 (version 0.1: 2026-11-22)  
-Requirements baseline: [Unify Functional Design version 0.14](FUNCTIONAL_DESIGN.md)
+**Version 0.4 · Working design · Updated 21 December 2026**
+
+Read the [functional requirements](FUNCTIONAL_DESIGN.md) for observable behavior and the [implementation plan](IMPLEMENTATION_PLAN.md) for the seven delivery milestones and shared production stack.
+
+**Contents**
+
+- [Design authority and implementation status](#design-authority-and-implementation-status) · [Architecture decisions](#architecture-decisions) · [Repository baseline](#repository-baseline) · [Module architecture](#module-architecture)
+- [Core schema and table model](#core-schema-and-table-model) · [Mapping compilation](#mapping-compilation) · [Public execution API and connector contracts](#public-execution-api-and-connector-contracts) · [Execution engines](#execution-engines)
+- [Host configuration API](#host-configuration-api) · [Unify service](#unify-service) · [Definition store](#definition-store) · [Ownership, design workspaces and drafts](#ownership-design-workspaces-and-drafts)
+- [Provider catalogue](#provider-catalogue) · [Connections and credentials](#connections-and-credentials) · [Bindings and operation assembly](#bindings-and-operation-assembly) · [Pipelines and stages](#pipelines-and-stages)
+- [Record identity, ordering and lineage](#record-identity-ordering-and-lineage) · [Joins](#joins) · [SQL profile and Calcite](#sql-profile-and-calcite) · [Published views](#published-views)
+- [Preview and design-time samples](#preview-and-design-time-samples) · [Run history](#run-history) · [Progress and cancellation events](#progress-and-cancellation-events) · [Configuration bundles](#configuration-bundles)
+- [Versioned configuration](#versioned-configuration) · [Execution lifecycle and publication state](#execution-lifecycle-and-publication-state) · [File publication](#file-publication) · [JDBC implementation](#jdbc-implementation)
+- [File decoders and encoders](#file-decoders-and-encoders) · [HTTP JSON connector](#http-json-connector) · [Resource ownership and cleanup](#resource-ownership-and-cleanup) · [Limits cancellation and diagnostic safety](#limits-cancellation-and-diagnostic-safety)
+- [Compatibility and migration](#compatibility-and-migration) · [Verification strategy](#verification-strategy) · [Requirement traceability](#requirement-traceability) · [Implementation sequence](#implementation-sequence)
+- [Technical decisions requiring implementation verification](#technical-decisions-requiring-implementation-verification) · [Performance and compatibility](#performance-and-compatibility) · [Offline runtime and migration](#offline-runtime-and-migration)
 
 ## Design authority and implementation status
 
-This design specifies the implementation of FR001 through FR024 and NFR001 through NFR007 in the functional design. Functional scope, value semantics, destination guarantees, and acceptance scenarios are defined there. A change to one of those contracts requires a functional design revision before an incompatible technical change.
+This design builds on functional version 0.14. Apply version 0.15 for product behavior, including FR047 and AC77–AC83. Track remaining differences in the implementation plan. Functional scope, value semantics, destination guarantees, and acceptance scenarios are defined there. A change to one of those contracts requires a functional design revision before an incompatible technical change.
 
 The architecture and types below are proposed. Existing repository classes are identified explicitly; new type names and configuration examples are design interfaces, not currently available APIs, except where a section marks a type as implemented. This document does not claim that the implementation or its tests already conform to the target contract.
 
@@ -115,7 +127,7 @@ Status: Accepted, 2026-11-24, revised the same day. Implements Functional Design
 - Unify roles granted to identity-provider groups, which implement the library's `AccessPolicy`;
 - background execution jobs on a bounded worker pool, shared through PostgreSQL across instances.
 
-The UI, `unify-ui`, uses only the REST API; its technology is not yet chosen (D16). Unify has no built-in scheduler. The code base is split into modules along these lines (see Module architecture), which revises TD02.
+**Implementation decision, 21 December 2026.** The React and TypeScript Workbench (`unify-ui`, D16) uses only the published API. The Quarkus application `unify-server` hosts the HTTP resources from `unify-api` and serves the compiled Workbench. Unify has no built-in scheduler. The module architecture below revises TD02.
 
 **Context.** The mockup depends on a large management surface: organisations, namespaces, design workspaces, drafts, catalogue search, connections, previews, executions and run history. Delivering only a library would leave every host to build its own UI, API, sign-in, permissions and job handling, and to do so consistently.
 
@@ -148,7 +160,9 @@ Status: Accepted, 2026-11-24.
 
 ## Repository baseline
 
-| Area | Existing implementation | Required technical change |
+The table records the starting point for the design decisions. Since that baseline, the reactor has gained SQLite and DuckDB engine modules, typed schema and pipeline modules, a host, a Java API, a Quarkus application and a React UI. The PostgreSQL round trip runs against Testcontainers. The MySQL demonstration still requires a configured server. See the [delivery register](IMPLEMENTATION_PLAN.md#8-delivery-register) for current evidence.
+
+| Area | Original implementation | Required technical change |
 | --- | --- | --- |
 | Tables | [`ITable`](../unify-core/src/main/java/dev/mars/jtable/core/model/ITable.java), [`TableCore`](../unify-core/src/main/java/dev/mars/jtable/core/table/TableCore.java), `Column`, `Row`, `Cell`, `TableBuilder`, `ColumnFactory`. Every dataset is held in Java memory. Columns hold only a name, Java class and default; null is always accepted; date and time defaults use the clock; missing-field defaults differ between `addRow(Map)` and `addRow(IRow)`/`TableBuilder`; columns can be added or replaced on a populated table; rows are stored by reference and new cells skip validation; double text depends on the platform locale or a per-row cache that can go stale | Freeze as the legacy compatibility surface (ADR-001). The new schema core (`TableSchema`, `ColumnDefinition`, `ValueNormalizer`, `RecordBatch`) carries types and value rules; working data moves to the execution engine. `LegacyTables` converts between the two. Rebuild UC01's programmatic table later on the schema core as an in-memory source |
 | Alternative tables | `OptimizedTableCore`, `ProfiledOptimizedTableCore`, collection profiler | Frozen with the legacy model; no further qualification work |
@@ -163,7 +177,27 @@ Status: Accepted, 2026-11-24.
 | NoSQL | Placeholder connection and sample-record reader | Exclude from the supported connector registry |
 | Integration | CSV-to-H2 and CSV-to-SQLite demos and tests, plus MySQL and PostgreSQL processors and demos for products outside the supported connector set (D02). Compilation was restored on 2026-11-24: callers drifted from the API, so `MappingConfiguration.setColumnMappings`/`setOptions` and `DbConnection.getConnection()` (a new connection the caller owns) were added, and the remaining callers were corrected. Its tests then ran for the first time and exposed defects fixed on 2026-11-25: `AsyncDataProcessor` deadlocked its own pool (pool tasks joined other tasks on the same pool), `DatabaseProperties` published half-loaded properties to concurrent readers, every benchmark reported failure (`error(null)` marked it failed), records processed were never counted, and several callers used the option `hasHeader` instead of `hasHeaderRow`. The MySQL and PostgreSQL demo tests skip without those servers | Turn representative flows into acceptance coverage without making demos production orchestration; decide whether the MySQL and PostgreSQL demos stay |
 
-The root [POM](../pom.xml) declares Java 23 properties but configures compiler source and target 17. The proposed baseline is Java 17 bytecode, expressed once using the compiler release setting. Implementation must first verify that the source and selected dependencies satisfy that baseline and align the README and module configuration. A different supported Java baseline is a documented technical decision, not an incidental compiler setting.
+The root [POM](../pom.xml) sets one Maven compiler release of 25. Embedded consumers must run on Java 25 or later to load the new class files. The module names and public packages remain stable. A separate Java 25 consumer compiled and ran the [embedded example](../README.md#embedded-java-example) with the core jar alone. The packaged Quarkus 4.0.1 JVM exposes [scoped configuration, grants and versioned drafts](IMPLEMENTATION_PLAN.md#p02-qualification-record). The [P03 workflow](IMPLEMENTATION_PLAN.md#p03-qualification-record) uses a shared Java CSV transfer with an isolated SQLite engine per operation. Preview renders into memory. Execution stages a file and checks the PostgreSQL worker claim and current grants before creating a hard link under the run ID. The database and filesystem commit independently. A worker lost during publication leaves an uncertain destination for operator review.
+
+The [P04 processing path](IMPLEMENTATION_PLAN.md#p04-processing-evidence) adds Calcite 1.42.0 in `unify-sql`. It validates the declared schema before source access. A restricted renderer turns supported relational operators into prepared statements over generated table and column names. An ordinal travels with every intermediate table. Joins order by left then right ordinal and preflight pair counts before subsequent filtering or limits. Only explicit SQLite and DuckDB selections are exposed. Versioned recipes and the chosen engine survive PostgreSQL persistence. The broader SQL profile and benchmark matrix below are still design targets.
+
+### Connector and exchange implementation
+
+The [connector workflow](../README.md#connectors-and-exchange) keeps portable format settings on the versioned recipe. Each binding pins a reader ID and version and declares a schema. The server resolves the corresponding deployment properties within the active namespace. File roots, JDBC connection details, HTTP headers, parameters and secret values stay outside the portable model. The reader registration stores a connector kind. The live probe uses the selected deployment connection and reads no business rows.
+
+`DocumentRecords` handles typed CSV, JSON and XML through the same reader interface used by the engine. JDBC reads use a bound SELECT on an existing read-only database. Offline JDBC samples supply the same columns in headered CSV and shift positions by one to account for the header. HTTP stages a bounded JSON response to a temporary file before opening the engine. Sample data enters only the current preview or save request. The browser clears it on draft and scope changes.
+
+`DocumentWriter` uses the same encoder for the preview string and the staged UTF-8 file. Publication creates an exclusive hard link by default. An explicitly requested replacement uses a same-directory atomic move. JDBC uses one transaction for all inserts, with rollback on failure and an uncertain outcome if commit or rollback cannot be established. Migration V4 adds output format, replacement mode, phase and skipped counts to run history. An optional Java `Progress` subscription coalesces snapshots on an independent virtual thread. Worker lease checks remain synchronous. The UI follows execution through authenticated server-sent events and can recover via snapshots.
+
+Version 1 bundles contain a root pin and a closed graph of up to 256 versions. The host verifies dependency reachability, pin types, matching published queries and reader formats. Inspection returns all conflicting source IDs. Import repeats validation under the namespace design lock, allocates fresh IDs and remaps the graph in dependency order, retaining version numbers including gaps. One PostgreSQL transaction covers the entire graph. The target operator provisions connections against the new identities.
+
+### Desktop editor implementation
+
+The Workbench holds SQL and unapplied changes in React. Zustand keeps only workspace navigation and panel preferences in memory. The active draft, sample and prepared rows are outside the shared store. PostgreSQL holds applied revisions. A version note is recorded on immutable publication. Version history pages use the version number as an exclusive cursor, so gaps in imported histories are preserved.
+
+The Java host checks the original graph, calls Calcite for each affected statement in its original scope, validates the proposed graph and returns it for review. This operation performs no save. The stage editor presents the SQL changes together. Pinned queries cannot be silently rewritten.
+
+The preview stream accepts an authenticated POST with the draft revision, a bounded sample and an optional result alias. The worker compiles the graph, walks the selected result's dependencies and loads only those sources. Intermediate downloads use CSV. Final output uses the configured encoder. A bounded progress subscription reports phase and counts. A disconnected client requests cooperative cancellation when the stream detects the disconnect. Access and draft revision are rechecked before returning a result. The lesson uses a separate fixed in-memory recipe with no live bindings.
 
 ## Module architecture
 
@@ -171,9 +205,11 @@ The existing modules stay. ADR-004 adds modules for the definition model and sto
 
 ```mermaid
 flowchart TD
-    Browser[Unify UI: unify-ui] --> Server[unify-server: REST API, sign-in, roles, jobs]
+    Browser[React Workbench: unify-ui] --> Server[unify-server: Quarkus, sign-in, roles, jobs]
     Clients[Other API clients and schedulers] --> Server
-    Server --> HostApi[unify-host: configuration API]
+    Server --> Api[unify-api: REST resources and OpenAPI]
+    Api --> HostApi[unify-host: configuration API]
+    Server -->|job workers| HostApi
     Host[Applications embedding the library] --> HostApi
     HostApi --> Pipeline[unify-pipeline: assembly, compilation, execution, preview]
     HostApi --> Definitions[unify-definitions: definition model and store interfaces]
@@ -183,7 +219,8 @@ flowchart TD
     Sql --> Contracts
     Definitions --> Core[unify-core: schema and value rules]
     Contracts --> Core
-    Store[unify-store-postgres] --> Definitions
+    Store[unify-store-postgres] --> HostApi
+    Store --> Definitions
     Connectors[unify-io-files: file, JDBC and HTTP connectors] --> Contracts
     SqliteEngine[unify-engine-sqlite] --> Contracts
     DuckDbEngine[unify-engine-duckdb] --> Contracts
@@ -207,12 +244,13 @@ An embedding application wires the store, connectors and engines itself, exactly
 | `unify-sql` | The Unify SQL profile on Apache Calcite: parsing, validation, result-type derivation, and translation to each engine |
 | `unify-pipeline` | Operation assembly and binding resolution, pipeline compilation, stage and join execution in the engine, preview, engine selection, results, limits, progress, and the operation facade |
 | `unify-host` | The configuration API (ADR-004): `HostContext`, `AccessPolicy`, and the structure, definition, catalogue, connection, design, preview, operation, run-history and bundle services. Usable directly by embedding applications |
-| `unify-server` | The Unify service: the REST API and its OpenAPI document, OpenID Connect token validation, role grants as an `AccessPolicy`, background job workers, progress streaming, design-session affinity, health endpoints, and the wiring of store, connectors and engines |
-| `unify-ui` | The Unify user interface, a client of the REST API only. Technology not yet chosen (D16); the HTML mockup is its design reference |
+| `unify-api` | Quarkus REST resources, HTTP request and response types, problem mapping, progress streams and the OpenAPI contract |
+| `unify-server` | Quarkus application hosting the API and UI, OpenID Connect token validation, role grants as an `AccessPolicy`, background job workers, design-session affinity, health endpoints and the wiring of store, connectors and engines |
+| `unify-ui` | React and TypeScript client of the published API. The HTML mockup defines the interaction and visual design (D16). |
 | `unify-integration` | Executable examples and acceptance workflows using public APIs |
 | `unify-coverage` | Coverage aggregation; no production behavior |
 
-Dependencies point one way, as drawn. Nothing below `unify-pipeline` depends on Calcite or PostgreSQL, and no module imports a concrete connector, engine or store: the host wires them in through constructor injection. The library modules need no dependency-injection framework, database ORM, server or background threads; `unify-server` adds an HTTP server and its worker threads, but still no scheduler. Registries may be shared when immutable; cursors, connections, counters, and cancellation state are operation-scoped.
+The Java host defines `ConfigurationStore`. Its transaction session extends `DefinitionStore`. The Quarkus assembly creates the PostgreSQL implementation and passes it to the headless host. The browser and HTTP resources have no database dependency. The library modules need no dependency-injection framework, database ORM, server or background threads; `unify-server` adds an HTTP server and its worker threads, but still no scheduler. Registries may be shared when immutable; cursors, connections, counters, and cancellation state are operation-scoped.
 
 Keep logging through SLF4J. Logging bindings belong to the host or runnable demonstrations; production library modules should not force Logback on consumers. Update JPMS descriptors alongside package exports and dependency changes, including access needed for configuration serialization and public exception types.
 
@@ -501,7 +539,7 @@ Actions are `DISCOVER`, `INSPECT`, `BIND`, `SAVE`, `PUBLISH`, `EXECUTE`, `USE_CO
 
 ### REST API
 
-The API is resource-oriented JSON over HTTPS, described by an OpenAPI 3.1 document that the build generates and publishes. Clients, including `unify-ui`, are generated from that document. Paths are versioned (`/api/v1`) and scoped by organisation and namespace, for example `/api/v1/orgs/{org}/namespaces/{ns}/definitions/{id}/versions/{version}`. Each resource corresponds to one configuration-API service, so the API adds no capability of its own.
+The API is resource-oriented JSON over HTTPS. SmallRye OpenAPI generates the OpenAPI 3.1 document from the Quarkus REST resources. The build generates TypeScript operation and schema types and a Java acceptance client from the same contract. CI checks the contract snapshot against the packaged service. Paths are versioned (`/api/v1`) and scoped by organisation and namespace, for example `/api/v1/orgs/{org}/namespaces/{ns}/definitions/{id}/versions/{version}`. Each resource corresponds to one configuration-API service, so the API adds no capability of its own.
 
 | Convention | Rule |
 | --- | --- |
@@ -559,7 +597,9 @@ The service is one executable Java application, also packaged as a container ima
 
 ### User interface
 
-`unify-ui` is a client of the REST API only, served by the service as static files under the same origin. Its technology is open (D16). Whatever is chosen, its tests drive the same acceptance scenarios through the API, and the HTML mockup remains the design reference until the production UI covers it.
+Quarkus serves the Vite build of `unify-ui` under `/ui/` on the API origin. React Router handles navigation and Ant Design supplies the standard components. RTK Query caches scoped server metadata. Zustand holds workspace and connection state. Java owns durable drafts and all processing. The UI validates incoming responses and progress events with Zod.
+
+The [production Workbench plan](IMPLEMENTATION_PLAN.md#5-production-workbench) records the PeeGeeQ Cache conventions, specialist component evaluations and Maven verification steps. Java Playwright exercises the packaged UI through the same HTTP API available to other clients.
 
 ## Definition store
 
@@ -602,7 +642,7 @@ No row returned means another session revised it first. The caller gets `Conflic
 
 **Retirement and deletion.** A definition can be retired. It then disappears from listings and the catalogue but stays resolvable by exact version for existing references, drafts and runs. Versions are deleted only when no dependency, draft or retained run refers to them, which happens when an empty namespace is deleted.
 
-**Open decision.** Whether to require the `pg_trgm` extension for catalogue search, and whether to use Flyway for migrations, is deferred (TD11). The text below assumes both. The alternatives are PostgreSQL's built-in full-text search, which matches words rather than substrings, and Liquibase or plain versioned SQL scripts.
+**Open decision.** Qualify the `pg_trgm` extension for catalogue search against PostgreSQL's built-in full-text search (TD11). Use Flyway for the application-owned schema under the shared production baseline.
 
 **Migrations.** Flyway migrations ship in `unify-store-postgres`. By default the store only validates the migration level. Applying migrations requires the host to enable it explicitly, so the library never changes a production schema on its own.
 
@@ -1268,6 +1308,8 @@ Technical sections below are named design areas; acceptance identifiers refer to
 
 ## Implementation sequence
 
+The stage numbers below identify engineering dependencies and earlier evidence. Schedule work against [P01–P07](IMPLEMENTATION_PLAN.md#6-delivery-sequence-and-acceptance).
+
 | Stage | Deliverable | Exit evidence |
 | --- | --- | --- |
 | 1 | Confirm functional scope; reconcile Java build; characterize existing compatibility | Reviewed FD decisions D01 through D06, effective build settings, executed-test inventory |
@@ -1282,8 +1324,8 @@ Technical sections below are named design areas; acceptance identifiers refer to
 | 3e | `unify-sql`: Calcite parsing and validation for the profile, result types, engine dialects and semantic shims, SQL-join budgets, engine hardening; published views | AC40 to AC46, AC50 to AC53 |
 | 3f | Preview with sampling marks and stage preview; design sessions and design-time samples | AC05, AC28, AC32, AC44, AC66 |
 | 3g | Run history with retention and repeat; progress events and watchdog cancellation; configuration bundles with rename on import; preview download | AC64, AC67, AC68, AC75, AC76 |
-| 3h | `unify-server`: REST API and OpenAPI document, OpenID Connect sign-in, role grants, background jobs with leases, progress streaming, design-session affinity, health endpoints, container image | AC71 to AC74 |
-| 3i | `unify-ui` once its technology is chosen (D16), driven through the REST API; the mockup updated beforehand as the design reference | UI acceptance through the same scenarios |
+| 3h | Package `unify-api` in the Quarkus application `unify-server`. Deliver the REST contract, OpenID Connect sign-in, role grants, leased jobs, progress streaming, design-session affinity, health endpoints and container image. | AC71 to AC74 |
+| 3i | Build `unify-ui` with React, strict TypeScript, Vite and Ant Design (D16). Develop the first screens alongside the API as specified in the [production plan](IMPLEMENTATION_PLAN.md#6-delivery-sequence-and-acceptance). | FR047 and AC77–83 through Java Playwright, plus keyboard, zoom and accessibility checks |
 | 4 | Shared CSV/JSON/XML codecs with record selection, and verified file publication | AC02, AC07, AC11, AC12, AC18, AC69 |
 | 5 | H2/SQLite read contracts, metadata preflight, transactional write sessions | AC09, AC10, destination cases from AC18 |
 | 6 | Single-response HTTP JSON using the shared decoder | AC13 |
@@ -1295,7 +1337,7 @@ Stages add conformance to one functional baseline; incomplete connectors remain 
 
 | ID | Proposed decision | Required evidence before release |
 | --- | --- | --- |
-| TD01 | Java 17 release target with a single Maven compiler baseline | Clean compilation, dependency compatibility, and effective configuration |
+| TD01 | Qualify Java 25 as the common Maven compiler release | Clean compilation, dependency and embedded client compatibility, and effective configuration |
 | TD02 | Retain the existing modules and add the ADR-004 modules; use constructor-injected registration of connectors, engines and the store | Dependency direction and JPMS checks; a build without `unify-engine-duckdb` |
 | TD03 | One canonical conversion pipeline and shared codec per format | Cross-connector contract tests and legacy characterization |
 | TD04 | Same-directory staging with verified no-overwrite publication and atomic replacement | Tests on every advertised filesystem provider and operating system |
@@ -1305,7 +1347,7 @@ Stages add conformance to one functional baseline; incomplete connectors remain 
 | TD08 | Working data lives in the selected execution engine; Java holds schemas, value rules, bounded samples and handles (ADR-001) | Larger-than-heap streaming with flat retained heap for each engine and each supported connector; engine contract suite on DuckDB and SQLite |
 | TD09 | SQLite serves small integrations and DuckDB large and analytical work (ADR-002), selected automatically from a measured, versioned profile (ADR-003) The use-case test catalogue in Engine selection, kept separate from correctness tests, measuring every FR030 metric on both engines on each supported operating system; a shipped profile whose every use case cites its tested evidence; a release rerun that blocks on any contradicted use case (AC59, AC62) |
 | TD10 | Every source reports its size before engine selection: file metadata, bounded counts, supplied counts, or staging (ADR-003) | Probe tests for every connector, HTTP staging within the input limit with early connection release, and source-change failure (AC61) |
-| TD11 | PostgreSQL 19 definition store with immutable JSONB versions and conditional-update concurrency. Deferred decision: `pg_trgm` catalogue search and Flyway migrations (applied only when enabled), or their alternatives | Real PostgreSQL 19 tests for conflicts, immutability, isolation and migration checks; catalogue query plans and latency at tens of thousands of entries |
+| TD11 | PostgreSQL 19 definition store with immutable JSONB versions, conditional updates and opt-in Flyway migrations. Qualify `pg_trgm` catalogue search. | Real PostgreSQL 19 tests for conflicts, immutability, isolation and migration checks, plus catalogue query plans and latency at tens of thousands of entries |
 | TD12 | The access policy (in the service, `RoleGrantPolicy` from role grants) enforced at every configuration-API entry and again at binding resolution and execution, with catalogue visibility applied inside the database query | A denial test for every action; policy-filtered paging and counts; withdrawn access blocking a saved pipeline |
 | TD13 | Credentials resolved by the host only when an endpoint is opened, held in closeable cleared values, never cached or stored; connections reject secret-bearing settings | Tests that search every stored row, bundle, run record, diagnostic and log for planted secret values |
 | TD14 | Operations are assembled into an immutable `ResolvedOperation` before any record is read; stages see only their declared inputs through internal dataset names | Assembly tests with revised definitions and connections mid-run; query-scope tests (AC52, AC53) |
@@ -1321,3 +1363,15 @@ Stages add conformance to one functional baseline; incomplete connectors remain 
 | TD24 | REST API conventions: OpenAPI 3.1, `/api/v1`, ETag and If-Match for revisions, RFC 9457 problem responses, keyset paging, Server-Sent Events for progress; design sessions pinned to one instance by affinity | API contract tests generated from the OpenAPI document; parity with the library for every action (AC71) |
 
 Implementation feedback that requires changing a functional guarantee must identify the affected FR or NFR, revise the functional design, and update the corresponding traceability and acceptance coverage.
+
+## Performance and compatibility
+
+Size batches against end-to-end memory, including native engine memory and temporary disk. Measure throughput, allocations, latency and cleanup under concurrent reads, skewed joins and large exports. Record the workload, hardware, engine versions, cache conditions and limits with each result. Compare both engines on the same logical values before using performance evidence for automatic selection.
+
+For legacy table callers, benchmark collection iteration, mutation, contention and memory separately from the streaming path. A local collection benchmark cannot establish connector throughput. Keep legacy JDBC mapping examples isolated from the transactional destination contract. The [historical collection and JDBC notes](archive/2026-12-21/Are_there_any_performance_considerations.md) contain earlier examples.
+
+## Offline runtime and migration
+
+The [offline guide](USER_GUIDE.md#portable-pipeline-configurations) documents the version 1 JSON bundle. Its configuration graph pins reader and view versions. Two references to different versions of one reader must remain distinct. Import validates the graph, resolves names and rewrites IDs before a single commit. Preserve the source document on validation failure. Never restore credentials, transient samples or simulated history from it.
+
+The offline runner accepts synchronous host readers and a writer. The host controls paths, publication and credentials. The Java migration must check fixtures through both the embedded host and the API. The [prototype boundary design](archive/2026-12-21/UI_MODULARISATION_DESIGN.md) and [source review](archive/2026-12-21/UI_MODULARISATION_REVIEW.md) record the original JavaScript ownership and extraction evidence.
