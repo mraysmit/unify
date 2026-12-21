@@ -57,6 +57,26 @@ class TableTest {
     }
 
     @Test
+    void bothImplementationsPrintInColumnOrderWithTrailingTabs() {
+        for (ITable subject : List.<ITable>of(new TableCore(), new dev.mars.jtable.core.table.OptimizedTableCore())) {
+            outputStream.reset();
+            var columns = new LinkedHashMap<String, String>();
+            columns.put("Name", "string");
+            columns.put("Age", "int");
+            subject.setColumns(columns);
+            subject.addRow(Map.of("Age", "12", "Name", "Ana"));
+            subject.addRow(Map.of("Age", "7", "Name", "Jo"));
+            subject.printTable();
+            String expected = "Name\tAge\t%nAna\t12\t%nJo\t7\t%n".formatted();
+            assertEquals(expected, outputStream.toString());
+            var bytes = new ByteArrayOutputStream();
+            dev.mars.jtable.core.table.TablePresenter.print(subject, new PrintStream(bytes));
+            assertEquals(expected, bytes.toString());
+            assertEquals(expected, outputStream.toString());
+        }
+    }
+
+    @Test
     void testAddRow() {
         Map<String, String> row = new HashMap<>();
         row.put("Name", "Alice");
