@@ -20,6 +20,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 
 import dev.mars.jtable.io.common.datasource.FileConnection;
+import dev.mars.jtable.io.files.FileReadException;
+import dev.mars.jtable.io.files.internal.LegacyReadErrors;
 import dev.mars.jtable.io.common.datasource.IDataSource;
 import dev.mars.jtable.io.common.datasource.IDataSourceConnection;
 import dev.mars.jtable.io.common.datasource.IJSONDataSource;
@@ -116,9 +118,28 @@ public class JSONReader implements IJSONReader {
                 throw new IOException("JSON root must be an array of objects");
             }
         } catch (IOException e) {
-            System.err.println("Error reading JSON file: " + e.getMessage());
+            LegacyReadErrors.report("Error reading JSON file: " + e.getMessage());
         } catch (IllegalArgumentException e) {
-            System.err.println("Error processing JSON data: " + e.getMessage());
+            LegacyReadErrors.report("Error processing JSON data: " + e.getMessage());
+        }
+    }
+
+    /** Read and validate the full document before sending records to the destination. */
+    public void readChecked(IJSONDataSource dataSource, Path file, String rootElement) throws FileReadException {
+        try {
+            JsonNode document = new ObjectMapper()
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(file.toFile());
+            JsonNode rows = rootElement == null || rootElement.isEmpty() ? document : document.path(rootElement);
+            if (!rows.isArray()) {
+                throw new IOException("Expected a JSON array at " + (rootElement == null ? "root" : rootElement));
+            }
+            for (JsonNode row : rows) {
+                if (!row.isObject()) throw new IOException("JSON array must contain objects");
+            }
+            processArrayNode((ArrayNode) rows, dataSource);
+        } catch (IOException | RuntimeException failure) {
+            throw new FileReadException(file, "JSON", failure);
         }
     }
 
