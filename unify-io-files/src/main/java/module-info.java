@@ -20,6 +20,9 @@ module dev.mars.jtable.io.files {
     requires transitive dev.mars.jtable.io.common;
     requires com.fasterxml.jackson.databind;
     requires java.sql;
+    requires java.xml;
+
+    exports dev.mars.jtable.io.files;
     requires org.slf4j;
     requires ch.qos.logback.classic;
 
