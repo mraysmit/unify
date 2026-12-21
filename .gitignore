@@ -1,4 +1,7 @@
 target/
+unify-ui/node_modules/
+unify-ui/coverage/
+ui-mockup/node_modules/
 !.mvn/wrapper/maven-wrapper.jar
 
 ### IntelliJ IDEA ###
