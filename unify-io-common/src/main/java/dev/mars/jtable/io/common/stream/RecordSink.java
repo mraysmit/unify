@@ -28,6 +28,9 @@ import java.io.IOException;
  * destination unchanged. A sink is single-use and single-threaded.</p>
  */
 public interface RecordSink extends AutoCloseable {
+    final class UncertainRollback extends IOException {
+        public UncertainRollback(Throwable cause) { super("Rollback unconfirmed", cause); }
+    }
 
     /** Writes one batch. Its schema must equal the schema the sink was opened for. */
     void write(RecordBatch batch) throws IOException;
