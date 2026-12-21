@@ -49,6 +49,48 @@ class XMLReaderTest {
     }
 
     @Test
+    void legacyReadReportsMissingAndMalformedFilesToStandardError() throws Exception {
+        Path file = tempDir.resolve("broken.xml");
+        var original = System.err;
+        var errors = new java.io.ByteArrayOutputStream();
+        try (var output = new java.io.PrintStream(errors)) {
+            System.setErr(output);
+            xmlReader.readFromXML(dataSource, file.toString(), "data", "row");
+            assertTrue(errors.toString().contains("Error reading XML file"));
+            errors.reset();
+            java.nio.file.Files.writeString(file, "<data><row>");
+            xmlReader.readFromXML(dataSource, file.toString(), "data", "row");
+            assertTrue(errors.toString().contains("Root element 'data' not found"));
+            assertEquals(0, dataSource.getRowCount());
+        } finally {
+            System.setErr(original);
+        }
+    }
+
+    @Test
+    void checkedReadDistinguishesMissingAndMalformedInput() throws Exception {
+        Path file = tempDir.resolve("input.xml");
+        var failure = assertThrows(dev.mars.jtable.io.files.FileReadException.class,
+                () -> xmlReader.readChecked(dataSource, file, "data", "row"));
+        assertEquals(file, failure.path());
+        assertEquals("XML", failure.format());
+        assertNotNull(failure.getCause());
+        for (String content : java.util.List.of(
+                "<data><row>",
+                "<data><row><a>1</b></row></data>",
+                "<other/>",
+                "<!DOCTYPE data [<!ENTITY x \"ignored\">]><data><row><a>&x;</a></row></data>")) {
+            java.nio.file.Files.writeString(file, content);
+            assertThrows(dev.mars.jtable.io.files.FileReadException.class,
+                    () -> xmlReader.readChecked(dataSource, file, "data", "row"), content);
+            assertEquals(0, dataSource.getRowCount());
+        }
+        java.nio.file.Files.writeString(file, "<data><row><id>1</id></row></data>");
+        xmlReader.readChecked(dataSource, file, "data", "row");
+        assertEquals(1, dataSource.getRowCount());
+    }
+
+    @Test
     void testReadFromXML() throws Exception {
         // Create a test XML file
         File testFile = tempDir.resolve("test.xml").toFile();
