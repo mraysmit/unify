@@ -1,14 +1,17 @@
-© Mark Andrew Ray-Smith Cityline Ltd 2025\
-Version 0.15
+© Mark Andrew Ray-Smith Cityline Ltd 2025
 
-# Unify Functional Design
+# Unify functional design
 
-Status: Draft for review  
-Date: 2026-11-25
+**Version 0.15 · Draft for review · Updated 21 December 2026**
 
-Companion: [Unify Technical Design](TECHNICAL_DESIGN.md)
+Use this document for product behavior, requirements, acceptance scenarios and decisions. The [technical design](TECHNICAL_DESIGN.md) explains the implementation. The [implementation plan](IMPLEMENTATION_PLAN.md) tracks delivery.
 
-The technical draft remains based on version 0.1. Its revision is deferred until the functional review is complete.
+**Contents**
+
+- [Purpose and authority](#purpose-and-authority) · [Problem and intended outcomes](#problem-and-intended-outcomes) · [Users and responsibilities](#users-and-responsibilities) · [Scope of the first functional baseline](#scope-of-the-first-functional-baseline)
+- [Functional information model](#functional-information-model) · [Catalogue and workspace concepts](#catalogue-and-workspace-concepts) · [Backing database requirement](#backing-database-requirement) · [Selectable execution backends](#selectable-execution-backends)
+- [SQL query mechanism](#sql-query-mechanism) · [User workflows](#user-workflows) · [Functional requirements](#functional-requirements) · [Quality requirements](#quality-requirements)
+- [Example functional contract](#example-functional-contract) · [Acceptance scenarios](#acceptance-scenarios) · [Current implementation and target gaps](#current-implementation-and-target-gaps) · [Decisions for product review](#decisions-for-product-review)
 
 ## Purpose and authority
 
@@ -899,7 +902,7 @@ The repository already contains typed tables, a builder, date/time types, adapte
 
 Important gaps include a PostgreSQL 19-backed reusable definition store; provider discovery, explicit binding, and published-view contracts; Apache Calcite integration for portable query parsing and planning; backend-neutral public contracts and selectable SQLite/DuckDB execution of any number of stages with multiple-source joins and portable SQL queries; consistent missing/null/empty semantics; strict conversion and validation; complete CSV parsing; structured XML parsing; consistent exception propagation; bounded execution; explicit resource ownership; publication results; and transactional write guarantees. Existing JDBC-native query support is not the portable SQL profile. The existing SQLite integration provides source/destination access; portable pipeline execution still needs implementation and qualification for both backends. Current REST parsing needs alignment with file JSON behavior. Current NoSQL classes contain sample behavior and are excluded from the supported baseline.
 
-The existing [README](../README.md), [concepts guide](UNIFY_CONCEPTS_README.md), and [task list](tasks.md) are historical context. Their feature claims and completion checkboxes do not establish conformance with this design.
+The [repository overview](../README.md) and [archived task list](archive/2026-12-21/tasks.md) give historical context. Conformance requires the acceptance evidence in this design.
 
 ## Decisions for product review
 
@@ -920,7 +923,7 @@ The existing [README](../README.md), [concepts guide](UNIFY_CONCEPTS_README.md),
 | D13 | Sign in through an external OpenID Connect identity provider; Unify stores no passwords (FR044) | Unify-managed accounts need password storage, reset, lockout, and recovery requirements |
 | D14 | Unify roles per organisation and namespace, granted to identity-provider groups (FR045) | Per-user grants or an external policy service need different administration and audit requirements |
 | D15 | Executions run as background jobs on the service; no built-in scheduler (FR046) | A scheduler needs requirements for calendars, catch-up, overlapping runs, and failure notification |
-| D16 | The production UI technology is not yet decided; the HTML mockup is the design reference | Choosing a technology affects build tooling, the generated API client, and UI test strategy |
+| D16 | Use React, strict TypeScript, Vite, React Router and Ant Design for the [production Workbench](IMPLEMENTATION_PLAN.md#5-production-workbench). Retain the HTML mockup as the visual and functional reference. | A different stack would require separate conventions for API types, state management, Maven builds and browser tests across Unify and PeeGeeQ Cache. |
 
 The data platform decisions are confirmed: PostgreSQL 19 stores reusable definitions, Apache Calcite parses and plans portable SQL, and SQLite and DuckDB are selectable execution backends behind common public contracts. The source/destination connector matrix is independent of these roles. Planning and execution require functional compatibility and workload qualification under FR030 through FR033. These platform choices are separate from the remaining proposed scope decisions above.
 
