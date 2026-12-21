@@ -1,6 +1,6 @@
 # NOTICE
 
-Java Table Project
+Unify (Java Table Project)
 Copyright 2025 Mark Andrew Ray-Smith Cityline Ltd
 
 This product includes software developed by Mark Andrew Ray-Smith Cityline Ltd.
@@ -12,18 +12,31 @@ This software contains third-party software components that are subject to their
 ### Runtime Dependencies
 
 #### JSON Processing
-- **Jackson Databind** (2.13.0)
+- **Jackson Databind** (2.21.8 in the embedded library)
   - Copyright (c) 2007- Tatu Saloranta, tatu.saloranta@iki.fi
   - Licensed under the Apache License 2.0
   - https://github.com/FasterXML/jackson-databind
 
-- **Jackson Dataformat YAML** (2.15.2)
+- **Jackson Dataformat YAML** (2.21.8)
   - Copyright (c) 2007- Tatu Saloranta, tatu.saloranta@iki.fi
   - Licensed under the Apache License 2.0
   - https://github.com/FasterXML/jackson-dataformats-text
 
+#### SQL planning
+
+- **Apache Calcite Core** (1.42.0, `unify-sql`) — Apache License 2.0, [Apache Calcite](https://calcite.apache.org/)
+
 #### Database Drivers
-- **H2 Database Engine** (2.2.224)
+
+The following entries record the license names in the Maven metadata of the selected driver versions.
+
+- **DuckDB JDBC** (1.5.6.0, `unify-engine-duckdb`) — MIT License, [DuckDB JDBC](https://github.com/duckdb/duckdb-java)
+- **PostgreSQL JDBC** (42.7.1, `unify-integration`, and 42.7.14, `unify-server`) — BSD-2-Clause, [pgJDBC](https://jdbc.postgresql.org/about/license.html)
+- **MySQL Connector/J** (8.2.0, `unify-integration`) — GNU General Public License v2 with Universal FOSS Exception v1.0, [Connector/J](https://github.com/mysql/mysql-connector-j)
+
+Other database components follow.
+
+- **H2 Database Engine** (2.1.214, 2.2.224 and 2.4.240)
   - Copyright (c) 2004-2023 H2 Group
   - Licensed under the Mozilla Public License 2.0 or Eclipse Public License 1.0
   - https://h2database.com/
@@ -71,7 +84,7 @@ This software contains third-party software components that are subject to their
 ### Build Tools
 
 #### Code Coverage
-- **JaCoCo Maven Plugin** (0.8.12)
+- **JaCoCo Maven Plugin** (0.8.16)
   - Copyright (c) 2009, 2023 Mountainminds GmbH & Co. KG and Contributors
   - Licensed under the Eclipse Public License 2.0
   - https://www.jacoco.org/
