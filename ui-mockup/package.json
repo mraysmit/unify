@@ -1,0 +1,16 @@
+{
+  "name": "unify-pipeline-runtime",
+  "private": true,
+  "main": "js/runtime.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.8"
+  },
+  "devDependencies": {
+    "acorn": "^8.16.0",
+    "acorn-walk": "^8.3.4",
+    "eslint-scope": "^7.2.2"
+  }
+}
