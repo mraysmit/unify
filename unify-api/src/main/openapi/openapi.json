@@ -1,0 +1,3269 @@
+{
+  "openapi" : "3.1.0",
+  "components" : {
+    "schemas" : {
+      "Binding" : {
+        "type" : "object",
+        "properties" : {
+          "alias" : {
+            "type" : "string"
+          },
+          "providerId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Field"
+            }
+          },
+          "source" : {
+            "$ref" : "#/components/schemas/Connector"
+          }
+        }
+      },
+      "Bundle" : {
+        "type" : "object",
+        "properties" : {
+          "formatVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "root" : {
+            "$ref" : "#/components/schemas/Pin"
+          },
+          "resources" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Resource"
+            }
+          }
+        }
+      },
+      "Capabilities" : {
+        "type" : "object",
+        "required" : [ "displayName", "actions" ],
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "actions" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "Column" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "type" : {
+            "$ref" : "#/components/schemas/LogicalType"
+          },
+          "nullable" : {
+            "type" : "boolean"
+          },
+          "origins" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Origin"
+            }
+          }
+        }
+      },
+      "Connector" : {
+        "type" : "object",
+        "properties" : {
+          "format" : {
+            "type" : "string"
+          },
+          "first" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "last" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "headerRecord" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "skipBlank" : {
+            "type" : "boolean"
+          },
+          "delimiter" : {
+            "type" : "string"
+          },
+          "quote" : {
+            "type" : "string"
+          },
+          "nullToken" : {
+            "type" : "string"
+          },
+          "separator" : {
+            "type" : "string"
+          },
+          "member" : {
+            "type" : "string"
+          },
+          "root" : {
+            "type" : "string"
+          },
+          "row" : {
+            "type" : "string"
+          },
+          "namespace" : {
+            "type" : "string"
+          },
+          "indented" : {
+            "type" : "boolean"
+          },
+          "replace" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "Context" : {
+        "type" : "object",
+        "properties" : {
+          "organisation" : {
+            "$ref" : "#/components/schemas/Structure"
+          },
+          "namespace" : {
+            "$ref" : "#/components/schemas/Structure"
+          },
+          "workspace" : {
+            "$ref" : "#/components/schemas/Structure"
+          },
+          "layout" : {
+            "type" : "string"
+          },
+          "preferenceRevision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "manageOrganisation" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "Design" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "readerId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "readerVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "recipe" : {
+            "$ref" : "#/components/schemas/Recipe"
+          }
+        }
+      },
+      "Draft" : {
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "design" : {
+            "$ref" : "#/components/schemas/Design"
+          },
+          "baseVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "dirty" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "DraftInput" : {
+        "type" : "object",
+        "properties" : {
+          "baseVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "design" : {
+            "$ref" : "#/components/schemas/Design"
+          },
+          "sample" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Entry" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "connector" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ExecutionInput" : {
+        "type" : "object",
+        "properties" : {
+          "submissionKey" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "pipelineId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "Field" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "type" : {
+            "$ref" : "#/components/schemas/LogicalType"
+          },
+          "nullable" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "Grant" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "org" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "ns" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "group" : {
+            "type" : "string"
+          },
+          "role" : {
+            "$ref" : "#/components/schemas/Role"
+          }
+        }
+      },
+      "GrantInput" : {
+        "type" : "object",
+        "properties" : {
+          "group" : {
+            "type" : "string"
+          },
+          "role" : {
+            "$ref" : "#/components/schemas/Role"
+          }
+        }
+      },
+      "Input" : {
+        "type" : "object",
+        "properties" : {
+          "recipe" : {
+            "$ref" : "#/components/schemas/Recipe"
+          }
+        }
+      },
+      "Inspection" : {
+        "type" : "object",
+        "properties" : {
+          "shape" : {
+            "type" : "string"
+          },
+          "columns" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Column"
+            }
+          }
+        }
+      },
+      "Kind" : {
+        "type" : "string",
+        "enum" : [ "ORGANISATION", "NAMESPACE", "WORKSPACE" ]
+      },
+      "Lesson" : {
+        "type" : "object",
+        "properties" : {
+          "csv" : {
+            "type" : "string"
+          },
+          "preview" : {
+            "$ref" : "#/components/schemas/Sample"
+          }
+        }
+      },
+      "LessonInput" : {
+        "type" : "object",
+        "properties" : {
+          "csv" : {
+            "type" : "string"
+          }
+        }
+      },
+      "LogicalType" : {
+        "type" : "string",
+        "enum" : [ "STRING", "INT32", "DOUBLE", "BOOLEAN", "DATE", "TIME", "LOCAL_DATETIME" ]
+      },
+      "Origin" : {
+        "type" : "object",
+        "properties" : {
+          "alias" : {
+            "type" : "string"
+          },
+          "providerId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "column" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Page" : {
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Entry"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "next" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Pin" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "Preference" : {
+        "type" : "object",
+        "properties" : {
+          "layout" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "PreferencesInput" : {
+        "type" : "object",
+        "properties" : {
+          "layout" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Preview" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "sample" : {
+            "$ref" : "#/components/schemas/Sample"
+          }
+        }
+      },
+      "PreviewInput" : {
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sample" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Probe" : {
+        "type" : "object",
+        "properties" : {
+          "operation" : {
+            "type" : "string"
+          },
+          "successful" : {
+            "type" : "boolean"
+          },
+          "detail" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Problem" : {
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "correlationId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ProviderInput" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "connector" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Published" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "query" : {
+            "$ref" : "#/components/schemas/Stage"
+          },
+          "columns" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Column"
+            }
+          }
+        }
+      },
+      "Recipe" : {
+        "type" : "object",
+        "properties" : {
+          "engine" : {
+            "type" : "string"
+          },
+          "bindings" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Binding"
+            }
+          },
+          "stages" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Stage"
+            }
+          },
+          "output" : {
+            "$ref" : "#/components/schemas/Connector"
+          }
+        }
+      },
+      "RenameInput" : {
+        "type" : "object",
+        "properties" : {
+          "recipe" : {
+            "$ref" : "#/components/schemas/Recipe"
+          },
+          "stage" : {
+            "type" : "string"
+          },
+          "before" : {
+            "type" : "string"
+          },
+          "after" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Report" : {
+        "type" : "object",
+        "properties" : {
+          "root" : {
+            "$ref" : "#/components/schemas/Pin"
+          },
+          "versions" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "conflicts" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          },
+          "imported" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          }
+        }
+      },
+      "Request" : {
+        "type" : "object",
+        "properties" : {
+          "bundle" : {
+            "$ref" : "#/components/schemas/Bundle"
+          },
+          "names" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "Resource" : {
+        "type" : "object",
+        "properties" : {
+          "pin" : {
+            "$ref" : "#/components/schemas/Pin"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "connector" : {
+            "type" : "string"
+          },
+          "recipe" : {
+            "$ref" : "#/components/schemas/Recipe"
+          },
+          "viewIndex" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "dependencies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Pin"
+            }
+          }
+        }
+      },
+      "ResultRename" : {
+        "type" : "object",
+        "properties" : {
+          "recipe" : {
+            "$ref" : "#/components/schemas/Recipe"
+          },
+          "before" : {
+            "type" : "string"
+          },
+          "after" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Revision" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Rewrite" : {
+        "type" : "object",
+        "properties" : {
+          "before" : {
+            "type" : "string"
+          },
+          "after" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Role" : {
+        "type" : "string",
+        "enum" : [ "VIEWER", "EDITOR", "PUBLISHER", "OPERATOR", "ADMINISTRATOR" ]
+      },
+      "Run" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "pipelineId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "pipelineVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "readerId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "readerVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "draftRevision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "actor" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "cancelRequested" : {
+            "type" : "boolean"
+          },
+          "destination" : {
+            "type" : "string"
+          },
+          "engine" : {
+            "type" : "string"
+          },
+          "engineVersion" : {
+            "type" : "string"
+          },
+          "recordsRead" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "recordsWritten" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "rejected" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "issue" : {
+            "type" : "string"
+          },
+          "submittedAt" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "type" : "string"
+          },
+          "endedAt" : {
+            "type" : "string"
+          },
+          "skipped" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "outputFormat" : {
+            "type" : "string"
+          },
+          "replaces" : {
+            "type" : "boolean"
+          },
+          "phase" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Sample" : {
+        "type" : "object",
+        "properties" : {
+          "columns" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "type" : "array",
+              "items" : {
+                "type" : "string"
+              }
+            }
+          },
+          "limit" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "limitReached" : {
+            "type" : "boolean"
+          },
+          "csv" : {
+            "type" : "string"
+          },
+          "engineVersion" : {
+            "type" : "string"
+          },
+          "engine" : {
+            "type" : "string"
+          },
+          "lineage" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Column"
+            }
+          },
+          "stageRows" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          },
+          "format" : {
+            "type" : "string"
+          },
+          "prepared" : {
+            "type" : "string"
+          },
+          "skipped" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SaveInput" : {
+        "type" : "object",
+        "properties" : {
+          "sample" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Stage" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "$ref" : "#/components/schemas/StageKind"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "inputs" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "statement" : {
+            "type" : "string"
+          },
+          "rejectInvalid" : {
+            "type" : "boolean"
+          },
+          "viewId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "viewVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "StageKind" : {
+        "type" : "string",
+        "enum" : [ "TRANSFORMATION", "JOIN", "SQL", "VALIDATION", "OUTPUT" ]
+      },
+      "StagePreview" : {
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sample" : {
+            "type" : "string"
+          },
+          "target" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Structure" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "$ref" : "#/components/schemas/Kind"
+          },
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "org" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "StructureInput" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "$ref" : "#/components/schemas/Kind"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "adminGroup" : {
+            "type" : "string"
+          }
+        }
+      },
+      "UUID" : {
+        "type" : "string",
+        "format" : "uuid",
+        "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+      },
+      "Version" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "connector" : {
+            "type" : "string"
+          },
+          "readerId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "readerVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string"
+          },
+          "recipe" : {
+            "$ref" : "#/components/schemas/Recipe"
+          }
+        }
+      },
+      "ViewInput" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "pipelineId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "stage" : {
+            "type" : "string"
+          },
+          "baseVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      }
+    },
+    "securitySchemes" : {
+      "bearer" : {
+        "type" : "http",
+        "scheme" : "bearer",
+        "bearerFormat" : "JWT"
+      }
+    }
+  },
+  "paths" : {
+    "/api/v1/contexts" : {
+      "get" : {
+        "operationId" : "contexts",
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "contexts",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Context"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Contexts",
+        "tags" : [ "Administration Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/grants" : {
+      "get" : {
+        "operationId" : "listGrants",
+        "parameters" : [ {
+          "name" : "org",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "namespace",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "listGrants",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Grant"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "List Grants",
+        "tags" : [ "Administration Resource" ]
+      },
+      "post" : {
+        "operationId" : "addGrant",
+        "parameters" : [ {
+          "name" : "org",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "namespace",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GrantInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "addGrant",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Grant"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Add Grant",
+        "tags" : [ "Administration Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/grants/{id}" : {
+      "delete" : {
+        "operationId" : "revokeGrant",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "org",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "namespace",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "revokeGrant",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Grant"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Revoke Grant",
+        "tags" : [ "Administration Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/bundles/import" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "importBundle",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Atomic restore with remapped IDs",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Import Bundle",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/bundles/inspect" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "inspectBundle",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Request"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Read-only graph validation and name conflicts",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Report"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Inspect Bundle",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/capabilities" : {
+      "get" : {
+        "operationId" : "discover",
+        "parameters" : [ {
+          "name" : "ns",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "org",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Available actions",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid scope",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Bearer token required",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Access denied",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Discover",
+        "tags" : [ "Capability Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/catalogue" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "catalogue",
+        "parameters" : [ {
+          "name" : "category",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "kind",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        }, {
+          "name" : "q",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "catalogue",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Page"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Catalogue",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/definitions" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "definitions",
+        "parameters" : [ {
+          "name" : "category",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "kind",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50
+          }
+        }, {
+          "name" : "q",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "definitions",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Page"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Definitions",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/definitions/{id}/versions" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "listVersions",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "before",
+          "in" : "query",
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 2147483647
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Up to 25 saved versions, newest first",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Revision"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Versions",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/definitions/{id}/versions/{version}" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "loadVersion",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "version",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "loadVersion",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Version"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Load Version",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/definitions/{id}/versions/{version}/bundle" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "exportBundle",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "version",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Versioned definition and exact dependency graph",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Bundle"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Export Bundle",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/executions" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "submitExecution",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExecutionInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202" : {
+            "description" : "Durable execution or its original submission",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Submit",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/lessons/holdings" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "holdingsLesson",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LessonInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Isolated lesson fixture and prepared output",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Lesson"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Lesson",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/plans/check" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "checkPlan",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Input"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Output contract and origins, without reading input",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Inspection"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Check",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/plans/rename" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "proposeRename",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RenameInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Proposed SQL changes. No changes are applied.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Rewrite"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Rename",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/plans/rename-result" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "renameResult",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResultRename"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Validated proposal including downstream SQL",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Recipe"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Rename Result",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/providers" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "registerProvider",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "registerProvider",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Register Provider",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/providers/{id}" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "put" : {
+        "operationId" : "reviseProvider",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "If-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "reviseProvider",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Version"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Revise Provider",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/providers/{id}/versions/{version}/connection" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "checkConnection",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "version",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "get",
+          "in" : "query",
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "live",
+          "in" : "query",
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Validate a reader or explicitly test its server connection",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Probe"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Connection",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/runs" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "runHistory",
+        "parameters" : [ {
+          "name" : "before",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 25
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Namespace history, newest first",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Run"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "History",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/runs/{id}" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "getRun",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Current status and destination outcome",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Run"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Get",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/runs/{id}/cancel" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "cancelRun",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Cancellation acknowledgement",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Run"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Cancel",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/runs/{id}/events" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "runEvents",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Finite stream of run snapshots. Reconnect after reading status.",
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Events",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/views" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "publishView",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ViewInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Published query, contract and immutable pipeline dependency",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Published"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Publish",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/workspaces/{ws}/drafts" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "listDrafts",
+        "parameters" : [ {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "listDrafts",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Draft"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "List Drafts",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/workspaces/{ws}/drafts/{subject}" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "get" : {
+        "operationId" : "readDraft",
+        "parameters" : [ {
+          "name" : "subject",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "readDraft",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Draft"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Read Draft",
+        "tags" : [ "Design Resource" ]
+      },
+      "delete" : {
+        "operationId" : "discardDraft",
+        "parameters" : [ {
+          "name" : "subject",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "If-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "discardDraft",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Draft"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Discard Draft",
+        "tags" : [ "Design Resource" ]
+      },
+      "put" : {
+        "operationId" : "applyDraft",
+        "parameters" : [ {
+          "name" : "subject",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "If-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DraftInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "applyDraft",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Apply Draft",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/workspaces/{ws}/drafts/{subject}/versions" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "saveDraft",
+        "parameters" : [ {
+          "name" : "subject",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "If-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SaveInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "saveDraft",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Save Draft",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/workspaces/{ws}/preferences" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "put" : {
+        "operationId" : "setPreferences",
+        "parameters" : [ {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "If-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PreferencesInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "setPreferences",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Preference"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Set Preferences",
+        "tags" : [ "Design Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/workspaces/{ws}/preview-events" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "previewEvents",
+        "parameters" : [ {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StagePreview"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Progress followed by the bounded preview or a problem",
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Preview Events",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/workspaces/{ws}/previews" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "previewCsv",
+        "parameters" : [ {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PreviewInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Bounded CSV preview and prepared download",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Preview",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/structure" : {
+      "post" : {
+        "operationId" : "createStructure",
+        "parameters" : [ {
+          "name" : "org",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StructureInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "createStructure",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Structure"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Create Structure",
+        "tags" : [ "Administration Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/structure/{kind}/{id}" : {
+      "put" : {
+        "operationId" : "renameStructure",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "kind",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Kind"
+          }
+        }, {
+          "name" : "org",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "If-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StructureInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "renameStructure",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Structure"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Rename Structure",
+        "tags" : [ "Administration Resource" ]
+      },
+      "delete" : {
+        "operationId" : "removeStructure",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "kind",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Kind"
+          }
+        }, {
+          "name" : "org",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "If-Match",
+          "in" : "header",
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "removeStructure",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Structure"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Remove Structure",
+        "tags" : [ "Administration Resource" ]
+      }
+    }
+  },
+  "info" : {
+    "title" : "Unify",
+    "version" : "1.0.0"
+  }
+}
