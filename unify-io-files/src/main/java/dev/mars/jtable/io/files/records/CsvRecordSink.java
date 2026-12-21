@@ -48,6 +48,24 @@ public final class CsvRecordSink implements RecordSink {
     private final BufferedWriter writer;
     private boolean completed = false;
     private boolean closed = false;
+    private boolean linkPublication;
+
+    /** Local, same-directory CREATE_NEW. A provider without hard links must fail closed. */
+    public static CsvRecordSink createNew(Path target, TableSchema schema, CsvFormat format) throws IOException {
+        CsvRecordSink sink = new CsvRecordSink(target, schema, format);
+        sink.linkPublication = true;
+        return sink;
+    }
+
+    /** Render a bounded preview with exactly the same header, escaping and null rules. */
+    public CsvRecordSink(java.io.Writer buffer, TableSchema schema, CsvFormat format) throws IOException {
+        this.target = null;
+        this.temporary = null;
+        this.schema = schema;
+        this.format = format;
+        this.writer = new BufferedWriter(buffer);
+        header();
+    }
 
     public CsvRecordSink(Path target, TableSchema schema, CsvFormat format) throws IOException {
         this.target = target.toAbsolutePath();
@@ -57,8 +75,17 @@ public final class CsvRecordSink implements RecordSink {
             throw new FileAlreadyExistsException(this.target.toString(), null, "the target file already exists");
         }
         this.temporary = Files.createTempFile(this.target.getParent(), this.target.getFileName() + ".", ".partial");
-        this.writer = new BufferedWriter(
-                new OutputStreamWriter(Files.newOutputStream(temporary), StandardCharsets.UTF_8.newEncoder()), 1 << 16);
+        try {
+            this.writer = new BufferedWriter(
+                    new OutputStreamWriter(Files.newOutputStream(temporary), StandardCharsets.UTF_8.newEncoder()), 1 << 16);
+        } catch (IOException e) {
+            Files.deleteIfExists(temporary);
+            throw e;
+        }
+        header();
+    }
+
+    private void header() throws IOException {
         try {
             if (format.header()) {
                 for (int i = 0; i < schema.size(); i++) {
@@ -105,8 +132,8 @@ public final class CsvRecordSink implements RecordSink {
             throw new IllegalStateException("The sink has already been completed or closed");
         }
         writer.close();
-        // Plain move: fails rather than overwriting if the target appeared meanwhile.
-        Files.move(temporary, target);
+        if (linkPublication) Files.createLink(target, temporary);
+        else if (target != null) Files.move(temporary, target);
         completed = true;
     }
 
@@ -120,8 +147,10 @@ public final class CsvRecordSink implements RecordSink {
             try {
                 writer.close();
             } finally {
-                Files.deleteIfExists(temporary);
+                if (temporary != null) Files.deleteIfExists(temporary);
             }
+        } else if (linkPublication) {
+            Files.deleteIfExists(temporary);
         }
     }
 
