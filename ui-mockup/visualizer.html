@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Configuration visualizer · Unify</title>
+  <link rel="stylesheet" href="runtime/visualizer.css">
+</head>
+<body class="uv-page">
+  <main>
+    <header><strong>Unify</strong> / Configuration visualizer</header>
+    <section class="uv-picker">
+      <h1>Inspect a pipeline</h1>
+      <p>Open an exported configuration to follow its data flow. Expand a step to inspect its settings.</p>
+      <label>Configuration bundle <input id="uv-file" type="file" accept=".json,application/json"></label>
+      <p id="uv-status" role="status">Read only · Files stay on this computer.</p>
+    </section>
+    <div id="uv-content"></div>
+  </main>
+  <script src="js/bootstrap.js" data-page="viewer"></script>
+  <script src="js/html.js"></script>
+  <script src="js/runtime.js"></script>
+  <script src="js/browser.js"></script>
+  <script src="js/application.js"></script>
+  <script src="js/presentation.js"></script>
+</body>
+</html>
