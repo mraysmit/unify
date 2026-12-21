@@ -19,8 +19,11 @@
 
 
     <properties>
-        <maven.compiler.source>23</maven.compiler.source>
-        <maven.compiler.target>23</maven.compiler.target>
+        <maven.compiler.release>25</maven.compiler.release>
+        <quarkus.version>4.0.1</quarkus.version>
+        <jackson2.version>2.21.8</jackson2.version>
+        <jacoco.version>0.8.16</jacoco.version>
+        <surefire.version>3.5.6</surefire.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
@@ -32,11 +35,26 @@
         <module>unify-engine-duckdb</module>
         <module>unify-io-files</module>
         <module>unify-definitions</module>
+        <module>unify-sql</module>
         <module>unify-pipeline</module>
         <module>unify-host</module>
         <module>unify-coverage</module>
         <module>unify-integration</module>
+        <module>unify-store-postgres</module>
+        <module>unify-api</module>
+        <module>unify-server</module>
     </modules>
+
+    <profiles>
+        <profile>
+            <id>workbench</id>
+            <activation><activeByDefault>true</activeByDefault></activation>
+            <modules><module>unify-ui</module></modules>
+        </profile>
+        <profile>
+            <id>refresh-openapi</id>
+        </profile>
+    </profiles>
 
     <dependencyManagement>
 
@@ -44,7 +62,7 @@
             <dependency>
                 <groupId>com.fasterxml.jackson.core</groupId>
                 <artifactId>jackson-databind</artifactId>
-                <version>2.13.0</version>
+                <version>${jackson2.version}</version>
             </dependency>
 
             <dependency>
@@ -100,7 +118,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.2.5</version>
+                <version>${surefire.version}</version>
                 <configuration>
                     <includes>
                         <include>**/Test*.java</include>
@@ -115,16 +133,12 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.8.1</version>
-                <configuration>
-                    <source>17</source>
-                    <target>17</target>
-                </configuration>
+                <version>3.15.0</version>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.12</version>
+                <version>${jacoco.version}</version>
                 <executions>
                     <execution>
                         <id>prepare-agent</id>
