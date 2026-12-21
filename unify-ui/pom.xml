@@ -1,0 +1,45 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>dev.mars</groupId>
+    <artifactId>unify</artifactId>
+    <version>1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>unify-ui</artifactId>
+  <build>
+    <resources>
+      <resource><directory>target/generated-resources</directory></resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <groupId>com.github.eirslett</groupId>
+        <artifactId>frontend-maven-plugin</artifactId>
+        <version>1.15.1</version>
+        <configuration>
+          <installDirectory>target/frontend</installDirectory>
+          <nodeVersion>v22.22.2</nodeVersion>
+          <npmVersion>10.9.4</npmVersion>
+        </configuration>
+        <executions>
+          <execution>
+            <id>toolchain</id>
+            <phase>initialize</phase>
+            <goals><goal>install-node-and-npm</goal></goals>
+          </execution>
+          <execution>
+            <id>dependencies</id>
+            <phase>initialize</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>ci --no-audit --no-fund</arguments></configuration>
+          </execution>
+          <execution>
+            <id>verify-and-bundle</id>
+            <phase>generate-resources</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>run verify</arguments></configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
