@@ -20,6 +20,8 @@
 module dev.mars.jtable.pipeline {
     requires transitive dev.mars.jtable.io.common;
     requires com.fasterxml.jackson.databind;
+    requires transitive dev.mars.jtable.sql;
 
     exports dev.mars.jtable.pipeline.selection;
+    exports dev.mars.jtable.pipeline.execution;
 }
