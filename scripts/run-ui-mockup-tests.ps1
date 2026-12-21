@@ -1,7 +1,7 @@
 <#
   Runs the Unify UI mockup tests in a headless browser. Nothing to install.
 
-  The tests live in ui-mockup/tests.js and also run by opening ui-mockup/index.html?tests in any
+  The tests live in ui-mockup/js/tests.js and also run by opening ui-mockup/index.html?tests in any
   browser. This script is for the terminal and CI: it opens that page in headless Microsoft Edge
   (Google Chrome when Edge is missing) with a throwaway browser profile under
   %TEMP%\unify-mockup-tests, waits for the tagged result line the page writes to the browser log,
