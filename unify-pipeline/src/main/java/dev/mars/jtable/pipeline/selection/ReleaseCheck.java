@@ -90,6 +90,39 @@ public final class ReleaseCheck {
         return problems;
     }
 
+    /**
+     * A mechanically valid selector can be derived from a single size per bucket. Release
+     * evidence also has to span the documented workload matrix on each supported OS.
+     */
+    public static List<String> qualification(SelectionProfile profile, List<TestedUseCase> rerun) {
+        var issues = new ArrayList<>(contradictions(profile, rerun));
+        var cited = new HashSet<String>();
+        for (var rule : profile.useCases()) cited.addAll(rule.evidence());
+        for (var os : profile.operatingSystems()) {
+            var workloads = rerun.stream().filter(t -> os.equals(t.os()) && cited.contains(t.id())).toList();
+            for (var shape : ShapeClass.values()) {
+                for (var state : SelectionInputs.EngineState.values()) {
+                    for (var budget : SelectionInputs.BudgetClass.values()) {
+                        var sizes = new java.util.TreeSet<>(List.of(1_000L, 10_000L, 100_000L, 1_000_000L, 10_000_000L));
+                        for (var run : workloads)
+                            if (run.shape() == shape && run.state() == state && run.budget() == budget)
+                                sizes.remove(run.records());
+                        if (!sizes.isEmpty()) issues.add(os + " missing " + shape + " " + state + " " + budget + " sizes " + sizes);
+                    }
+                }
+            }
+            for (String width : List.of("narrow", "medium", "wide"))
+                if (workloads.stream().noneMatch(t -> width.equals(t.width()))) issues.add(os + " missing width " + width);
+            for (String source : List.of("file", "jdbc", "http"))
+                if (workloads.stream().noneMatch(t -> t.sources() != null &&
+                        List.of(t.sources().split("[+]")).contains(source))) issues.add(os + " missing source " + source);
+            for (int n : List.of(1, 2, 4))
+                if (workloads.stream().noneMatch(t -> t.sources() != null && t.sources().split("[+]").length == n))
+                    issues.add(os + " missing " + n + "-source workload");
+        }
+        return List.copyOf(issues);
+    }
+
     private static String label(String engine) {
         return engine == null ? "no engine" : engine;
     }
