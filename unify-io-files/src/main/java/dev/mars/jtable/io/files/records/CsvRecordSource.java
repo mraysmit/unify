@@ -49,6 +49,11 @@ public final class CsvRecordSource implements RecordSource {
 
     private TableSchema schema;
     private final CsvFormat format;
+    private dev.mars.jtable.io.common.stream.Connector selection;
+    private int physical, skipped;
+    @Override public int skipped() { return skipped; }
+
+    private int columnLimit = Integer.MAX_VALUE;
     private final Reader reader;
     private List<Map<String, SourceValue>> replay = List.of();
     private List<Long> replayLines = List.of();
@@ -82,11 +87,34 @@ public final class CsvRecordSource implements RecordSource {
 
     /** Takes ownership of a headered UTF-8 decoded CSV stream and preserves field spelling. */
     public CsvRecordSource(Reader input) throws IOException {
-        format = CsvFormat.DEFAULT;
+        this(input, CsvFormat.DEFAULT, Integer.MAX_VALUE);
+    }
+
+    /** Headered text with explicit parser limits, without numeric inference. */
+    public CsvRecordSource(Reader input, CsvFormat format, int columnLimit) throws IOException {
+        this(input, format, columnLimit, dev.mars.jtable.io.common.stream.Connector.CSV, null);
+    }
+
+    public CsvRecordSource(Reader input, CsvFormat format, int columnLimit,
+                           dev.mars.jtable.io.common.stream.Connector options, TableSchema positional) throws IOException {
+        this.selection = options;
+        this.format = format;
+        this.columnLimit = columnLimit;
         reader = input;
         try {
             skipByteOrderMark();
-            if (!readRecord()) throw new IOException("Missing CSV header");
+            if (options.header() == 0) {
+                if (positional == null) throw new IOException("Positional CSV requires a schema");
+                schema = positional;
+                return;
+            }
+            while (physical < options.header()) {
+                if (!readRecord()) throw new IOException("Missing CSV header");
+                physical++;
+                if (physical < options.header()) skipped++;
+            }
+            if (fields.stream().anyMatch(String::isBlank) || fields.stream().distinct().count() != fields.size())
+                throw new IOException("Line " + recordLine + ": blank or duplicate header");
             schema = TableSchema.of(fields.stream()
                     .map(name -> ColumnDefinition.nullable(name, LogicalType.STRING)).toList());
         } catch (IOException | RuntimeException e) {
@@ -153,7 +181,21 @@ public final class CsvRecordSource implements RecordSource {
         while (builder.rowCount() < format.batchSize()) {
             if (!readRecord()) {
                 finished = true;
+                if (selection != null && (selection.first() != null && physical < selection.first()
+                        || selection.last() != null && physical < selection.last()))
+                    throw new IOException("Line " + line + ": missing requested records");
                 break;
+            }
+            if (selection != null) {
+                physical++;
+                if (physical < selection.start() || selection.last() != null && physical > selection.last()) {
+                    skipped++;
+                    continue;
+                }
+                if (fields.size() == 1 && fields.getFirst().isEmpty() && !quotedFlags.getFirst()) {
+                    if (Boolean.TRUE.equals(selection.skipBlank())) { skipped++; continue; }
+                    throw new IOException("Line " + recordLine + ": blank record");
+                }
             }
             builder.add(convert());
         }
@@ -313,7 +355,8 @@ public final class CsvRecordSource implements RecordSource {
         field.append(c);
     }
 
-    private void endField(boolean quoted) {
+    private void endField(boolean quoted) throws IOException {
+        if (fields.size() >= columnLimit) throw new IOException("Line " + recordLine + ": too many columns");
         fields.add(field.toString());
         quotedFlags.add(quoted);
         field.setLength(0);
