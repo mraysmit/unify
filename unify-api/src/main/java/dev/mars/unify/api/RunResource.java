@@ -36,6 +36,7 @@ public class RunResource {
     @Inject Instance<Configuration> caller;
     @Inject ObjectMapper mapper;
     @Inject JsonWebToken token;
+    @Inject RunningPreviews previews;
     @PathParam("org") UUID org;
     @PathParam("ns") UUID ns;
 
@@ -64,7 +65,37 @@ public class RunResource {
         return Responses.send(caller.get().runs().lesson(scope(), input == null ? null : input.csv()));
     }
 
-    public record StagePreview(String subject, long revision, String sample, String target) {}
+    /** The caller chooses {@code id}, so that it can cancel the preview before the first event arrives. */
+    public record StagePreview(String subject, long revision, String sample, String target, UUID id) {}
+
+    /**
+     * Previews that this instance is running. A proxy can keep a stream open after its reader has gone, so closing the
+     * stream is not enough to stop a preview. The injected proxy forwards methods but not fields, so the map stays private.
+     */
+    @jakarta.enterprise.context.ApplicationScoped
+    public static class RunningPreviews {
+        private record Key(Scope scope, String caller, UUID id) {}
+        private final java.util.concurrent.ConcurrentMap<Key, dev.mars.jtable.pipeline.execution.Progress> running =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        boolean start(Key key, dev.mars.jtable.pipeline.execution.Progress progress) { return running.putIfAbsent(key, progress) == null; }
+        void finish(Key key, dev.mars.jtable.pipeline.execution.Progress progress) { running.remove(key, progress); }
+
+        boolean cancel(Key key) {
+            var progress = running.get(key);
+            if (progress != null) progress.cancel();
+            return progress != null;
+        }
+    }
+
+    @POST @Path("workspaces/{ws}/previews/{id}/cancel")
+    @Produces({"application/json", Problem.MEDIA})
+    @Operation(operationId = "cancelPreview")
+    @APIResponse(responseCode = "204", description = "The preview stops at its next check")
+    public Response cancelPreview(@PathParam("ws") UUID workspace, @PathParam("id") UUID id) {
+        return previews.cancel(new RunningPreviews.Key(new Scope(org, ns, workspace), caller.get().actor().id(), id)) ? Response.noContent().build()
+                : Problem.response(404, "not-found", "This preview is not running here");
+    }
 
     @POST @Path("workspaces/{ws}/preview-events")
     @Produces("text/event-stream")
@@ -78,14 +109,21 @@ public class RunResource {
         var draft = service.designs().draft(scope,body.subject());
         if (!draft.isOk()) return Responses.send(draft);
         long expiry = token.getExpirationTime();
+        var key = new RunningPreviews.Key(scope, service.actor().id(), body.id() == null ? UUID.randomUUID() : body.id());
         StreamingOutput stream = out -> {
             var latest = new java.util.concurrent.atomic.AtomicReference<dev.mars.jtable.pipeline.execution.Progress.Snapshot>();
             try (var progress = new dev.mars.jtable.pipeline.execution.Progress(java.time.Duration.ofMillis(100),latest::set)) {
+                if (!previews.start(key,progress)) {
+                    try (var problem = Problem.response(409,"preview-running","A preview with this ID is already running")) {
+                        send(out,"problem",problem.getEntity());
+                    }
+                    return;
+                }
                 var task = new java.util.concurrent.FutureTask<>(() -> service.runs().preview(scope,body.subject(),
                         body.revision(),body.sample(),body.target(),progress));
-                send(out,"progress",java.util.Map.of("phase","starting","read",0,"written",0));
-                Thread.startVirtualThread(task);
                 try {
+                    send(out,"progress",new dev.mars.jtable.pipeline.execution.Progress.Snapshot("starting",null,0,0,0,0,0,0));
+                    Thread.startVirtualThread(task);
                     while (Instant.now().getEpochSecond() < expiry) {
                         try {
                             var result = task.get(150,java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -104,11 +142,13 @@ public class RunResource {
                 } catch (java.util.concurrent.ExecutionException e) {
                     throw new java.io.IOException("Preview unavailable");
                 } finally {
+                    previews.finish(key,progress);
                     progress.cancel();
                 }
             }
         };
-        return Response.ok(stream).type("text/event-stream").header("Cache-Control","no-store").build();
+        // Some proxies hold a response back until it is complete unless they are told not to.
+        return Response.ok(stream).type("text/event-stream").header("Cache-Control","no-store").header("X-Accel-Buffering","no").build();
     }
 
     private void send(java.io.OutputStream out, String event, Object payload) throws java.io.IOException {

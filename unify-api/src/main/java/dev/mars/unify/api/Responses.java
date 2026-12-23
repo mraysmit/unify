@@ -25,12 +25,13 @@ final class Responses {
             case Result.Invalid(var issues) -> {
                 var issue = issues.getFirst();
                 yield Problem.response(issue.code().equals("not-found") ? 404 : 422, issue.code(),
-                        issue.message() + " (" + issue.location() + ")");
+                        issue.message() + " (" + issue.location() + ")", issues);
             }
             case Result.Conflict(var reason, var current) -> {
                 boolean stale = reason.equals("stale-revision");
                 String message = switch (reason) {
                     case "submission-key-reused" -> "This submission key was used for a different pipeline version.";
+                    case "preview-cancelled" -> "The preview was cancelled. The destination is unchanged.";
                     case "cannot-cancel" -> "Publication has begun or the run has already finished.";
                     case "newer-version" -> "A newer version was saved. Reopen or save a copy.";
                     case "stale-revision" -> "This item changed. Reload before saving.";

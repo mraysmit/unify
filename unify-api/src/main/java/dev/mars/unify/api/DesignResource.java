@@ -80,6 +80,22 @@ public class DesignResource {
         return Responses.send(caller.get().plans().check(scope(null), body == null ? null : body.recipe()));
     }
 
+    @POST @Path("plans/outline")
+    @Operation(operationId = "outlineStage")
+    @APIResponse(responseCode = "200", description = "Fields available to one stage and its editable form, when it has one",
+            content = @Content(schema = @Schema(implementation = Plans.Outline.class)))
+    public Response outline(Plans.Location body) {
+        return Responses.send(caller.get().plans().outline(scope(null), body));
+    }
+
+    @POST @Path("plans/compose")
+    @Operation(operationId = "composeStage")
+    @APIResponse(responseCode = "200", description = "The statement for a form. No changes are applied.",
+            content = @Content(schema = @Schema(implementation = Plans.Composed.class)))
+    public Response compose(Plans.Composition body) {
+        return Responses.send(caller.get().plans().compose(scope(null), body));
+    }
+
     @GET @Path("definitions/{id}/versions")
     @Operation(operationId = "listVersions")
     @APIResponse(responseCode = "200", description = "Up to 25 saved versions, newest first",

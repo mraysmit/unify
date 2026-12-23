@@ -19,15 +19,9 @@
   </dependencyManagement>
   <dependencies>
     <dependency>
-      <groupId>dev.mars</groupId>
-      <artifactId>unify-host</artifactId>
+      <groupId>dev.mars.jtable</groupId>
+      <artifactId>unify-core</artifactId>
       <version>${project.version}</version>
-      <exclusions>
-        <exclusion>
-          <groupId>ch.qos.logback</groupId>
-          <artifactId>logback-classic</artifactId>
-        </exclusion>
-      </exclusions>
     </dependency>
     <dependency>
       <groupId>io.quarkus</groupId>
