@@ -8,14 +8,28 @@ Start with the [production Workbench](../README.md#production-workbench). The Ja
 
 ## Production desktop shortcuts
 
-After signing in, use **Ctrl+K** to find a page, definition, reader or binding. **Escape** closes the search or lesson. The **Unavailable actions** list explains which roles grant each permission.
+After signing in, use **Ctrl+K** to find a page, definition, reader or binding. **Escape** closes a menu, window or lesson. The arrow keys move between tabs. A line under the header lists what your role cannot do and who can. The information buttons explain nearby controls.
 
-1. Start from a reader. In **Processing**, select the two-column example or adjust the fields in an existing typed pipeline. Use **Bind input** for a second reader.
-2. Choose a source or stage, then **Add after selection**. Edit [its fields and rules](../README.md#production-workbench), or choose **SQL** to see and edit the statement. For a join, check the inputs, key pairs and suggested result names. **Review rename** shows changes to dependent SQL before you accept. **Check plan** validates the whole recipe without reading data.
-3. Choose a connection for each source and for the output, or keep **Deployment default**. **New connection for …** opens a full-page editor and returns with the new connection selected. Your unapplied edits are kept. See [named connections](../README.md#connectors-and-exchange) for the reference to enter.
-4. Paste samples, load a file or use the example. **Ctrl+Enter** previews the selected stage. Pending edits are applied first. If they fail a check, they stay in the editor with the reason. **Preview sample** runs the final result. Sort by column and select a row to see values and field origins. The download retains the original prepared order.
-5. **Ctrl+S** moves to the optional version note. **Save version** checks the sample again. Under **Saved pipelines**, open **Definition details** and **List versions** to inspect and compare revisions. A Publisher can publish a saved SQL stage as a view.
+1. In **Catalogue**, choose **Start pipeline** on a reader and enter a name. In the Workbench, choose **Use typed stages** or adjust the fields of an existing typed pipeline. The plus button in the **Data browser** binds a second reader.
+2. Select a source or stage, then **Add stage**. Edit [its fields and rules](../README.md#production-workbench), or open the **SQL** tab to see and edit the statement. For a join, check the inputs, key pairs and suggested result names. **Review rename** shows changes to dependent SQL before you accept. **Check plan** validates the whole recipe without reading data.
+3. Choose a connection for each source and for the output, or keep **Deployment default**. **New connection for …** opens a full-page editor and returns with the new connection selected. Your unapplied edits are kept. Then enter the file, table or path to use there. See [named connections](../README.md#connectors-and-exchange) for the settings of each type.
+4. In **Sample data**, paste samples, load a file or use the example. **Ctrl+Enter** previews the selected stage. Pending edits are applied first. If they fail a check, they stay in the editor with the reason. **Preview pipeline** runs the final result. A strip shows the current stage while it runs, and **Cancel** stops it. See [Preview results](#preview-results) for what each tab shows.
+5. **Ctrl+S** opens **Save version**, with an optional note. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
 6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
+
+### Preview results
+
+A preview reads sample records only and never writes to a destination. After an edit, the last result stays in view marked **Earlier preview**, and its download is off until you preview again.
+
+| Tab | What it shows |
+| --- | --- |
+| **Results** | The rows. Sort by column, or select a row to see its values and the source records behind it. A total lists the records that it adds up. The download keeps the original order. |
+| **Sample data** | The records that the preview reads. |
+| **Schema** | Each field's type, whether it can be empty, and the source field or expression behind it. |
+| **Issues** | What needs attention, such as records without a match, a repeated key or a value that fails a rule. Each issue names its stage and source records. **Go to …** opens that stage. |
+| **Lineage** | The sources, how many of their records contributed, and how each join matched. |
+
+Record numbers count from 1 and leave out the header. If a source has more records than the preview read, the page says **Source sample capped**. A missing match can then still exist in the full source, and totals can change.
 
 ## Offline Workbench reference
 
@@ -563,7 +577,7 @@ The tests run in the browser from the same folder. Open **index.html** with `?te
 
 A results panel beside the app lists each test as it runs, with the failure message for any that fail; its buttons re-run all tests or either group. In test mode the app is not started on its own. Each UI workflow test starts the real app on the page, drives it, and stops it again, so the workflows can be watched as they run. Every start uses a fresh in-memory store, so configuration saved in the browser is never read or changed by the tests.
 
-To run the same tests from a terminal or CI without opening a browser window, use the optional PowerShell runner in **scripts/** (it is not part of the mockup folder):
+To run the same tests from a terminal without opening a browser window, use the optional PowerShell runner in **scripts/** (it is not part of the mockup folder):
 
 ```powershell
 .\scripts\run-ui-mockup-tests.ps1          # all tests; also: logic | ui, -All, -Keep, -TimeoutSeconds

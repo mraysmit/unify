@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Build Status](https://img.shields.io/badge/Build-Passing-brightgreen.svg)](#)
 [![Coverage](https://img.shields.io/badge/Coverage-JaCoCo-yellow.svg)](#)
-[![Modules](https://img.shields.io/badge/Modules-14-blue.svg)](docs/TECHNICAL_DESIGN.md#module-architecture)
+[![Modules](https://img.shields.io/badge/Modules-6-blue.svg)](docs/TECHNICAL_DESIGN.md#module-architecture)
 [![Data Formats](https://img.shields.io/badge/Formats-CSV%20|%20JSON%20|%20XML%20|%20JDBC%20|%20REST-informational.svg)](#supported-data-formats)
 
 **Unify** is a comprehensive Java data integration framework that provides a unified interface for working with diverse data sources and formats. Built on the adapter pattern, Unify enables seamless data transformation, mapping, and processing across multiple data formats including CSV, JSON, XML, databases (JDBC) and REST APIs.
@@ -16,13 +16,13 @@
 - **Format Agnostic**: Support for CSV, JSON, XML, JDBC and REST APIs
 - **Flexible Mapping**: Configurable data mapping with serialization support (JSON, YAML, JDBC)
 - **Performance Optimized**: Multiple table implementations optimized for different usage patterns
-- **Modular Architecture**: Clean separation of concerns with dedicated modules for core, I/O, and integration
+- **Modular architecture** — One embedded library with optional SQLite and DuckDB engines
 - **Comprehensive Testing**: Extensive test coverage with JUnit 5 and property-based testing
 - **Deployment** — Use the headless Java 25 library or package the React Workbench with Quarkus.
 
 ## 🏗️ Architecture Overview
 
-Unify is built around a modular architecture that separates core functionality from I/O operations and provides flexible integration capabilities:
+The Workbench and embedded Java clients share the same processing library.
 
 ### Core Concepts
 
@@ -44,20 +44,22 @@ Unify is built around a modular architecture that separates core functionality f
 
 ## 📦 Modules
 
-The Maven reactor contains 14 modules.
+The default build produces six Unify JARs. The parent POM coordinates the build. The `workbench` profile includes the UI by default.
 
-| Responsibility | Modules |
+| Module | Contents |
 | --- | --- |
-| Tables and connectors | `unify-core`, `unify-io-common`, `unify-io-files` |
-| Execution engines | `unify-engine-sqlite`, `unify-engine-duckdb` |
-| Headless use cases | `unify-definitions`, `unify-sql`, `unify-pipeline`, `unify-host` |
-| PostgreSQL configuration and migrations | `unify-store-postgres` |
-| Service and Workbench | `unify-api`, `unify-server`, `unify-ui` |
-| Examples and coverage | `unify-integration`, `unify-coverage` |
+| `unify-core` | Tables, connectors, definitions, SQL planning, pipelines and the embedded host API |
+| `unify-engine-sqlite` | SQLite engine and its JDBC driver dependency |
+| `unify-engine-duckdb` | DuckDB engine and its JDBC driver dependency |
+| `unify-api` | REST resources and the OpenAPI contract |
+| `unify-server` | Quarkus application, PostgreSQL store, Flyway migrations, identity and workers |
+| `unify-ui` | Compiled React Workbench assets |
+
+Examples and connector integration tests live in `unify-core/src/test`. Tests that run both engines live in `unify-server/src/test`. After `mvn clean verify`, open `unify-server/target/site/jacoco-aggregate/index.html` for combined Java coverage.
 
 ## Embedded Java example
 
-Compile this as `Example.java` against the Java 25 module `dev.mars.jtable.core`. It prints one row.
+Use Maven dependency `dev.mars.jtable:unify-core:1.0-SNAPSHOT` with Java 25. For JPMS, declare `requires dev.mars.jtable.core;` and include its dependencies on the module path. Add the engine artifacts you use or supply your own JDBC driver for a direct database connection. Compile this as `Example.java` to print one row.
 
 ```java
 import dev.mars.jtable.core.model.ITable;
@@ -76,11 +78,13 @@ public class Example {
 }
 ```
 
-For runnable connector examples see the [CSV mapping tests](unify-io-files/src/test/java/dev/mars/jtable/io/files/csv/CSVMappingConnectionIntegrationTest.java), [PostgreSQL round trip](unify-integration/src/test/java/dev/mars/jtable/integration/CSVToPostgreSQLDemoTest.java) and [HTTP reader tests](unify-io-files/src/test/java/dev/mars/jtable/io/files/rest/RESTReaderTest.java).
+For runnable connector examples see the [CSV mapping tests](unify-core/src/test/java/dev/mars/jtable/io/files/csv/CSVMappingConnectionIntegrationTest.java), [PostgreSQL round trip](unify-core/src/test/java/dev/mars/jtable/integration/CSVToPostgreSQLDemoTest.java) and [HTTP reader tests](unify-core/src/test/java/dev/mars/jtable/io/files/rest/RESTReaderTest.java).
 
 ## Production Workbench
 
 The Quarkus application serves the React Workbench and the versioned Java API. Both support workspace selection, reader registration and bundle exchange, scoped drafts, immutable versions, SQLite and DuckDB preview, queued execution, cancellation and run history. Each saved version pins its readers and any published SQL views. See the [processing checks](docs/IMPLEMENTATION_PLAN.md#p04-processing-evidence) for the verified scope.
+
+The Workbench has the look and layout of the [Unify mockup](ui-mockup/index.html). The sidebar opens **Workbench**, **Catalogue**, **Pipelines**, **Connections**, **Definition library**, **Run history** and **Organisation structure**. The button at the top left changes the organisation, namespace or design workspace. The information buttons explain nearby controls.
 
 Run `mvn clean verify` on JDK 25. Keep the entire `unify-server/target/quarkus-app/` directory together. Configure the following environment variables before launching `java -jar unify-server/target/quarkus-app/quarkus-run.jar`.
 
@@ -96,15 +100,15 @@ Run `mvn clean verify` on JDK 25. Keep the entire `unify-server/target/quarkus-a
 | `UNIFY_CSV_ROOT` | Required server directory for namespace inputs and outputs. Use an absolute path on a local filesystem supporting hard links. |
 | `UNIFY_WORKERS` | Optional concurrent execution limit per instance, 1–16, default 2 |
 
-**Preparing a namespace** requires a trusted directory at `<UNIFY_CSV_ROOT>/<organisation UUID>/<namespace UUID>/`. Use the scope IDs shown in the Workbench. Give the service read access to `input.csv` and permission to create files, links and temporary files in that directory. Keep the directory under deployment control, avoid symbolic links and keep the input stable during a run. The server stages the output beside the input and publishes it as `<run UUID>.csv` without overwriting an existing file. Each run reads the current input. The first binding reads `input.csv`. Additional bindings read `reader-<provider UUID>.csv` in the same directory. The deployment operator supplies the live files.
+**Preparing a namespace** requires a trusted directory at `<UNIFY_CSV_ROOT>/<organisation UUID>/<namespace UUID>/`. Use the scope IDs shown under **Organisation structure**. Give the service read access to `input.csv` and permission to create files, links and temporary files in that directory. Keep the directory under deployment control, avoid symbolic links and keep the input stable during a run. The server stages the output beside the input and publishes it as `<run UUID>.csv` without overwriting an existing file. Each run reads the current input. The first binding reads `input.csv`. Additional bindings read `reader-<provider UUID>.csv` in the same directory. The deployment operator supplies the live files.
 
 **Upgrading from P01** requires an explicit administrator group. The old `UNIFY_DISCOVERY_GROUP` is ignored. Choose a group with administrative authority. To preserve read-only access, add the former group as a Viewer using the grants API. The service seeds an empty store once. Restarting does not recreate revoked grants. The previous workflow stored no user definitions to migrate. Keep the configured issuer stable because grants and preferences use its group names and subject IDs.
 
 Use `GET /api/v1/contexts` to discover authorised combinations of organisation, namespace and workspace. Administrators use `POST /api/v1/orgs/{org}/grants` with a group and role, optionally adding `?namespace={ns}` to limit the grant. Read and revoke it at the same scope. Roles are `VIEWER`, `EDITOR`, `PUBLISHER`, `OPERATOR` and `ADMINISTRATOR`. The last organisation-wide administrator is protected.
 
-**Saving work** starts with a Publisher or Administrator registering a CSV reader. As an Editor, choose **Start pipeline**, enter a name and select **Apply draft**. Paste a headered sample into **CSV sample**, choose **Preview sample** and inspect or download the first five records. **Save version** repeats the sample check and publishes an immutable version in the namespace. The sample stays local to the open editor between requests. Supply it again after reopening a draft. For a stale draft, keep your edits with **Save as copy** or reload before trying again. An API client uses `If-Match: "0"` for a new draft, then sends the latest quoted revision. A stale draft returns 412. Saving from an older published version returns 409 and leaves the draft intact.
+**Saving work** starts with a Publisher or Administrator registering a CSV reader. In **Catalogue**, choose **New reader**. As an Editor, choose **Start pipeline** on that reader, enter a name and select **Apply to draft**. In the Workbench, paste a headered sample into **Sample data**, choose **Preview pipeline** and inspect or download the first five records. **Save version** takes an optional note, repeats the sample check and publishes an immutable version in the namespace. The sample stays local to the open editor between requests. Supply it again after reopening a draft. For a stale draft, keep your edits with **Save as copy** or reload before trying again. An API client uses `If-Match: "0"` for a new draft, then sends the latest quoted revision. A stale draft returns 412. Saving from an older published version returns 409 and leaves the draft intact.
 
-**Using typed processing** is optional for CSV. Open **Processing** and choose **Use id and name example**. Select SQLite or DuckDB, then **Check plan** to inspect the output types and field origins without reading data. The example expects the following sample.
+**Using typed processing** is optional for CSV. In the Workbench, choose **Use typed stages** to start from an example with id and name fields. Select SQLite or DuckDB in the toolbar, then **Check plan** to inspect the output types and field origins without reading data. The example expects the following sample.
 
 ```csv
 id,name
@@ -112,28 +116,28 @@ id,name
 001,Chen
 ```
 
-Apply the draft, preview and check that `001,Chen` is first. Change the JSON definition to match a different header. Every binding declares an ordered field list, an alias and a pinned reader. Each stage names the inputs that its query can see. The final stage must be `OUTPUT`. Keep column and alias case exact. Use double quotes for SQL identifiers containing spaces or reserved words. For multiple bindings, paste one JSON object with a string in the corresponding sample format for each alias. The [holdings fixture](unify-server/src/test/java/dev/mars/unify/server/StagesTest.java) shows the complete six-stage example with the expected file.
+Preview and check that `001,Chen` is first. For a different header, select the source stage and edit its **Fields**. **Configure pipeline** shows the whole definition as JSON under **Advanced definition**. Every binding declares an ordered field list, an alias and a pinned reader. Each stage names the inputs that its query can see. The final stage must be `OUTPUT`. Keep column and alias case exact. Use double quotes for SQL identifiers containing spaces or reserved words. For multiple bindings, paste one JSON object with a string in the corresponding sample format for each alias. The [holdings fixture](unify-server/src/test/java/dev/mars/unify/server/StagesTest.java) shows the complete six-stage example with the expected file.
 
-**Building stages** starts in **Processing**. Select a source or stage, choose the kind of stage to insert and then **Add after selection**.
+**Building stages** starts in the **Pipeline stages** strip. Select a source or stage, choose **Add stage** and pick the kind. It goes after the selection, or in front of the output. **Stage settings** renames, moves or removes the selected stage. In a narrow window, open it with the **Stage settings** button.
 
 | Stage | Settings |
 | --- | --- |
-| Transformation, output | Result fields in order. Each takes a source field with ordered rules, or an expression. The rules trim spaces, change ASCII letter case, turn empty text into null, convert whole numbers to decimals and replace null. Optionally filter and sort the records. |
+| Transform, output | Result fields in order. Each takes a source field with ordered rules, or an expression. The rules trim spaces, change ASCII letter case, turn empty text into null, convert whole numbers to decimals and replace null. Optionally filter and sort the records. |
 | Validation | Ordered checks on presence, range, length or permitted values, or your own condition. A record must pass every check. Null passes unless you add **Is present**. A condition of your own must be true. A failing record stops the run unless **Reject invalid rows and continue** is selected. |
 | Join | Two inputs, the records to keep, key pairs and result fields. A repeated name on the right starts with `right_` and can be edited. **Expected relationship** stops a preview or run when a key repeats on a side that should have it once. |
-| SQL | The statement, its declared inputs and typed parameters. |
+| SQL query | The statement, its declared inputs and typed parameters. |
 
-**SQL** shows the statement behind any form. That statement is what the pipeline stores. A statement that the form cannot represent exactly stays in SQL. So does one with parameters. Every result field needs a unique name. An older pipeline that returns the same name twice is now refused until you add aliases.
+The **SQL** tab shows the statement behind any form. That statement is what the pipeline stores. A statement that the form cannot represent exactly stays in SQL. So does one with parameters. Every result field needs a unique name. An older pipeline that returns the same name twice is now refused until you add aliases.
 
 Each `?` in a statement takes the next typed parameter in the list. Enter dates as `2026-01-02`, times as `09:30:00` and local date-times as `2026-01-02T09:30:00`. Parameter values are saved with the pipeline and included in exported bundles. Keep secrets out of them.
 
-**Pending edits** are applied before a preview, a saved version, a run, a change of stage or a switch of workspace. If the edits or the current sample fail a check, nothing changes and the edits stay in the editor. Opening another pipeline or signing out asks whether to save or discard them.
+**Pending edits** are applied before a preview, a saved version, a run, a change of stage or a switch of workspace. If the edits fail a check, nothing changes and the edits stay in the editor. **Apply to draft** and **Save version** also check the current sample. Opening another pipeline or signing out asks whether to save or discard them.
 
-**Reader versions** are pinned. A Publisher chooses **Definition details** and **Revise reader** to save the next version. Existing pipelines keep theirs. Select the source in **Processing** and choose **Use reader v2** to move that input. A changed format resets the source settings and fields and needs a new sample.
+**Reader versions** are pinned. A Publisher chooses **Inspect** on the reader in **Catalogue**, then **Revise reader**, to save the next version. Existing pipelines keep theirs. Select the source stage and choose **Use reader v2** to move that input. A changed format resets the source settings and fields and needs a new sample.
 
 ### Connectors and exchange
 
-Choose **Register reader** and select a format. Starting a pipeline with a non-CSV reader fills in an editable two-column recipe. Match its fields to the data before applying. In **Processing**, choose the output format and edit the binding’s `source` and the recipe’s `output` for additional options. Changing the output format resets its options. A CSV input can omit `source` and a CSV output can omit `output`.
+In **Catalogue**, choose **New reader** and select a format. Starting a pipeline with a non-CSV reader fills in an editable two-column recipe. Match its fields to the data before applying. Select the output stage to choose the output format. For additional options, edit the binding’s `source` and the recipe’s `output` under **Configure pipeline → Advanced definition**. Changing the output format resets its options. A CSV input can omit `source` and a CSV output can omit `output`.
 
 | Format | Reader settings | Output settings |
 | --- | --- | --- |
@@ -145,26 +149,39 @@ Choose **Register reader** and select a format. Starting a pipeline with a non-C
 
 All inputs accept inclusive, one-based `first` and `last`. CSV counts logical records including a preamble and header. JDBC counts result rows. For example, `{"format":"CSV","headerRecord":2,"first":3,"last":8,"skipBlank":true}` selects up to six records following the header. Check skipped counts in the preview and run history.
 
+**Preview results** show the source records behind each row, field types and origins, issues and join matches. See [Preview results](docs/USER_GUIDE.md#preview-results). An API client can choose the request ID, follow `/preview-events` and stop a preview with `POST /previews/{id}/cancel` in the same workspace. A preview ends after 10 seconds.
+
 Use **Load sample file**, paste text, or choose **Use example sample** for the default id and name fields. A failed reload restores the last accepted sample for the applied draft. Preview downloads use the actual UTF-8 output encoder. JDBC previews display rows only. File inputs use the CSV directory convention above with the appropriate extension. The default output is `<run UUID>.<csv|json|xml>`. Setting `"replace":true` explicitly targets `output.<extension>` and requires atomic replacement support on that filesystem.
 
-**Named connections** let a pipeline choose between sources and destinations that the deployment operator has provisioned.
+**Named connections** say where an endpoint is and how to reach it. Editors enter all their settings.
 
-1. The operator creates `connection-<reference>.properties` in the namespace directory. The reference has up to 80 letters, digits, underscores or hyphens and starts with a letter or digit.
-2. An Editor chooses **New connection** and enters a name, type, use and that deployment reference. **Check settings** validates the entries without contacting the endpoint. **Test connection** is optional and reads no records. For HTTP, **Test GET** sends one request.
-3. In **Processing**, choose the connection beside a source stage or the output. **New connection for …** opens the same editor and returns with the saved connection selected. Unapplied pipeline edits are kept. Preview again before saving.
+1. In **Connections**, choose **New connection** and enter a name, type, use and location. **Validate settings** checks the entries without contacting anything. **Test connection** is optional and reads no records. For HTTP it completes the network handshake, and **Test with GET request** sends one request.
+2. Select a source stage or the output and choose its connection. **New connection for …** opens the same editor and returns with the saved connection selected. Unapplied pipeline edits are kept.
+3. Enter what to use there: a file name, a table, or a path and query. Preview again before saving.
 
-Each connection version is immutable and a pipeline pins the version selected. Use **Edit connection** to save the next version, then select it in each pipeline that should change. The properties file is read again for each run, so an operator's change to it affects every version that names it.
+| Type | Location | What each source or output adds |
+| --- | --- | --- |
+| Files | **Base directory**, such as `feeds/daily`. Enter `.` for the namespace directory itself. | A file name that ends in `.csv`, `.json` or `.xml` to match the format. Leave an output blank to create `<run UUID>.<extension>`. A named output is created once. Set `"replace":true` to replace it. |
+| H2 database | **JDBC URL**, such as `jdbc:h2:file:ledger` for `ledger.mv.db` | An existing table. A source reads the pipeline's fields by name. An output appends rows. |
+| SQLite database | **JDBC URL**, such as `jdbc:sqlite:ledger.db`. The file ends in `.db`, `.sqlite` or `.sqlite3`. | As for H2 |
+| HTTP JSON | **Base URL** starting with `https://`. `http://` is accepted only for localhost. | A path and query below the base URL, such as `rates?date=2026-12-01`. Input only. |
 
-| Type | Properties in `connection-<reference>.properties` |
-| --- | --- |
-| All | `usage` is `READ` (default), `WRITE` or `BOTH`. Set it explicitly to permit output. |
-| Files | `folder` names an existing directory inside the namespace directory. Omit it to use the namespace directory itself. `input` and `output` are different basenames without an extension, with the same names as defaults. A run reads `<input>.<csv\|json\|xml>`. It creates `<run UUID>.<extension>`, or replaces `<output>.<extension>` when the recipe sets `"replace":true`. |
-| H2 or SQLITE | Use the JDBC properties below. Set `format` and `table` for output. |
-| HTTP_JSON | Use the HTTP properties below. Input only. |
+Folders and database files must already exist inside the namespace directory. Absolute paths, `..`, symbolic links and extra JDBC URL settings are refused. HTTP timeouts default to 10,000 ms to connect and 30,000 ms to read. A run can be cancelled while it waits for a server.
+
+Each connection version is immutable and a pipeline pins the version selected. Use **Edit connection** to save the next version, then select it in each pipeline that should change.
+
+**Credentials** are never entered in the Workbench. An Editor enters a credential reference, such as `workspace/rates-reader`. The operator lists it in `credentials.properties` in the namespace directory and sets the environment variable it names:
+
+```properties
+workspace/rates-reader=UNIFY_SECRET_RATES
+workspace/ledger=loader:UNIFY_SECRET_LEDGER
+```
+
+Put a user name and a colon before the variable when the endpoint needs one. HTTP then uses Basic authentication instead of a Bearer token. A reference works only in the namespace that lists it. An Editor there can use the credential with any H2 or HTTPS endpoint they enter, so list only credentials you trust that namespace's Editors with.
 
 Leave a source or output on **Deployment default** to use the files below. Existing pipelines continue to use them.
 
-**Default server connections** belong in the namespace directory. Use **Definition details** to find the provider UUID. Keep these UTF-8 Java properties files under deployment control.
+**Default server connections** belong in the namespace directory. Choose **Inspect** on the reader to find its provider UUID. Keep these UTF-8 Java properties files under deployment control.
 
 - For a JDBC reader, create `reader-<provider UUID>.properties`. Set `file=market` for an existing `market.mv.db` or `market.sqlite`. Set `table=prices` or `query=SELECT * FROM prices WHERE id > ? ORDER BY id` with `param.1=100`. Use consecutive parameter numbers. H2 accepts `user` and an environment variable reference such as `credential=UNIFY_SECRET_MARKET`.
 - For JDBC output, use `output.properties` with `format=H2` or `format=SQLITE`, a database basename in `file`, and the exact destination `table`. H2 uses the same credential convention.
@@ -172,9 +189,9 @@ Leave a source or output on **Deployment default** to use the files below. Exist
 
 **Validate format** checks the saved reader without contacting its source. **Test connection** checks directory access, database connectivity or the network handshake. **Test GET** explicitly sends an HTTP request and discards its body. Verify deployment settings separately. Keep secrets out of names, descriptions, URLs and SQL.
 
-**Export bundle** in **Definition details** downloads the selected version and its pinned dependencies. In the target namespace, open **Import bundle**, select the file and assign a new name for every conflict. Use **Check names** and confirm the import. All versions are created together under new IDs. Named connections travel with the bundle as references. Provision each `connection-<reference>.properties` file in the target namespace, and any default files for the new reader IDs, before running.
+**Export bundle**, in **Pipelines** or when you inspect a definition, downloads the selected version and its pinned dependencies. In the target namespace, open **Pipelines** and choose **Import bundle**, select the file and assign a new name for every conflict. Use **Check names** and confirm the import. All versions are created together under new IDs. Named connections travel with their settings and credential references, never a secret. Before running, supply the folders, databases and credentials they use in the target namespace, and any default files for the new reader IDs.
 
-**Running a version** requires Operator or Administrator access. Choose **Saved pipelines** and **Run version**. Check **Run history** for counts and the destination outcome. Prepared records become a published file only on `COMMITTED`. **Cancel run** requests cancellation until publication begins. For `UNKNOWN`, check the destination and run ID before resubmitting. The service never retries an abandoned run automatically.
+**Running a version** requires Operator or Administrator access. In **Pipelines**, choose **Run saved version**. Check **Run history** for counts and the destination outcome. Open a run to see its output and versions. Prepared records become a published file only on **Committed**. **Cancel run** requests cancellation until publication begins. For **Unknown**, check the destination and run ID before resubmitting. The service never retries an abandoned run automatically.
 
 A client sends `POST /api/v1/orgs/{org}/namespaces/{ns}/executions` with `pipelineId`, `version` and a UUID `submissionKey`. Reuse the key after a lost response to recover the same run for that subject and namespace. A different version with the same key returns 409. Follow the returned location for status, append `/events` for authenticated progress or POST to `/cancel`. The namespace's `/runs` endpoint accepts `limit` and a `before` run ID.
 
@@ -186,7 +203,7 @@ After an intentional API change, run `mvn -Prefresh-openapi -pl unify-server -am
 
 ### Practice with holdings
 
-Open **Holdings lesson** in the production Workbench. The exercise uses a fixed in-memory recipe and never opens a live reader, saves a draft or publishes to a destination. Choose **Watch** to run the example or **Get lesson files** to download `holdings.csv` and follow along. The service checks the uploaded sample against the lesson and uses the regular Java preview encoders. Download the JSON and reopen it for comparison. Closing the lesson leaves the open pipeline unchanged.
+Open **Holdings lesson** from the sidebar of the production Workbench. The exercise uses a fixed in-memory recipe and never opens a live reader, saves a draft or publishes to a destination. Choose **Watch** to run the example or **Get lesson files** to download `holdings.csv` and follow along. The service checks the uploaded sample against the lesson and uses the regular Java preview encoders. Download the JSON and reopen it for comparison. Closing the lesson leaves the open pipeline unchanged.
 
 The CSV columns are account (STRING), units (INT32), price (DOUBLE) and rate (DOUBLE). For the input `B,3,5,1.2`, multiply 3 units by 5 to get 15 local units and multiply 15 by 1.2 to get 18 USD. The corresponding JSON object is `{"account":"B","usd":18.0}`. Expect 12 inputs and 12 results, zero rejected rows and no unmatched identifiers because the exchange rate is supplied on each row.
 
@@ -227,13 +244,13 @@ The legacy connector tests use Testcontainers to start `postgres:18.6-alpine` on
 
 ```bash
 # Run the PostgreSQL test from the repository root
-mvn -pl unify-integration -am test -Dtest=CSVToPostgreSQLDemoTest "-Dsurefire.failIfNoSpecifiedTests=false"
+mvn -pl unify-core test -Dtest=CSVToPostgreSQLDemoTest
 
 # Run specific integration tests
-mvn -pl unify-integration -am test "-Dtest=CSVToSQLiteDemoTest,CSVToH2DemoTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+mvn -pl unify-core test "-Dtest=CSVToSQLiteDemoTest,CSVToH2DemoTest"
 
-# Run all integration tests
-mvn -pl unify-integration -am test
+# Run all core tests, including connector integrations
+mvn -pl unify-core test
 ```
 
 ## 📊 Performance Considerations
@@ -263,7 +280,7 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 [User guide](docs/USER_GUIDE.md) · [Functional design](docs/FUNCTIONAL_DESIGN.md) · [Technical design](docs/TECHNICAL_DESIGN.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
 
 Start with the user guide for the offline Workbench. The implementation plan distinguishes the current Java library from the packaged production workflow. [Historical reviews and evidence](docs/archive/2026-12-21/) remain available.
-- [Module-specific READMEs](unify-io-common/src/main/java/dev/mars/jtable/io/common/adapter/README.MD)
+- [Adapter documentation](unify-core/src/main/java/dev/mars/jtable/io/common/adapter/README.MD)
 
 ---
 

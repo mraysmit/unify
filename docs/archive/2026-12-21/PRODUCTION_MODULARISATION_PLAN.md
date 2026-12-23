@@ -49,7 +49,7 @@ Production Workbench (unify-ui)       Other clients and external schedulers
 
 An embedding Java application calls `unify-host` directly with its own principal and policy. The web service and workers use that same entry point. The following are compile-time boundaries as well as team responsibilities.
 
-| Layer | Modules and responsibilities | Boundary to enforce in CI |
+| Layer | Modules and responsibilities | Boundary to enforce in the build |
 | --- | --- | --- |
 | **Java processing server** | `unify-host` coordinates use cases. `unify-pipeline` resolves bindings, compiles stages and runs previews and executions. New `unify-sql` handles Calcite planning. Existing core, connector and engine modules implement the data path. | Processing runs headlessly. No HTTP, UI or server framework dependencies in the library. |
 | **Java API** | New `unify-api` uses Quarkus REST and Jakarta REST resources to map authenticated requests to host commands and queries. It owns versioned request/response types, request validation, HTTP status mapping, event streams and OpenAPI. | API handlers depend on host contracts. They cannot call engine drivers, connectors or database repositories directly. |
@@ -169,7 +169,7 @@ Ant Design is the default. Test the following candidates in P01 with representat
 ### Build and verification
 
 1. Make `mvn clean verify` the standard build. Use `frontend-maven-plugin` to install pinned Node.js and npm locally, run `npm ci` against the committed lockfile and build Vite assets. Select compatible versions in P01. The deployed image needs only the JVM and packaged resources.
-2. Avoid a circular build between the UI and the server that packages it. Keep a generated OpenAPI snapshot in `unify-api` for clean builds. Provide a Maven profile that builds the API with Quarkus and refreshes the snapshot without the UI. Generate clients from the snapshot and compare it with the packaged service's contract in CI. Fail on drift or unreviewed breaking changes.
+2. Avoid a circular build between the UI and the server that packages it. Keep a generated OpenAPI snapshot in `unify-api` for clean builds. Provide a Maven profile that builds the API with Quarkus and refreshes the snapshot without the UI. Generate clients from the snapshot and compare it with the packaged service's contract in the build. Fail on drift or unreviewed breaking changes.
 3. Run strict type checks, ESLint, Vitest, React Testing Library and user-event. Require at least 80% branch coverage separately for `src/api` and `src/state`. Exercise HTTP and event streams against local protocol fixtures, including expired identity, interrupted streams and stale responses.
 4. Add automated source checks for direct transport outside `src/api`, sensitive data in stores, browser-side pipeline execution and imports from the mockup. Verify the UI artifact contains only intended production assets.
 5. Serve the UI under `/ui/` from Quarkus. Test deep-link refresh, sign-in, scoped editing and live jobs with Java Playwright against the packaged application. Run axe-core checks alongside keyboard, focus and zoom scenarios.

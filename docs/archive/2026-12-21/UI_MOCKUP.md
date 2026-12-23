@@ -461,7 +461,7 @@ The tests run in the browser from the same folder. Open **index.html** with `?te
 
 A results panel beside the app lists each test as it runs, with the failure message for any that fail; its buttons re-run all tests or either group. In test mode the app is not started on its own. Each UI workflow test starts the real app on the page, drives it, and stops it again, so the workflows can be watched as they run. Every start uses a fresh in-memory store, so configuration saved in the browser is never read or changed by the tests.
 
-To run the same tests from a terminal or CI without opening a browser window, use the optional PowerShell runner in **scripts/** (it is not part of the mockup folder):
+To run the same tests from a terminal without opening a browser window, use the optional PowerShell runner in **scripts/** (it is not part of the mockup folder):
 
 ```powershell
 .\scripts\run-ui-mockup-tests.ps1          # all tests; also: logic | ui, -All, -Keep, -TimeoutSeconds

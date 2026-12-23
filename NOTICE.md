@@ -24,15 +24,15 @@ This software contains third-party software components that are subject to their
 
 #### SQL planning
 
-- **Apache Calcite Core** (1.42.0, `unify-sql`) — Apache License 2.0, [Apache Calcite](https://calcite.apache.org/)
+- **Apache Calcite Core** (1.42.0, `unify-core`) — Apache License 2.0, [Apache Calcite](https://calcite.apache.org/)
 
 #### Database Drivers
 
 The following entries record the license names in the Maven metadata of the selected driver versions.
 
 - **DuckDB JDBC** (1.5.6.0, `unify-engine-duckdb`) — MIT License, [DuckDB JDBC](https://github.com/duckdb/duckdb-java)
-- **PostgreSQL JDBC** (42.7.1, `unify-integration`, and 42.7.14, `unify-server`) — BSD-2-Clause, [pgJDBC](https://jdbc.postgresql.org/about/license.html)
-- **MySQL Connector/J** (8.2.0, `unify-integration`) — GNU General Public License v2 with Universal FOSS Exception v1.0, [Connector/J](https://github.com/mysql/mysql-connector-j)
+- **PostgreSQL JDBC** (42.7.1, `unify-core` tests, and 42.7.14, `unify-server`) — BSD-2-Clause, [pgJDBC](https://jdbc.postgresql.org/about/license.html)
+- **MySQL Connector/J** (8.2.0, `unify-core` tests) — GNU General Public License v2 with Universal FOSS Exception v1.0, [Connector/J](https://github.com/mysql/mysql-connector-j)
 
 Other database components follow.
 

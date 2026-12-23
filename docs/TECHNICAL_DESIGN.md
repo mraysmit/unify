@@ -64,7 +64,7 @@ Status: Accepted, 2026-11-24.
 | Java heap retained after GC | 4.1 MB to 5.5 MB across 100 checkpoints |
 | Output checks | Record count, ID checksum, ordering and filter condition all match the generated data |
 
-Rerun with `mvn -o test -pl unify-io-files -Dtest=LargerThanHeapSliceTest -DargLine="-Xmx64m -Dunify.slice.megabytes=1024"`. The load rate (about 430,000 records per second) is unoptimised: CSV parsing is character by character and the appender is called once per value. No throughput target is claimed (see Verification strategy).
+Rerun with `mvn -o test -pl unify-server -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=LargerThanHeapSliceTest -DargLine="-Xmx64m -Dunify.slice.megabytes=1024"`. The load rate (about 430,000 records per second) is unoptimised: CSV parsing is character by character and the appender is called once per value. No throughput target is claimed (see Verification strategy).
 
 ### ADR-002 SQLite for small integrations, DuckDB for large and analytical work
 
@@ -121,7 +121,7 @@ Status: Accepted, 2026-11-24. Requires Functional Design 0.12 (FR011, FR019, FR0
 
 Status: Accepted, 2026-11-24, revised the same day. Implements Functional Design 0.14 D01 and D13 to D16, and FR038 and FR043 to FR046.
 
-**Decision.** Unify is delivered as a service with an HTTP API and its own UI, and as an embedded Java library that applications can use directly. The library's configuration API, `unify-host`, is the single implementation of every capability. The service, `unify-server`, exposes it as a REST API described by OpenAPI. It adds:
+**Decision.** Unify is delivered as a service with an HTTP API and its own UI, and as an embedded Java library that applications can use directly. The library's configuration API, `dev.mars.jtable.host`, is the single implementation of every capability. The service, `unify-server`, exposes it as a REST API described by OpenAPI. It adds:
 
 - sign-in through an external OpenID Connect identity provider;
 - Unify roles granted to identity-provider groups, which implement the library's `AccessPolicy`;
@@ -137,7 +137,7 @@ Status: Accepted, 2026-11-24, revised the same day. Implements Functional Design
 - No capability exists only in the UI. The UI and every other client use the same published API.
 - Unify now owns authentication and authorisation for the service: token validation, role grants and their audit. An embedding application still supplies its own principal and `AccessPolicy`.
 - The service runs background threads for job workers and housekeeping. The library alone still needs none.
-- The definition store, SQL planning, pipeline compilation, each engine, the service and the UI become separate modules with one-way dependencies. The DuckDB engine moves to its own artifact, which also delivers ADR-002's optional packaging.
+- The embedded library groups the host, SQL planning, pipeline execution and connectors in one JAR. The engine artifacts remain optional for embedded applications (ADR-002). The server owns the PostgreSQL implementation.
 
 **Rejected alternatives.** *Library only:* every host would rebuild the same UI, API and job handling. *Service only, with an internal Java API:* it would remove direct embedding for applications that need it, with no saving, because the service needs that API anyway. *Storage-level integration, where clients read and write the definition tables directly:* it bypasses versioning, conflict detection and access control.
 
@@ -160,15 +160,15 @@ Status: Accepted, 2026-11-24.
 
 ## Repository baseline
 
-The table records the starting point for the design decisions. Since that baseline, the reactor has gained SQLite and DuckDB engine modules, typed schema and pipeline modules, a host, a Java API, a Quarkus application and a React UI. The PostgreSQL round trip runs against Testcontainers. The MySQL demonstration still requires a configured server. See the [delivery register](IMPLEMENTATION_PLAN.md#8-delivery-register) for current evidence.
+The table records the starting point for the design decisions. Since that baseline, the library has gained typed schemas, pipelines and a host API. The reactor also builds the SQLite and DuckDB engines, REST API, Quarkus application and React UI. The PostgreSQL round trip runs against Testcontainers. The MySQL demonstration still requires a configured server. See the [delivery register](IMPLEMENTATION_PLAN.md#8-delivery-register) for current evidence.
 
 | Area | Original implementation | Required technical change |
 | --- | --- | --- |
 | Tables | [`ITable`](../unify-core/src/main/java/dev/mars/jtable/core/model/ITable.java), [`TableCore`](../unify-core/src/main/java/dev/mars/jtable/core/table/TableCore.java), `Column`, `Row`, `Cell`, `TableBuilder`, `ColumnFactory`. Every dataset is held in Java memory. Columns hold only a name, Java class and default; null is always accepted; date and time defaults use the clock; missing-field defaults differ between `addRow(Map)` and `addRow(IRow)`/`TableBuilder`; columns can be added or replaced on a populated table; rows are stored by reference and new cells skip validation; double text depends on the platform locale or a per-row cache that can go stale | Freeze as the legacy compatibility surface (ADR-001). The new schema core (`TableSchema`, `ColumnDefinition`, `ValueNormalizer`, `RecordBatch`) carries types and value rules; working data moves to the execution engine. `LegacyTables` converts between the two. Rebuild UC01's programmatic table later on the schema core as an in-memory source |
 | Alternative tables | `OptimizedTableCore`, `ProfiledOptimizedTableCore`, collection profiler | Frozen with the legacy model; no further qualification work |
-| I/O contracts | [`IDataReader`](../unify-io-common/src/main/java/dev/mars/jtable/io/common/datasource/IDataReader.java), `IDataWriter`, `IDataSourceConnection`, table adapters. Readers fill an `ITable`; `IDataSource` moves every value as text | Replace with streamed, typed record batches (`RecordSource`, `RecordSink`) plus typed requests, lifecycle ownership, connector capabilities, and operation results. Legacy contracts are frozen |
+| I/O contracts | [`IDataReader`](../unify-core/src/main/java/dev/mars/jtable/io/common/datasource/IDataReader.java), `IDataWriter`, `IDataSourceConnection`, table adapters. Readers fill an `ITable`; `IDataSource` moves every value as text | Replace with streamed, typed record batches (`RecordSource`, `RecordSink`) plus typed requests, lifecycle ownership, connector capabilities, and operation results. Legacy contracts are frozen |
 | Execution engines | None. H2 and SQLite appear only as JDBC connectors and in demos | `ExecutionEngine` with DuckDB and SQLite implementations holds working data (ADR-001; see Execution engines) |
-| Mappings | [`MappingConfiguration`](../unify-io-common/src/main/java/dev/mars/jtable/io/common/mapping/MappingConfiguration.java), `ColumnMapping`, JSON/YAML/JDBC serializers | Compile immutable validated mappings and introduce a versioned configuration envelope |
+| Mappings | [`MappingConfiguration`](../unify-core/src/main/java/dev/mars/jtable/io/common/mapping/MappingConfiguration.java), `ColumnMapping`, JSON/YAML/JDBC serializers | Compile immutable validated mappings and introduce a versioned configuration envelope |
 | CSV | Separate readers, writers, and mapping readers/writers | Share one parser and one mapping execution path; retain quote provenance |
 | JSON | Jackson parsing with first-record inference; some errors are printed and swallowed | Use bounded parsing and the common normalization and result pipeline |
 | XML | Regular-expression parsing and manual escaping | Replace with structured, namespace-aware parsing and writing |
@@ -177,9 +177,9 @@ The table records the starting point for the design decisions. Since that baseli
 | NoSQL | Placeholder connection and sample-record reader | Exclude from the supported connector registry |
 | Integration | CSV-to-H2 and CSV-to-SQLite demos and tests, plus MySQL and PostgreSQL processors and demos for products outside the supported connector set (D02). Compilation was restored on 2026-11-24: callers drifted from the API, so `MappingConfiguration.setColumnMappings`/`setOptions` and `DbConnection.getConnection()` (a new connection the caller owns) were added, and the remaining callers were corrected. Its tests then ran for the first time and exposed defects fixed on 2026-11-25: `AsyncDataProcessor` deadlocked its own pool (pool tasks joined other tasks on the same pool), `DatabaseProperties` published half-loaded properties to concurrent readers, every benchmark reported failure (`error(null)` marked it failed), records processed were never counted, and several callers used the option `hasHeader` instead of `hasHeaderRow`. The MySQL and PostgreSQL demo tests skip without those servers | Turn representative flows into acceptance coverage without making demos production orchestration; decide whether the MySQL and PostgreSQL demos stay |
 
-The root [POM](../pom.xml) sets one Maven compiler release of 25. Embedded consumers must run on Java 25 or later to load the new class files. The module names and public packages remain stable. A separate Java 25 consumer compiled and ran the [embedded example](../README.md#embedded-java-example) with the core jar alone. The packaged Quarkus 4.0.1 JVM exposes [scoped configuration, grants and versioned drafts](IMPLEMENTATION_PLAN.md#p02-qualification-record). The [P03 workflow](IMPLEMENTATION_PLAN.md#p03-qualification-record) uses a shared Java CSV transfer with an isolated SQLite engine per operation. Preview renders into memory. Execution stages a file and checks the PostgreSQL worker claim and current grants before creating a hard link under the run ID. The database and filesystem commit independently. A worker lost during publication leaves an uncertain destination for operator review.
+The root [POM](../pom.xml) sets one Maven compiler release of 25. Embedded consumers must run on Java 25 or later to load the new class files. Public Java packages remain stable. The [embedded example](../README.md#embedded-java-example) uses the consolidated core with its Maven dependencies. The packaged Quarkus 4.0.1 JVM exposes [scoped configuration, grants and versioned drafts](IMPLEMENTATION_PLAN.md#p02-qualification-record). The [P03 workflow](IMPLEMENTATION_PLAN.md#p03-qualification-record) uses a shared Java CSV transfer with an isolated SQLite engine per operation. Preview renders into memory. Execution stages a file and checks the PostgreSQL worker claim and current grants before creating a hard link under the run ID. The database and filesystem commit independently. A worker lost during publication leaves an uncertain destination for operator review.
 
-The [P04 processing path](IMPLEMENTATION_PLAN.md#p04-processing-evidence) adds Calcite 1.42.0 in `unify-sql`. It validates the declared schema before source access. A restricted renderer turns supported relational operators into prepared statements over generated table and column names. An ordinal travels with every intermediate table. Joins order by left then right ordinal and preflight pair counts before subsequent filtering or limits. Only explicit SQLite and DuckDB selections are exposed. Versioned recipes and the chosen engine survive PostgreSQL persistence. P06 corrected four faults in this path. SQLite now binds date, time and Boolean parameters in their stored form. SQL text can contain any Unicode character. An `IN` list can hold 20 or more values. Repeated result names are refused under FR032, where previously the second was renamed. The broader SQL profile and benchmark matrix below are still design targets.
+The [P04 processing path](IMPLEMENTATION_PLAN.md#p04-processing-evidence) adds Calcite 1.42.0 in `dev.mars.jtable.sql`. It validates the declared schema before source access. A restricted renderer turns supported relational operators into prepared statements over generated table and column names. An ordinal travels with every intermediate table. Joins order by left then right ordinal and preflight pair counts before subsequent filtering or limits. Only explicit SQLite and DuckDB selections are exposed. Versioned recipes and the chosen engine survive PostgreSQL persistence. P06 corrected four faults in this path. SQLite now binds date, time and Boolean parameters in their stored form. SQL text can contain any Unicode character. An `IN` list can hold 20 or more values. Repeated result names are refused under FR032, where previously the second was renamed. The broader SQL profile and benchmark matrix below are still design targets.
 
 ### Connector and exchange implementation
 
@@ -189,9 +189,23 @@ The [connector workflow](../README.md#connectors-and-exchange) keeps portable fo
 
 `DocumentWriter` uses the same encoder for the preview string and the staged UTF-8 file. Publication creates an exclusive hard link by default. An explicitly requested replacement uses a same-directory atomic move. JDBC uses one transaction for all inserts, with rollback on failure and an uncertain outcome if commit or rollback cannot be established. Migration V4 adds output format, replacement mode, phase and skipped counts to run history. An optional Java `Progress` subscription coalesces snapshots on an independent virtual thread. Worker lease checks remain synchronous. The UI follows execution through authenticated server-sent events and can recover via snapshots.
 
-**Named connections.** A `CONNECTION` definition stores a connector kind, a permitted use and a deployment reference. The server reads `connection-<reference>.properties` from the active namespace directory when it opens the endpoint. A binding or output pins an exact connection version. Plan validation rejects a pin with the wrong format or direction. A worker resolves the pins under the same check as its other dependencies. A recipe without a pin follows the original reader and output files.
+**Named connections.** Editors enter every connection setting (decided 23 December 2026). A `CONNECTION` definition stores an [`Endpoint`](../unify-core/src/main/java/dev/mars/jtable/pipeline/execution/Endpoint.java): connector, use, location, optional credential reference and HTTP timeouts. A binding or output pins an exact version and adds its own `resource`, which is a file, a table, or a request path and query. Plan validation rejects a pin with the wrong format or direction, an unusable resource, or an output that names its own source file. A worker resolves the endpoints under the same check as its other dependencies. A recipe without a pin follows the original reader and output files.
 
-This narrows the [connection model below](#connections-and-credentials), which places endpoint settings in the definition. An Editor can save connections (FR045). Accepting an endpoint and a credential reference together would let an Editor send a stored credential to a host of their choice. Keeping both in the deployment file prevents that, and output stays unavailable until the operator sets `usage`. The cost is that an operator provisions each file, folder or table, and a change to that file affects every version that names it. Choosing a table or filename per binding, `CredentialProvider` and the detailed test outcomes remain design targets.
+Editor input is untrusted, so these limits apply:
+
+| Risk | Control |
+| --- | --- |
+| Reading or replacing files elsewhere on the server | Paths are relative names inside the namespace directory. Each folder is checked for links when opened. |
+| Replacing `credentials.properties` or another settings file | A file must keep the extension of its format. Default reader file names in the namespace directory are reserved. |
+| Running code through JDBC settings or SQL | The server builds the driver URL and accepts no extra settings. A named connection selects a table, not SQL. H2 functions can read server files, so source queries stay in deployment files. |
+| Using another namespace's secret | `credentials.properties` in the namespace directory maps a reference to an environment variable. The secret is read when the endpoint opens. |
+| Leaking a secret in a location | User information, JDBC settings, base URL queries and secret-looking request parameters are refused. Messages never repeat the rejected text. |
+
+**Accepted risk.** An Editor can use any credential listed for their namespace with an endpoint they choose, including one they control. They can also make the server open HTTPS connections inside its own network, and plain HTTP ones to the server itself. Restrict outbound traffic at the deployment boundary where that matters.
+
+An HTTP read can outlast the 15-second worker lease. The adapter checks in with the run every 250 ms while it waits, which renews the lease and lets **Cancel run** stop the request.
+
+A source-native `SELECT`, custom request headers and the `CredentialProvider` interface below remain design targets for named connections.
 
 Version 1 bundles contain a root pin and a closed graph of up to 256 versions. The host verifies dependency reachability, pin types, matching published queries, reader formats and connection directions. Inspection returns all conflicting source IDs. Import repeats validation under the namespace design lock, allocates fresh IDs and remaps the graph in dependency order, retaining version numbers including gaps. One PostgreSQL transaction covers the entire graph. Connection references are exported by name. The target operator provisions their files, plus default files for new reader IDs.
 
@@ -201,64 +215,54 @@ The Workbench holds SQL and unapplied changes in React. Zustand keeps only works
 
 The Java host checks the original graph, calls Calcite for each affected statement in its original scope, validates the proposed graph and returns it for review. This operation performs no save. The stage editor presents the SQL changes together. Pinned queries cannot be silently rewritten.
 
-**Stage forms.** The SQL statement remains the only stored definition of a stage. `StageForms` in `unify-sql` reads a statement into ordered fields, rules or join keys and writes it back. `POST plans/outline` returns the form with the datasets in scope and the result fields. `POST plans/compose` returns the statement for an edited form. Neither saves anything. A statement opens as a form only when writing that form produces the same Calcite plan. Any other statement stays in SQL, as does one with parameters because its markers are positional. This keeps recipes, bundles and published views in one format. The browser holds form edits and never builds SQL.
+**Look and layout.** The mockup sets both (D16). `theme.ts` holds its colours, font, corners and control sizes, and configures Ant Design. `theme.css` applies them to plain elements and shared controls, and `workbench.css` lays out the pages. A unit test compares the values with the mockup's stylesheet and rejects any colour that the mockup does not use. A packaged browser test opens the mockup and the Workbench side by side and compares the computed style and size of matching elements. Four of the mockup's text colours have less than 4.5:1 contrast. The Workbench replaces those with darker colours that the mockup uses for the same meaning elsewhere.
+
+**Pages.** One route holds the open pipeline and shows a page beside it, so moving between pages keeps unapplied edits. Reader, connection and pipeline settings open as full pages. Definitions, runs, search and saving open in modal windows. Below 1200 pixels the sidebar shows icons only. When the page is too narrow for three columns, **Stage settings** moves behind a button. These widths follow the page, so browser zoom has the same effect as a smaller window.
+
+**Stage forms.** The SQL statement remains the only stored definition of a stage. `StageForms` in `dev.mars.jtable.sql` reads a statement into ordered fields, rules or join keys and writes it back. `POST plans/outline` returns the form with the datasets in scope and the result fields. `POST plans/compose` returns the statement for an edited form. Neither saves anything. A statement opens as a form only when writing that form produces the same Calcite plan. Any other statement stays in SQL, as does one with parameters because its markers are positional. This keeps recipes, bundles and published views in one format. The browser holds form edits and never builds SQL.
 
 **Parameters and relationships.** A stage can carry typed parameter values, which are bound and never placed in the SQL text. Values belong to the saved recipe. Supplying them for each run remains a design target. A join can declare that a key occurs once on either or both sides. Before the join runs, a generated query looks for repeated keys on those sides. A repeat stops the preview or run before publication with an issue that names the stage.
 
-**Pending edits.** Preview, save, run, stage selection and workspace switches first apply the draft through the same request as **Apply draft**. A rejected request leaves the definition, held form edits and selection unchanged. Replacing the open pipeline offers save, discard or stay.
+**Pending edits.** Preview, save, run, stage selection and workspace switches first apply the draft through the same request as **Apply to draft**. Java checks the plan each time. Only **Apply to draft** also sends the sample, so records that fail do not stop an author from moving to the stage that needs correcting. Saving a version always checks the sample. A rejected request leaves the definition, held form edits and selection unchanged. Replacing the open pipeline offers save, discard or stay.
 
-The preview stream accepts an authenticated POST with the draft revision, a bounded sample and an optional result alias. The worker compiles the graph, walks the selected result's dependencies and loads only those sources. Intermediate downloads use CSV. Final output uses the configured encoder. A bounded progress subscription reports phase and counts. A disconnected client requests cooperative cancellation when the stream detects the disconnect. Access and draft revision are rechecked before returning a result. The lesson uses a separate fixed in-memory recipe with no live bindings.
+The preview stream accepts an authenticated POST with the draft revision, a bounded sample and an optional result alias. The worker compiles the graph, walks the selected result's dependencies and loads only those sources. Intermediate downloads use CSV. Final output uses the configured encoder. A bounded progress subscription reports the phase, the current stage, completed and total stages, and record counts. Access and draft revision are rechecked before returning a result. The lesson uses a separate fixed in-memory recipe with no live bindings.
+
+**Cancelling a preview.** The browser chooses the request ID, so it can cancel a preview that has not answered yet. `POST workspaces/{ws}/previews/{id}/cancel` stops the engine statement and returns 204. It returns 404 when no such preview is running for that user and workspace. The browser sends this request and then closes the stream, because a proxy can keep reading from the server after the browser has gone. The preview is recorded as cancelled with the destination not started. Running previews are known only to the instance that serves them. With several instances, a cancel request that reaches another one returns 404, and the preview ends when its stream closes or at its 10-second limit. SQLite stops within a statement. DuckDB checks for cancellation between blocks of about 2,048 values, so a query that spends a long time on one block stops later.
+
+**Preview diagnostics.** `Diagnostics` explains a result while the engine still holds the stage tables. It repeats each stage query with one extra column that lists the input records behind every row, then follows those links back to the sources. The results are the source records behind each row, how many records matched on each side of a join, and the records that a check removed. A total or distinct row lists its contributing records. A very long list is cut and marked as partial. An issue carries a severity, the stage or source, a message and up to 20 record numbers for each source. It never repeats a value, because run history keeps the text of the issue that stopped a preview. The sampled source records return only with the preview response.
+
+Tracing shares the preview's time limit. If the time runs out during tracing, the rows are returned with a warning that their source records are missing. When a source sample is capped, the page marks missing matches, uniqueness and totals as provisional. Full runs do not trace records or store join counts.
 
 ## Module architecture
 
-The existing modules stay. ADR-004 adds modules for the definition model and store, SQL planning, pipeline execution, the host API, and one module per engine. `unify-io-files` continues to house the file, JDBC and HTTP connectors despite its historical name. The engines currently in `unify-io-files` move to their own modules.
+**Packaging revision, 23 December 2026.** The default Maven build creates six Unify JARs. The processing library uses Java packages for its internal boundaries. Both engines depend on the library and can be selected independently. The server selects both and serves the UI from the same origin.
 
 ```mermaid
 flowchart TD
-    Browser[React Workbench: unify-ui] --> Server[unify-server: Quarkus, sign-in, roles, jobs]
-    Clients[Other API clients and schedulers] --> Server
-    Server --> Api[unify-api: REST resources and OpenAPI]
-    Api --> HostApi[unify-host: configuration API]
-    Server -->|job workers| HostApi
-    Host[Applications embedding the library] --> HostApi
-    HostApi --> Pipeline[unify-pipeline: assembly, compilation, execution, preview]
-    HostApi --> Definitions[unify-definitions: definition model and store interfaces]
-    Pipeline --> Definitions
-    Pipeline --> Sql[unify-sql: Calcite profile and translation]
-    Pipeline --> Contracts[unify-io-common: record-stream, connector and engine contracts]
-    Sql --> Contracts
-    Definitions --> Core[unify-core: schema and value rules]
-    Contracts --> Core
-    Store[unify-store-postgres] --> HostApi
-    Store --> Definitions
-    Connectors[unify-io-files: file, JDBC and HTTP connectors] --> Contracts
-    SqliteEngine[unify-engine-sqlite] --> Contracts
-    DuckDbEngine[unify-engine-duckdb] --> Contracts
-    Server -. wires .-> Store
-    Server -. wires .-> Connectors
-    Server -. wires .-> SqliteEngine
-    Server -. wires optionally .-> DuckDbEngine
+    Server[unify-server] --> Api[unify-api]
+    Server --> Ui[unify-ui]
+    Server --> SQLite[unify-engine-sqlite]
+    Server --> DuckDB[unify-engine-duckdb]
+    Server --> Core[unify-core]
+    SQLite --> Core
+    DuckDB --> Core
+    Api --> Core
 ```
 
-An embedding application wires the store, connectors and engines itself, exactly as `unify-server` does.
-
-| Module | Target responsibility |
+| Module | Contents |
 | --- | --- |
-| `unify-core` | Logical types, schema, record batches, conversion, and validation; no connector dependencies and no working-data storage. Also holds the frozen legacy table model |
-| `unify-io-common` | Record-stream, connector and execution-engine contracts with the shared `JdbcEngine` base, capabilities, credential-provider contract, lifecycle leases, configuration serialization, and the legacy-table converter |
-| `unify-io-files` | File, JDBC and HTTP connectors as record sources and sinks, size probes, file publication, JDBC dialects and transport, and HTTP transport |
-| `unify-engine-sqlite` | `SqliteEngine` and its loader; SQLite engine requirements |
-| `unify-engine-duckdb` | `DuckDbEngine` and its loader. Optional: a host that does not include it does not ship the DuckDB driver |
-| `unify-definitions` | The stored-definition model (kinds, envelopes, references, versions), validation of each kind, and the store interfaces: definitions, structure, drafts, catalogue queries and run records |
-| `unify-store-postgres` | The PostgreSQL 19 implementation of the store interfaces, with its schema migrations |
-| `unify-sql` | The Unify SQL profile on Apache Calcite: parsing, validation, result-type derivation, and translation to each engine |
-| `unify-pipeline` | Operation assembly and binding resolution, pipeline compilation, stage and join execution in the engine, preview, engine selection, results, limits, progress, and the operation facade |
-| `unify-host` | The configuration API (ADR-004): `HostContext`, `AccessPolicy`, and the structure, definition, catalogue, connection, design, preview, operation, run-history and bundle services. Usable directly by embedding applications |
-| `unify-api` | Quarkus REST resources, HTTP request and response types, problem mapping, progress streams and the OpenAPI contract |
-| `unify-server` | Quarkus application hosting the API and UI, OpenID Connect token validation, role grants as an `AccessPolicy`, background job workers, design-session affinity, health endpoints and the wiring of store, connectors and engines |
-| `unify-ui` | React and TypeScript client of the published API. The HTML mockup defines the interaction and visual design (D16). |
-| `unify-integration` | Executable examples and acceptance workflows using public APIs |
-| `unify-coverage` | Coverage aggregation; no production behavior |
+| `unify-core` | Tables, connectors, definitions, SQL planning, pipelines and the embedded host API |
+| `unify-engine-sqlite` | SQLite engine and its JDBC driver dependency |
+| `unify-engine-duckdb` | DuckDB engine and its JDBC driver dependency |
+| `unify-api` | REST resources and the OpenAPI contract |
+| `unify-server` | Quarkus application, PostgreSQL store, Flyway migrations, identity and workers |
+| `unify-ui` | Compiled React Workbench assets |
+
+**Migrating embedded clients.** Replace the old I/O, definitions, SQL, pipeline and host Maven dependencies with `dev.mars.jtable:unify-core`. Replace their JPMS requirements with `requires dev.mars.jtable.core;`. Rebuild with the core dependencies on the module path and remove the old JARs to avoid split packages. Java package names stay the same. The library uses SLF4J and leaves logging configuration and JDBC driver selection to the host. The PostgreSQL adapter and Flyway migrations are part of the server.
+
+Integration examples and connector tests compile in the core test source set. The server runs the shared engine tests and aggregates JaCoCo results for all five Java modules at `verify`. When Maven enables coverage, the packaged test uses the JDK Attach API to flush JaCoCo data from its local Quarkus process before each shutdown. The UI checks its own coverage with Vitest.
+
+**Coverage limitation.** Quarkus generates path parameter injection code for `ConnectionResource`, `DesignResource` and `RunResource` in `quarkus/transformed-bytecode.jar`. JaCoCo compares execution data with the original API classes and cannot match those three classes. The aggregate therefore understates REST coverage. Check the packaged Workbench test results for endpoint verification.
 
 The Java host defines `ConfigurationStore`. Its transaction session extends `DefinitionStore`. The Quarkus assembly creates the PostgreSQL implementation and passes it to the headless host. The browser and HTTP resources have no database dependency. The library modules need no dependency-injection framework, database ORM, server or background threads; `unify-server` adds an HTTP server and its worker threads, but still no scheduler. Registries may be shared when immutable; cursors, connections, counters, and cancellation state are operation-scoped.
 
@@ -337,8 +341,8 @@ PreviewResult preview(PreviewRequest request, ExecutionContext context);
 
 | Connector contract | Responsibility | Status |
 | --- | --- | --- |
-| `RecordSource` | Stream checked records in bounded `RecordBatch`es under a schema known before the first batch; single-use; closing releases owned resources | Implemented (`unify-io-common`) |
-| `RecordSink` | Accept batches; publish only on `complete()`; closing without completing discards the output | Implemented (`unify-io-common`) |
+| `RecordSource` | Stream checked records in bounded `RecordBatch`es under a schema known before the first batch; single-use; closing releases owned resources | Implemented (`unify-core`) |
+| `RecordSink` | Accept batches; publish only on `complete()`; closing without completing discards the output | Implemented (`unify-core`) |
 | `ConnectorDescriptor` | Identifier, typed option schema, supported directions, types and shapes, verified products, ownership modes, and publication guarantee | Proposed |
 | `SourceConnector` | Open an owned or borrowed `RecordSource` and expose source metadata. Each codec's raw-record scanner is internal to its source | Proposed |
 | `DestinationConnector` | Validate representation and destination metadata, then create a `WriteSession` | Proposed |
@@ -352,7 +356,7 @@ The registry contains CSV, JSON, XML, H2 JDBC, SQLite JDBC, and HTTP JSON implem
 
 ## Execution engines
 
-An `ExecutionEngine` holds an operation's working data (ADR-001). Records enter through `load` and leave as streams through `query` and `scan`; Java never holds a whole dataset. An engine instance is operation-scoped and single-threaded. `DuckDbEngine` and `SqliteEngine` implement the contract in their own modules, `unify-engine-duckdb` and `unify-engine-sqlite` (ADR-004, split 2026-11-25), sharing `JdbcEngine` in `unify-io-common` for dataset creation, all-or-nothing loading, result streaming, and strict result conversion. A failure while restoring auto-commit after a failed load is attached to the original failure as suppressed, never substituted for it: SQLite rolls a transaction back by itself on errors such as SQLITE_FULL, and the restore then fails too.
+An `ExecutionEngine` holds an operation's working data (ADR-001). Records enter through `load` and leave as streams through `query` and `scan`; Java never holds a whole dataset. An engine instance is operation-scoped and single-threaded. `DuckDbEngine` and `SqliteEngine` implement the contract in their own modules, `unify-engine-duckdb` and `unify-engine-sqlite` (ADR-004, split 2026-11-25), sharing `JdbcEngine` in `unify-core` for dataset creation, all-or-nothing loading, result streaming, and strict result conversion. A failure while restoring auto-commit after a failed load is attached to the original failure as suppressed, never substituted for it: SQLite rolls a transaction back by itself on errors such as SQLITE_FULL, and the restore then fails too.
 
 | Operation | Contract |
 | --- | --- |
@@ -491,18 +495,18 @@ A pipeline that is portable under FR032 runs unchanged on either engine, so a ho
 
 ### Packaging
 
-Each engine has its own module (ADR-004, done 2026-11-25), so a host includes `unify-engine-duckdb` only if it wants DuckDB, and a SQLite-only host does not ship 81 MB of driver. `unify-io-files` no longer depends on DuckDB; it uses both engine modules only in test scope, for the engine contract suite and the larger-than-heap proof. A test in `unify-engine-sqlite` checks that the DuckDB driver is not on its class path. The engine registry lists only the engines the host wired in; engine selection (ADR-003) treats an absent engine as not installed. Explicitly selecting an engine that is not installed fails validation with a clear error before any source is read.
+Each engine has its own module (ADR-004, done 2026-11-25), so a host includes `unify-engine-duckdb` only if it wants DuckDB, and a SQLite-only host does not ship 81 MB of driver. `unify-core` depends on neither engine. The engine contract suite and larger-than-heap proof run in `unify-server`, which includes both. A test in `unify-engine-sqlite` checks that the DuckDB driver is not on its class path. The engine registry lists only the engines the host wired in; engine selection (ADR-003) treats an absent engine as not installed. Explicitly selecting an engine that is not installed fails validation with a clear error before any source is read.
 
 **Open items.** Implementing the Calcite translation and semantic shims; engine memory limits, temporary directories, and their place in `LimitBudget`; cancellation and deadlines during load and query; record-level rejection budgets during load (FR010); a larger-than-heap proof per connector and for SQLite with a database file; deriving the SQLite memory cap from `LimitBudget`; the TD09 benchmark and the first evidenced selection profile; the use-case test harness, which needs the compiled portable pipeline (stages 3d and 3e) because every tested use case runs it in full; and HTTP staging. The selector, profile validator, derivation, release gate, `EngineSelection`, and the file, JDBC and supplied-table probes are implemented.
 
 ## Host configuration API
 
-The configuration API in `unify-host` is the only way the Unify service, or an application embedding the library, uses Unify's capabilities (FR038, ADR-004). The caller (the service, or the embedding application) builds one `UnifyHost` at start-up from its dependencies, then calls its services with a `HostContext` on every request.
+The configuration API in `dev.mars.jtable.host` is the only way the Unify service, or an application embedding the library, uses Unify's capabilities (FR038, ADR-004). The caller (the service, or the embedding application) builds one `UnifyHost` at start-up from its dependencies, then calls its services with a `HostContext` on every request.
 
 ```java
 UnifyHost host = UnifyHost.builder()
-        .store(postgresStore)              // unify-store-postgres
-        .connectors(connectorRegistry)     // unify-io-files and any others
+        .store(postgresStore)              // unify-server
+        .connectors(connectorRegistry)     // built-in and custom connectors
         .engines(engineRegistry)           // unify-engine-sqlite, optionally unify-engine-duckdb
         .credentials(credentialProvider)
         .accessPolicy(accessPolicy)
@@ -549,7 +553,7 @@ Actions are `DISCOVER`, `INSPECT`, `BIND`, `SAVE`, `PUBLISH`, `EXECUTE`, `USE_CO
 
 ### REST API
 
-The API is resource-oriented JSON over HTTPS. SmallRye OpenAPI generates the OpenAPI 3.1 document from the Quarkus REST resources. The build generates TypeScript operation and schema types and a Java acceptance client from the same contract. CI checks the contract snapshot against the packaged service. Paths are versioned (`/api/v1`) and scoped by organisation and namespace, for example `/api/v1/orgs/{org}/namespaces/{ns}/definitions/{id}/versions/{version}`. Each resource corresponds to one configuration-API service, so the API adds no capability of its own.
+The API is resource-oriented JSON over HTTPS. SmallRye OpenAPI generates the OpenAPI 3.1 document from the Quarkus REST resources. The build generates TypeScript operation and schema types and a Java acceptance client from the same contract. The build checks the contract snapshot against the packaged service. Paths are versioned (`/api/v1`) and scoped by organisation and namespace, for example `/api/v1/orgs/{org}/namespaces/{ns}/definitions/{id}/versions/{version}`. Each resource corresponds to one configuration-API service, so the API adds no capability of its own.
 
 | Convention | Rule |
 | --- | --- |
@@ -613,7 +617,7 @@ The [production Workbench plan](IMPLEMENTATION_PLAN.md#5-production-workbench) r
 
 ## Definition store
 
-The definition store keeps every stored definition, the organisation structure, design drafts and run records in PostgreSQL 19 (FR025). `unify-definitions` defines the store interfaces and the definition model. `unify-store-postgres` implements them, and is the only module that knows SQL table layouts.
+The definition store keeps every stored definition, the organisation structure, design drafts and run records in PostgreSQL 19 (FR025). `dev.mars.jtable.definitions` defines the store interfaces and the definition model. The PostgreSQL adapter in `unify-server` implements them and owns the SQL table layouts.
 
 **Connection and compatibility.** The host supplies a `javax.sql.DataSource`; pooling, TLS and database credentials are the host's concern. At start-up the store checks `server_version_num` (major version 19 is required), the `pg_trgm` extension used by catalogue search, and the schema migration level. Any mismatch makes the store `Unavailable` with a specific reason (AC34). There is no fallback to another store, local files or memory.
 
@@ -654,7 +658,7 @@ No row returned means another session revised it first. The caller gets `Conflic
 
 **Open decision.** Qualify the `pg_trgm` extension for catalogue search against PostgreSQL's built-in full-text search (TD11). Use Flyway for the application-owned schema under the shared production baseline.
 
-**Migrations.** Flyway migrations ship in `unify-store-postgres`. By default the store only validates the migration level. Applying migrations requires the host to enable it explicitly, so the library never changes a production schema on its own.
+**Migrations.** Flyway migrations ship in `unify-server`. By default the store only validates the migration level. Applying migrations requires the host to enable it explicitly, so the library never changes a production schema on its own.
 
 **Testing.** Store tests run against real PostgreSQL 19, using Testcontainers or a provided instance. In-memory or substitute databases are not acceptable (FR025, AC33).
 
@@ -692,7 +696,7 @@ It returns, for each category, the number of matching entries and one page of th
 
 ## Connections and credentials
 
-The current service stores a deployment reference in place of the endpoint settings described here. See [named connections](#connector-and-exchange-implementation).
+See [named connections](#connector-and-exchange-implementation) for what the current service implements and the limits it applies.
 
 A connection (FR036) holds where and how to reach an endpoint. It never holds what to read, and never holds a secret. Connections are versioned `CONNECTION` definitions in their namespace, so a run can record exactly which settings it used.
 
@@ -775,7 +779,7 @@ Earlier-stage results are not bindings. Stages refer to them by result name (see
 
 ## Pipelines and stages
 
-A pipeline (FR029) is a directed acyclic graph of stages. Each stage has an identifier, a name, declared inputs (binding aliases or earlier result names), pinned definition references, and a named result with an explicit or derived schema. `unify-pipeline` compiles a `ResolvedOperation` into an execution plan and runs it in the selected engine.
+A pipeline (FR029) is a directed acyclic graph of stages. Each stage has an identifier, a name, declared inputs (binding aliases or earlier result names), pinned definition references, and a named result with an explicit or derived schema. `dev.mars.jtable.pipeline` compiles a `ResolvedOperation` into an execution plan and runs it in the selected engine.
 
 | Stage kind | Definitions used | Result |
 | --- | --- | --- |
@@ -825,6 +829,8 @@ SQL engines neither keep row order nor distinguish column names by case. Unify n
 - A join carries one ordinal column per contributing binding (`o_b1`, `o_b2`, …). A side with no match has NULL there.
 - An aggregate row carries a contributor count instead of a single origin, so no origin is invented.
 
+Previews already show this lineage. They derive it on request from the stage queries, as described in [Desktop editor implementation](#desktop-editor-implementation), and name the contributing records of an aggregate row. The stored ordinal columns above remain the design for full runs.
+
 Lineage is operation metadata. Previews and diagnostics use it, for example to show a record's origin. It never reaches an output unless the user explicitly selects it (FR028).
 
 **Order.** Every materialised result gets a fresh ordinal, `row_number()` over the stage's defined order, so the next stage always has a total order to work from:
@@ -872,7 +878,7 @@ For outer joins, the retained unmatched records are added from the same grouped 
 
 ## SQL profile and Calcite
 
-`unify-sql` implements the Unify SQL profile (FR032) on Apache Calcite (FR033). User SQL text never reaches an engine: Calcite parses and validates it, builds a relational plan, and Unify generates each engine's SQL from that plan.
+`dev.mars.jtable.sql` implements the Unify SQL profile (FR032) on Apache Calcite (FR033). User SQL text never reaches an engine: Calcite parses and validates it, builds a relational plan, and Unify generates each engine's SQL from that plan.
 
 **Parsing.** The parser is configured for the profile:
 
@@ -1220,7 +1226,7 @@ Introduce the strict facade and configuration version without silently changing 
 
 Where feasible, legacy adapters delegate to the strict path with an explicit legacy normalization or presentation policy. Keep changes requiring different semantics behind the strict API until a declared breaking release. Do not permit mixed strict and legacy mutation of the same execution snapshot.
 
-The legacy table model (`ITable`, `TableCore`, `OptimizedTableCore`, `ProfiledOptimizedTableCore`, `Column`, `ColumnFactory`, `Row`, `Cell`, `TableBuilder`) and the text-based connector contracts (`IDataSource`, `IDataReader`, `IDataWriter`) are frozen by ADR-001: no new features, and fixes only for defects confirmed by characterization tests. `LegacyTables` (`unify-io-common`) bridges them to the strict path. `toRecordSource` streams an `ITable` into an engine or sink. `toTable` reads a record source into a new `ITable` but fails above a stated record limit, because a legacy table holds everything in Java memory; it is for previews and small results only. Converted columns are nullable, and only the seven Java types with a Unify logical type are accepted.
+The legacy table model (`ITable`, `TableCore`, `OptimizedTableCore`, `ProfiledOptimizedTableCore`, `Column`, `ColumnFactory`, `Row`, `Cell`, `TableBuilder`) and the text-based connector contracts (`IDataSource`, `IDataReader`, `IDataWriter`) are frozen by ADR-001: no new features, and fixes only for defects confirmed by characterization tests. `LegacyTables` (`unify-core`) bridges them to the strict path. `toRecordSource` streams an `ITable` into an engine or sink. `toTable` reads a record source into a new `ITable` but fails above a stated record limit, because a legacy table holds everything in Java memory; it is for previews and small results only. Converted columns are nullable, and only the seven Java types with a Unify logical type are accepted.
 
 Unify ordinary and mapping readers/writers behind the same codec and mapping pipeline after their compatibility boundaries are explicit. Retire swallowed exceptions, implicit type inference in writers, and ad hoc connection creation in the strict path. Do not preserve the NoSQL sample output as a successful strict connector result.
 
@@ -1327,13 +1333,13 @@ The stage numbers below identify engineering dependencies and earlier evidence. 
 | 1 | Confirm functional scope; reconcile Java build; characterize existing compatibility | Reviewed FD decisions D01 through D06, effective build settings, executed-test inventory |
 | 2a | Schema core, strict value rules, record-stream contract, DuckDB and SQLite engines with their loaders, streaming CSV source and sink, legacy converter, larger-than-heap proof slice | Done 2026-11-24: engine contract suite on both engines; ADR-001 evidence |
 | 2b | SourceValue, defaults, trimming and validation rules in the normalizer, inference | Done 2026-11-25: `NormalizationPipelineTest` (AC03 and stage order), `SchemaInferenceTest` (AC04); the CSV source uses the full pipeline and offers `CsvRecordSource.inferring` (header, bounded sample, freeze, replay) |
-| 2c | SQLite engine requirements (fixed-width temporal text, memory cap, minimum-version check), optional DuckDB packaging | Done 2026-11-25: engine modules split; `SqliteEngineTest` (version rule, bundled version, cap enforcement and recovery, DuckDB driver absent), `DuckDbEngineTest`; the engine contract suite and larger-than-heap proof pass on both engines from `unify-io-files` |
+| 2c | SQLite engine requirements (fixed-width temporal text, memory cap, minimum-version check), optional DuckDB packaging | Done 2026-11-25: engine modules split; `SqliteEngineTest` (version rule, bundled version, cap enforcement and recovery, DuckDB driver absent), `DuckDbEngineTest`; the engine contract suite and larger-than-heap proof pass on both engines from `unify-server` |
 | 2d | Size probes for file, JDBC and supplied sources; selector, profile format and validator; `EngineSelection` recording; the use-case test catalogue and the profile derived from it | Done 2026-11-25 except the evidenced profile: `SizeProbesTest`; `SelectionProfileTest` (decision rule, derivation, JSON round trip, rejection of overlapping, incomplete, unevidenced, contradicted, out-of-range and malformed profiles, AC60; release gate, AC62); `EngineSelectorTest` (one generated case on each side of every boundary, AC59; explicit, extension, installed-engine, host-profile, budget and source-change rules, AC60). The use-case harness and the first evidenced profile follow 3e, because tested use cases must run the full portable pipeline; until then no profile ships and automatic selection fails with "needs a selection profile". Remaining exit evidence: TD09 (the harness and evidenced profile) and TD10 for HTTP (staging follows in stage 6, AC61) |
 | 3a | Module split (ADR-004), host configuration API skeleton with `HostContext`, `AccessPolicy` and typed results; PostgreSQL definition store; structure, drafts and stale-draft conflicts; provider catalogue search | AC33, AC34, AC55 to AC58, AC63 |
 | 3b | Strict requests, configuration envelope, mapping compiler, results, limits, preview | AC05, AC06, AC08, AC14, AC15, AC17 |
 | 3c | Connections with secret rules, credential provider, settings validation and connection testing; bindings, parameters and `ResolvedOperation` assembly; query scope | AC48, AC49, AC52, AC53, AC65 |
 | 3d | Generated physical names and record ordinals in the engines; pipeline compilation with materialised stage results; operators and the shared corpus; rejections in the engine; joins with assertions and the generated-record pre-count | AC21 to AC32, AC70 |
-| 3e | `unify-sql`: Calcite parsing and validation for the profile, result types, engine dialects and semantic shims, SQL-join budgets, engine hardening; published views | AC40 to AC46, AC50 to AC53 |
+| 3e | `dev.mars.jtable.sql`: Calcite parsing and validation for the profile, result types, engine dialects and semantic shims, SQL-join budgets, engine hardening; published views | AC40 to AC46, AC50 to AC53 |
 | 3f | Preview with sampling marks and stage preview; design sessions and design-time samples | AC05, AC28, AC32, AC44, AC66 |
 | 3g | Run history with retention and repeat; progress events and watchdog cancellation; configuration bundles with rename on import; preview download | AC64, AC67, AC68, AC75, AC76 |
 | 3h | Package `unify-api` in the Quarkus application `unify-server`. Deliver the REST contract, OpenID Connect sign-in, role grants, leased jobs, progress streaming, design-session affinity, health endpoints and container image. | AC71 to AC74 |
@@ -1350,7 +1356,7 @@ Stages add conformance to one functional baseline; incomplete connectors remain 
 | ID | Proposed decision | Required evidence before release |
 | --- | --- | --- |
 | TD01 | Qualify Java 25 as the common Maven compiler release | Clean compilation, dependency and embedded client compatibility, and effective configuration |
-| TD02 | Retain the existing modules and add the ADR-004 modules; use constructor-injected registration of connectors, engines and the store | Dependency direction and JPMS checks; a build without `unify-engine-duckdb` |
+| TD02 | Use the six modules in ADR-004 and register connectors, engines and the store through constructors | Dependency direction and JPMS checks; a build without `unify-engine-duckdb` |
 | TD03 | One canonical conversion pipeline and shared codec per format | Cross-connector contract tests and legacy characterization |
 | TD04 | Same-directory staging with verified no-overwrite publication and atomic replacement | Tests on every advertised filesystem provider and operating system |
 | TD05 | One owned JDBC transaction per append; no batch commits | Real database rollback, cleanup, and uncertain-outcome scenarios |
