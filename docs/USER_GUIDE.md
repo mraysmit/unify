@@ -2,7 +2,7 @@
 
 # Unify user guide
 
-**Production Workbench and offline reference · Updated 21 December 2026**
+**Production Workbench and offline reference · Updated 23 December 2026**
 
 Start with the [production Workbench](../README.md#production-workbench). The Java service runs typed stages on SQLite or DuckDB. See [Connectors and exchange](../README.md#connectors-and-exchange) for source formats, deployment settings, prepared downloads and moving versions between namespaces.
 
@@ -11,10 +11,11 @@ Start with the [production Workbench](../README.md#production-workbench). The Ja
 After signing in, use **Ctrl+K** to find a page, definition, reader or binding. **Escape** closes the search or lesson. The **Unavailable actions** list explains which roles grant each permission.
 
 1. Start from a reader. In **Processing**, select the two-column example or adjust the fields in an existing typed pipeline. Use **Bind input** for a second reader.
-2. Choose a source or stage, then **Add after selection**. For a join, check its two inputs and edit the SQL keys. **Review rename** shows changes to dependent SQL before you accept. **Check plan** validates the whole recipe without reading data.
-3. Apply the draft. Paste samples, load a file or use the example. **Ctrl+Enter** previews the selected stage. **Preview sample** runs the final result. Sort by column and select a row to see values and field origins. The download retains the original prepared order.
-4. **Ctrl+S** moves to the optional version note. **Save version** checks the sample again. Under **Saved pipelines**, open **Definition details** and **List versions** to inspect and compare revisions. A Publisher can publish a saved SQL stage as a view.
-5. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
+2. Choose a source or stage, then **Add after selection**. Edit [its fields and rules](../README.md#production-workbench), or choose **SQL** to see and edit the statement. For a join, check the inputs, key pairs and suggested result names. **Review rename** shows changes to dependent SQL before you accept. **Check plan** validates the whole recipe without reading data.
+3. Choose a connection for each source and for the output, or keep **Deployment default**. **New connection for …** opens a full-page editor and returns with the new connection selected. Your unapplied edits are kept. See [named connections](../README.md#connectors-and-exchange) for the reference to enter.
+4. Paste samples, load a file or use the example. **Ctrl+Enter** previews the selected stage. Pending edits are applied first. If they fail a check, they stay in the editor with the reason. **Preview sample** runs the final result. Sort by column and select a row to see values and field origins. The download retains the original prepared order.
+5. **Ctrl+S** moves to the optional version note. **Save version** checks the sample again. Under **Saved pipelines**, open **Definition details** and **List versions** to inspect and compare revisions. A Publisher can publish a saved SQL stage as a view.
+6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
 
 ## Offline Workbench reference
 

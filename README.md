@@ -114,6 +114,23 @@ id,name
 
 Apply the draft, preview and check that `001,Chen` is first. Change the JSON definition to match a different header. Every binding declares an ordered field list, an alias and a pinned reader. Each stage names the inputs that its query can see. The final stage must be `OUTPUT`. Keep column and alias case exact. Use double quotes for SQL identifiers containing spaces or reserved words. For multiple bindings, paste one JSON object with a string in the corresponding sample format for each alias. The [holdings fixture](unify-server/src/test/java/dev/mars/unify/server/StagesTest.java) shows the complete six-stage example with the expected file.
 
+**Building stages** starts in **Processing**. Select a source or stage, choose the kind of stage to insert and then **Add after selection**.
+
+| Stage | Settings |
+| --- | --- |
+| Transformation, output | Result fields in order. Each takes a source field with ordered rules, or an expression. The rules trim spaces, change ASCII letter case, turn empty text into null, convert whole numbers to decimals and replace null. Optionally filter and sort the records. |
+| Validation | Ordered checks on presence, range, length or permitted values, or your own condition. A record must pass every check. Null passes unless you add **Is present**. A condition of your own must be true. A failing record stops the run unless **Reject invalid rows and continue** is selected. |
+| Join | Two inputs, the records to keep, key pairs and result fields. A repeated name on the right starts with `right_` and can be edited. **Expected relationship** stops a preview or run when a key repeats on a side that should have it once. |
+| SQL | The statement, its declared inputs and typed parameters. |
+
+**SQL** shows the statement behind any form. That statement is what the pipeline stores. A statement that the form cannot represent exactly stays in SQL. So does one with parameters. Every result field needs a unique name. An older pipeline that returns the same name twice is now refused until you add aliases.
+
+Each `?` in a statement takes the next typed parameter in the list. Enter dates as `2026-01-02`, times as `09:30:00` and local date-times as `2026-01-02T09:30:00`. Parameter values are saved with the pipeline and included in exported bundles. Keep secrets out of them.
+
+**Pending edits** are applied before a preview, a saved version, a run, a change of stage or a switch of workspace. If the edits or the current sample fail a check, nothing changes and the edits stay in the editor. Opening another pipeline or signing out asks whether to save or discard them.
+
+**Reader versions** are pinned. A Publisher chooses **Definition details** and **Revise reader** to save the next version. Existing pipelines keep theirs. Select the source in **Processing** and choose **Use reader v2** to move that input. A changed format resets the source settings and fields and needs a new sample.
+
 ### Connectors and exchange
 
 Choose **Register reader** and select a format. Starting a pipeline with a non-CSV reader fills in an editable two-column recipe. Match its fields to the data before applying. In **Processing**, choose the output format and edit the binding’s `source` and the recipe’s `output` for additional options. Changing the output format resets its options. A CSV input can omit `source` and a CSV output can omit `output`.
@@ -130,7 +147,24 @@ All inputs accept inclusive, one-based `first` and `last`. CSV counts logical re
 
 Use **Load sample file**, paste text, or choose **Use example sample** for the default id and name fields. A failed reload restores the last accepted sample for the applied draft. Preview downloads use the actual UTF-8 output encoder. JDBC previews display rows only. File inputs use the CSV directory convention above with the appropriate extension. The default output is `<run UUID>.<csv|json|xml>`. Setting `"replace":true` explicitly targets `output.<extension>` and requires atomic replacement support on that filesystem.
 
-**Server connections** belong in the namespace directory. Use **Definition details** to find the provider UUID. Keep these UTF-8 Java properties files under deployment control.
+**Named connections** let a pipeline choose between sources and destinations that the deployment operator has provisioned.
+
+1. The operator creates `connection-<reference>.properties` in the namespace directory. The reference has up to 80 letters, digits, underscores or hyphens and starts with a letter or digit.
+2. An Editor chooses **New connection** and enters a name, type, use and that deployment reference. **Check settings** validates the entries without contacting the endpoint. **Test connection** is optional and reads no records. For HTTP, **Test GET** sends one request.
+3. In **Processing**, choose the connection beside a source stage or the output. **New connection for …** opens the same editor and returns with the saved connection selected. Unapplied pipeline edits are kept. Preview again before saving.
+
+Each connection version is immutable and a pipeline pins the version selected. Use **Edit connection** to save the next version, then select it in each pipeline that should change. The properties file is read again for each run, so an operator's change to it affects every version that names it.
+
+| Type | Properties in `connection-<reference>.properties` |
+| --- | --- |
+| All | `usage` is `READ` (default), `WRITE` or `BOTH`. Set it explicitly to permit output. |
+| Files | `folder` names an existing directory inside the namespace directory. Omit it to use the namespace directory itself. `input` and `output` are different basenames without an extension, with the same names as defaults. A run reads `<input>.<csv\|json\|xml>`. It creates `<run UUID>.<extension>`, or replaces `<output>.<extension>` when the recipe sets `"replace":true`. |
+| H2 or SQLITE | Use the JDBC properties below. Set `format` and `table` for output. |
+| HTTP_JSON | Use the HTTP properties below. Input only. |
+
+Leave a source or output on **Deployment default** to use the files below. Existing pipelines continue to use them.
+
+**Default server connections** belong in the namespace directory. Use **Definition details** to find the provider UUID. Keep these UTF-8 Java properties files under deployment control.
 
 - For a JDBC reader, create `reader-<provider UUID>.properties`. Set `file=market` for an existing `market.mv.db` or `market.sqlite`. Set `table=prices` or `query=SELECT * FROM prices WHERE id > ? ORDER BY id` with `param.1=100`. Use consecutive parameter numbers. H2 accepts `user` and an environment variable reference such as `credential=UNIFY_SECRET_MARKET`.
 - For JDBC output, use `output.properties` with `format=H2` or `format=SQLITE`, a database basename in `file`, and the exact destination `table`. H2 uses the same credential convention.
@@ -138,7 +172,7 @@ Use **Load sample file**, paste text, or choose **Use example sample** for the d
 
 **Validate format** checks the saved reader without contacting its source. **Test connection** checks directory access, database connectivity or the network handshake. **Test GET** explicitly sends an HTTP request and discards its body. Verify deployment settings separately. Keep secrets out of names, descriptions, URLs and SQL.
 
-**Export bundle** in **Definition details** downloads the selected version and its pinned dependencies. In the target namespace, open **Import bundle**, select the file and assign a new name for every conflict. Use **Check names** and confirm the import. All versions are created together under new IDs. Provision the target files and connections for those IDs before running.
+**Export bundle** in **Definition details** downloads the selected version and its pinned dependencies. In the target namespace, open **Import bundle**, select the file and assign a new name for every conflict. Use **Check names** and confirm the import. All versions are created together under new IDs. Named connections travel with the bundle as references. Provision each `connection-<reference>.properties` file in the target namespace, and any default files for the new reader IDs, before running.
 
 **Running a version** requires Operator or Administrator access. Choose **Saved pipelines** and **Run version**. Check **Run history** for counts and the destination outcome. Prepared records become a published file only on `COMMITTED`. **Cancel run** requests cancellation until publication begins. For `UNKNOWN`, check the destination and run ID before resubmitting. The service never retries an abandoned run automatically.
 
