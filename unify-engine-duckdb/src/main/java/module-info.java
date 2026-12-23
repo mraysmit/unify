@@ -16,7 +16,7 @@
 
 /** The DuckDB execution engine, for large and analytical work (ADR-002). Optional for a host. */
 module dev.mars.jtable.engine.duckdb {
-    requires transitive dev.mars.jtable.io.common;
+    requires transitive dev.mars.jtable.core;
     requires java.sql;
     // DuckDB's JDBC jar has no module descriptor; this is its derived automatic module name.
     requires duckdb.jdbc;

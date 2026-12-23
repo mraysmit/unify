@@ -21,16 +21,38 @@ import dev.mars.jtable.core.schema.TableSchema;
 import dev.mars.jtable.io.common.engine.DatasetHandle;
 import dev.mars.jtable.io.common.stream.RecordSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.*;
 
 import static dev.mars.jtable.core.schema.ColumnDefinition.nullable;
 import static dev.mars.jtable.core.schema.ColumnDefinition.required;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The DuckDB engine works from its own module; the full contract suite runs in unify-io-files. */
+/** The DuckDB engine works from its own module; the full contract suite runs in unify-server. */
 class DuckDbEngineTest {
+
+    /** The query has no end, so the work can only finish because it was interrupted. */
+    @Test
+    @Timeout(60)
+    void cancellationInterruptsARunningQueryAndLeavesTheEngineUsable() throws Exception {
+        TableSchema schema = TableSchema.of(List.of(required("n", LogicalType.INT32)));
+        try (DuckDbEngine engine = DuckDbEngine.restricted(128);
+             ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<DatasetHandle> work = pool.submit(() -> engine.materialize("endless", schema,
+                    "SELECT COUNT(*) AS c1,1 AS o FROM range(1000000000000) t(i) WHERE i % 7 = 3", List.of(), 1));
+            assertThrows(TimeoutException.class, () -> work.get(300, TimeUnit.MILLISECONDS));
+            while (!work.isDone()) {
+                engine.cancelStatement();
+                Thread.sleep(50);
+            }
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, work::get).getCause());
+            assertEquals(1, engine.materialize("after", schema, "SELECT 1 AS c1,1 AS o", List.of(), 1).rowCount());
+        }
+    }
 
     @Test
     void loadsAndScansRecordsInOrder() throws IOException {
