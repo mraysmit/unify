@@ -16,7 +16,7 @@
 
 /** The SQLite execution engine. A host that wants only SQLite ships this module and not DuckDB. */
 module dev.mars.jtable.engine.sqlite {
-    requires transitive dev.mars.jtable.io.common;
+    requires transitive dev.mars.jtable.core;
     requires java.sql;
 
     exports dev.mars.jtable.engine.sqlite;

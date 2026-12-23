@@ -31,6 +31,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -269,6 +270,15 @@ public final class SqliteEngine extends JdbcEngine {
             }
         }
         return rows;
+    }
+
+    @Override
+    protected void bindParameter(PreparedStatement statement, int index, Object value) throws SQLException {
+        LogicalType type = value instanceof LocalDate ? LogicalType.DATE : value instanceof LocalTime ? LogicalType.TIME
+                : value instanceof LocalDateTime ? LogicalType.LOCAL_DATETIME
+                : value instanceof Boolean ? LogicalType.BOOLEAN : null;
+        if (type == null) super.bindParameter(statement, index, value);
+        else bind(statement, index, value, type);
     }
 
     private static void bind(PreparedStatement statement, int index, Object value, LogicalType type)

@@ -18,9 +18,9 @@
 
     <dependencies>
         <dependency>
-            <groupId>dev.mars.jtable.io.common</groupId>
-            <artifactId>unify-io-common</artifactId>
-            <version>1.0-SNAPSHOT</version>
+            <groupId>dev.mars.jtable</groupId>
+            <artifactId>unify-core</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <!-- The engine uses only standard JDBC, so the driver is a runtime dependency. SQLite 3.39
              or later is required (RIGHT and FULL OUTER JOIN; STRICT tables need 3.37); the engine

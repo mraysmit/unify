@@ -21,10 +21,13 @@ import dev.mars.jtable.core.schema.TableSchema;
 import dev.mars.jtable.io.common.engine.DatasetHandle;
 import dev.mars.jtable.io.common.stream.RecordSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.*;
 
 import static dev.mars.jtable.core.schema.ColumnDefinition.required;
 import static org.junit.jupiter.api.Assertions.*;
@@ -69,6 +72,25 @@ class SqliteEngineTest {
             "3.38.5,false", "3.37.2,false", "2.99.99,false"})
     void versionsCompareByNumericParts(String version, boolean supported) {
         assertEquals(supported, SqliteEngine.isSupported(version));
+    }
+
+    /** The query has no end, so the work can only finish because it was interrupted. */
+    @Test
+    @Timeout(60)
+    void cancellationInterruptsARunningQueryAndLeavesTheEngineUsable() throws Exception {
+        TableSchema schema = TableSchema.of(List.of(required("n", LogicalType.INT32)));
+        try (SqliteEngine engine = SqliteEngine.inMemory();
+             ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<DatasetHandle> work = pool.submit(() -> engine.materialize("endless", schema,
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT COUNT(*) AS c1,1 AS o FROM n", List.of(), 1));
+            assertThrows(TimeoutException.class, () -> work.get(300, TimeUnit.MILLISECONDS));
+            while (!work.isDone()) {
+                engine.cancelStatement();
+                Thread.sleep(50);
+            }
+            assertInstanceOf(IOException.class, assertThrows(ExecutionException.class, work::get).getCause());
+            assertEquals(1, engine.materialize("after", schema, "SELECT 1 AS c1,1 AS o", List.of(), 1).rowCount());
+        }
     }
 
     @Test
