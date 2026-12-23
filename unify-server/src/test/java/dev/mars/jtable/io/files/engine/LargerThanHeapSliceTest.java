@@ -53,7 +53,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>By default the file is small so ordinary builds stay fast. The real proof uses a file several
  * times larger than the heap:</p>
  * <pre>
- * mvn -o test -pl unify-io-files -Dtest=LargerThanHeapSliceTest \
+ * mvn -o test -pl unify-server -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=LargerThanHeapSliceTest \
  *     -DargLine="-Xmx64m -Dunify.slice.megabytes=1024"
  * </pre>
  * <p>When {@code unify.slice.megabytes} is set, the test also requires the file to be at least

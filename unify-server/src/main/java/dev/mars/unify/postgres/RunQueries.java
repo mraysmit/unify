@@ -24,7 +24,8 @@ abstract class RunQueries extends Versions implements RunStore {
                 r.getString("actor"), r.getString("status"), r.getBoolean("cancel_requested"), r.getString("destination"),
                 r.getString("engine"), r.getString("engine_version"), r.getInt("records_read"), r.getInt("records_written"),
                 r.getInt("rejected"), r.getString("issue"), instant(r, "submitted_at"), instant(r, "started_at"),
-                instant(r, "ended_at"),r.getInt("skipped"),r.getString("output_format"),r.getBoolean("replaces"),r.getString("phase"));
+                instant(r, "ended_at"),r.getInt("skipped"),r.getString("output_format"),r.getBoolean("replaces"),r.getString("phase"),
+                r.getString("output_name"));
     }
 
     private static String engine(dev.mars.jtable.pipeline.execution.Recipe recipe) {
@@ -56,11 +57,13 @@ abstract class RunQueries extends Versions implements RunStore {
     @Override public Run enqueue(Scope scope, Actor actor, UUID key, Version version) {
         return first("""
                 insert into run_record(id,org,ns,mode,actor,actor_groups,submission,pipeline_id,pipeline_version,
-                                       reader_id,reader_version,engine,output_format,replaces,status)
-                values(gen_random_uuid(),?,?,'EXECUTION',?,?,?,?,?,?,?,?,?,?,'QUEUED') returning *
+                                       reader_id,reader_version,engine,output_format,replaces,output_name,status)
+                values(gen_random_uuid(),?,?,'EXECUTION',?,?,?,?,?,?,?,?,?,?,?,'QUEUED') returning *
                 """, RunQueries::map, scope.org(), scope.ns(), actor.id(), actor.groups(), key,
                 version.id(), version.version(), version.readerId(), version.readerVersion(), engine(version.recipe()),
-                output(version.recipe()).format(), Boolean.TRUE.equals(output(version.recipe()).replace()));
+                output(version.recipe()).format(), Boolean.TRUE.equals(output(version.recipe()).replace()),
+                version.recipe() == null || version.recipe().outputConnection() == null ? null
+                        : version.recipe().outputConnection().resource());
     }
 
     @Override public Run run(UUID ns, UUID id) {

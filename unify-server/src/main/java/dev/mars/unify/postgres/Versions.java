@@ -3,6 +3,7 @@ package dev.mars.unify.postgres;
 import dev.mars.jtable.definitions.*;
 import dev.mars.jtable.host.Configuration.Entry;
 import dev.mars.jtable.host.Configuration.Page;
+import dev.mars.jtable.host.Connections;
 
 import java.sql.*;
 import java.util.*;
@@ -31,10 +32,12 @@ abstract class Versions extends Sql implements DefinitionStore {
         args.add(limit + 1);
         var entries = query("""
                 select d.id,d.name,d.kind,v.envelope->'body'->>'description',v.envelope->'body'->>'category',
-                       v.envelope->'body'->>'connector',d.latest,d.revision
+                       v.envelope->'body'->>'connector',d.latest,d.revision,
+                       case when d.kind='CONNECTION' then v.envelope end
                 """ + filter + " order by lower(d.name),d.id limit ?", r -> new Entry(
                 r.getObject(1, UUID.class), r.getString(2), r.getString(3), r.getString(4),
-                r.getString(5), r.getString(6), r.getInt(7), r.getLong(8)), args.toArray());
+                r.getString(5), r.getString(6), r.getInt(7), r.getLong(8), r.getString(9) == null ? null
+                        : Connections.endpoint(Envelope.parse(r.getString(9)).body())), args.toArray());
         String next = null;
         if (entries.size() > limit) {
             entries.removeLast();

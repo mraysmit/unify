@@ -12,12 +12,23 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
+import dev.mars.jtable.pipeline.execution.CsvPipeline.*;
+import dev.mars.jtable.pipeline.execution.Endpoint;
 import dev.mars.jtable.pipeline.execution.Recipe;
 
-/** Deployment-owned directories only. No path or filename comes from a request. */
-record ServerCsv(Path root) implements CsvPipeline.Ports {
+/**
+ * Opens what a pipeline reads and writes. Files and databases stay inside the namespace directory, whether the
+ * deployment or an editor named them.
+ */
+record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipeline.Ports {
+    private static final Pattern CREDENTIAL = Pattern.compile("(?:([A-Za-z0-9_.@-]{1,80}):)?(UNIFY_SECRET_[A-Z0-9_]+)");
+    private static final int PROBE_LIMIT = 10_000;
     private static final int MAX_BYTES = 16 * 1024 * 1024;
     private static final CsvFormat FORMAT = CsvFormat.DEFAULT.withMaxFieldChars(32768);
+
+    ServerCsv(Path root) { this(root, System::getenv); }
 
     @Override public ExecutionEngine sqlite() throws IOException {
         return SqliteEngine.inMemory(64L * 1024 * 1024);
@@ -45,18 +56,54 @@ record ServerCsv(Path root) implements CsvPipeline.Ports {
     }
 
     private Path directory(UUID org, UUID ns) throws IOException {
-        Path path = root.toRealPath();
-        for (var id : new UUID[]{org, ns}) {
-            path = path.resolve(id.toString());
-            if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) || !path.equals(path.toRealPath())) {
-                throw new IOException("Unavailable namespace directory");
-            }
+        try { return child(child(root.toRealPath(), org.toString()), ns.toString()); }
+        catch (IOException missing) {
+            throw new Refused(Reach.UNREACHABLE, "This namespace has no data directory. Ask the deployment operator to create it");
         }
+    }
+
+    private static Path child(Path parent, String name) throws IOException {
+        Path path = parent.resolve(name);
+        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) || !path.equals(path.toRealPath()))
+            throw new IOException("Unavailable directory");
         return path;
     }
 
-    static Properties properties(Path dir, UUID provider) throws IOException {
-        Path file = dir.resolve(provider == null ? "output.properties" : "reader-" + provider + ".properties");
+    private static Path folder(Path dir, List<String> names) throws IOException {
+        Path path = dir;
+        for (var name : names) path = child(path, name);
+        return path;
+    }
+
+    private static Path parent(Path dir, List<String> names) throws IOException {
+        return folder(dir, names.subList(0, names.size() - 1));
+    }
+
+    /** Resolved only while an endpoint is opened. The text form never shows the secret. */
+    record Credential(String user, String secret) {
+        @Override public String toString() { return "Credential"; }
+        String authorization() {
+            return user == null ? "Bearer " + secret : "Basic " + Base64.getEncoder()
+                    .encodeToString((user + ":" + secret).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /**
+     * Looks a reference up in this namespace alone, so an editor cannot use a secret that belongs to another one.
+     * Each entry names an environment variable, with a user name in front when the endpoint needs one.
+     */
+    private Credential credential(Path dir, String reference) throws IOException {
+        String entry = Files.exists(dir.resolve("credentials.properties"), LinkOption.NOFOLLOW_LINKS)
+                ? properties(dir, "credentials").getProperty(reference) : null;
+        var parts = entry == null ? null : CREDENTIAL.matcher(entry.strip());
+        String secret = parts != null && parts.matches() ? secrets.apply(parts.group(2)) : null;
+        if (secret == null || secret.isBlank()) throw new Refused(Reach.AUTHENTICATION_FAILED,
+                "The credential reference is not available in this namespace");
+        return new Credential(parts.group(1), secret);
+    }
+
+    static Properties properties(Path dir, String name) throws IOException {
+        Path file = dir.resolve(name + ".properties");
         var props = new Properties();
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 65536) throw new IOException("No connection");
         try (var in = Files.newBufferedReader(file)) { props.load(in); }
@@ -92,20 +139,46 @@ record ServerCsv(Path root) implements CsvPipeline.Ports {
         String file = props.getProperty("file","");
         if (!file.matches("[A-Za-z0-9_-]{1,80}")) throw new IOException("Invalid database name");
         boolean h2 = format.equals("H2");
-        Path database = dir.resolve(file + (h2 ? ".mv.db" : ".sqlite"));
-        if (!Files.isRegularFile(database, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Database not provisioned");
-        String url = h2 ? "jdbc:h2:file:" + dir.resolve(file) + ";IFEXISTS=TRUE" + (input ? ";ACCESS_MODE_DATA=r" : "")
-                : "jdbc:sqlite:" + database.toUri() + "?mode=" + (input ? "ro" : "rw");
         String ref = props.getProperty("credential");
         String password = "";
         if (ref != null) {
             if (!h2 || !ref.matches("UNIFY_SECRET_[A-Z0-9_]+") || (password = System.getenv(ref)) == null)
                 throw new IOException("Invalid credential reference");
         }
+        return connect(dir, h2 ? file : file + ".sqlite", h2, input, props.getProperty("user","sa"), password);
+    }
+
+    private static Path stored(Path folder, String file, boolean h2) { return folder.resolve(h2 ? file + ".mv.db" : file); }
+
+    /** Opens an existing database file. H2 settings are fixed here, because some of them can run code. */
+    private static Connection connect(Path folder, String file, boolean h2, boolean input, String user, String password)
+            throws IOException {
+        Path database = stored(folder, file, h2);
+        if (!Files.isRegularFile(database, LinkOption.NOFOLLOW_LINKS))
+            throw new Refused(Reach.UNREACHABLE, "Database not found in this namespace's data directory");
+        String url = h2 ? "jdbc:h2:file:" + folder.resolve(file) + ";IFEXISTS=TRUE" + (input ? ";ACCESS_MODE_DATA=r" : "")
+                : "jdbc:sqlite:" + database.toUri() + "?mode=" + (input ? "ro" : "rw");
         try {
-            return h2 ? DriverManager.getConnection(url, props.getProperty("user","sa"), password)
-                    : DriverManager.getConnection(url);
-        } catch (SQLException e) { throw new IOException("Connection failed"); }
+            return h2 ? DriverManager.getConnection(url, user, password) : DriverManager.getConnection(url);
+        } catch (SQLException e) {
+            throw "28000".equals(e.getSQLState())
+                    ? new Refused(Reach.AUTHENTICATION_FAILED, "The database refused the user name or password")
+                    : new Refused(Reach.UNREACHABLE, "The database could not be opened");
+        }
+    }
+
+    private Connection connect(Path dir, Endpoint endpoint, boolean input) throws IOException {
+        var names = endpoint.database();
+        var credential = endpoint.credential() == null ? null : credential(dir, endpoint.credential());
+        return connect(parent(dir, names), names.getLast(), endpoint.connector().equals("H2"), input,
+                credential == null || credential.user() == null ? "sa" : credential.user(), credential == null ? "" : credential.secret());
+    }
+
+    private HttpInput http(Path dir, Endpoint endpoint, String resource) {
+        String reference = endpoint.credential();
+        return new HttpInput(endpoint.request(resource), Map.of("Accept", "application/json"),
+                reference == null ? null : () -> credential(dir, reference).authorization(),
+                endpoint.connectTimeout(), endpoint.connectTimeout() + endpoint.readTimeout());
     }
 
     @Override public String test(UUID org, UUID ns, UUID provider, String format, boolean get) throws IOException {
@@ -114,29 +187,80 @@ record ServerCsv(Path root) implements CsvPipeline.Ports {
             if (!Files.isReadable(dir)) throw new IOException();
             return "Directory accessible";
         }
-        var props = properties(dir,provider);
-        if (format.equals("HTTP_JSON")) {
-            var http = HttpInput.settings(props);
-            if (get) http.get(null); else http.handshake();
-            return get ? "GET accepted" : "Handshake succeeded";
+        return open(dir, properties(dir, "reader-" + provider), format, get);
+    }
+
+    @Override public String probe(UUID org, UUID ns, Endpoint endpoint, boolean get) throws IOException {
+        Path dir = directory(org, ns);
+        boolean write = !endpoint.usage().equals("READ");
+        if (endpoint.connector().equals("HTTP_JSON")) return open(http(dir, endpoint, null).within(PROBE_LIMIT), get);
+        if (endpoint.connector().equals("FILE")) {
+            Path folder;
+            try { folder = folder(dir, endpoint.folder()); }
+            catch (IOException missing) { throw new Refused(Reach.UNREACHABLE, "Folder not found in this namespace's data directory"); }
+            if (!Files.isReadable(folder) || write && !Files.isWritable(folder))
+                throw new Refused(Reach.NOT_PERMITTED, "The service does not have access to this folder");
+            return write ? "Folder accessible for writing" : "Folder accessible";
         }
+        try (var db = connect(dir, endpoint, true)) {
+            var names = endpoint.database();
+            if (write && !Files.isWritable(stored(parent(dir, names), names.getLast(), endpoint.connector().equals("H2"))))
+                throw new Refused(Reach.NOT_PERMITTED, "The service cannot write to this database");
+            // SQLite opens any file. This reads its header alone and fails when it is not a database.
+            if (endpoint.connector().equals("SQLITE")) try (var sql = db.createStatement()) {
+                sql.executeQuery("PRAGMA schema_version").close();
+            }
+            return product(db);
+        } catch (SQLException e) { throw new Refused(Reach.UNREACHABLE, "The database could not be opened"); }
+    }
+
+    private static String product(Connection db) throws SQLException {
+        return db.getMetaData().getDatabaseProductName() + " " + db.getMetaData().getDatabaseProductVersion();
+    }
+
+    private static String open(HttpInput http, boolean get) throws IOException {
+        if (get) http.get(null, () -> {}); else http.handshake();
+        return get ? "GET accepted" : "Handshake succeeded";
+    }
+
+    /** Opens the endpoint read only. No table or business record is read. */
+    private static String open(Path dir, Properties props, String format, boolean get) throws IOException {
+        if (format.equals("HTTP_JSON")) return open(HttpInput.settings(props), get);
         JdbcSettings.validate(props,format);
         try (var db = connect(dir, props, format, true)) {
-            return db.getMetaData().getDatabaseProductName() + " " + db.getMetaData().getDatabaseProductVersion();
+            return product(db);
         } catch (SQLException e) { throw new IOException("Database unavailable"); }
     }
 
-    @Override public RecordSource input(UUID org, UUID ns, Recipe.Binding binding, boolean primary) throws IOException {
+    /** Reads the pipeline's fields by name. Naming the table stops SQLite from reading a missing column as text. */
+    private static String select(String table, TableSchema schema) {
+        return schema.columns().stream().map(c -> "\"" + table + "\".\"" + c.name().replace("\"", "\"\"") + "\"")
+                .collect(java.util.stream.Collectors.joining(",", "SELECT ", " FROM \"" + table + "\""));
+    }
+
+    @Override public RecordSource input(UUID org, UUID ns, Recipe.Binding binding, boolean primary,
+                                         Endpoint endpoint, Wait wait) throws IOException {
         Path dir = directory(org, ns);
         Connector c = binding == null ? Connector.CSV : binding.connector();
+        String resource = endpoint == null ? null : binding.connection().resource();
+        if (endpoint != null) permit(endpoint, c.format(), false, resource);
         if (c.database()) {
-            var props = properties(dir, binding.providerId());
+            if (endpoint != null) return JdbcRecords.read(connect(dir, endpoint, true), c, binding.schema(),
+                    select(resource, binding.schema()), List.of());
+            var props = properties(dir, "reader-" + binding.providerId());
             var settings = JdbcSettings.validate(props,c.format());
             return JdbcRecords.read(connect(dir, props, c.format(), true), c, binding.schema(), settings.query(), settings.params());
         }
         if (c.format().equals("HTTP_JSON"))
-            return HttpInput.settings(properties(dir, binding.providerId())).stage(dir, c, binding.schema());
-        Path path = dir.resolve((primary ? "input" : "reader-" + binding.providerId()) + "." + c.format().toLowerCase(Locale.ROOT));
+            return (endpoint == null ? HttpInput.settings(properties(dir, "reader-" + binding.providerId()))
+                    : http(dir, endpoint, resource)).stage(dir, c, binding.schema(), wait);
+        String extension = "." + c.format().toLowerCase(Locale.ROOT);
+        Path path;
+        if (endpoint == null) path = dir.resolve((primary ? "input" : "reader-" + binding.providerId()) + extension);
+        else {
+            var names = endpoint.file(resource);
+            path = parent(dir, names).resolve(names.getLast());
+        }
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > MAX_BYTES) {
             throw new IOException("Input unavailable or too large");
         }
@@ -163,14 +287,25 @@ record ServerCsv(Path root) implements CsvPipeline.Ports {
         return DocumentWriter.render(buffer, schema, c);
     }
 
-    @Override public RecordSink stage(UUID org, UUID ns, UUID id, TableSchema schema, Connector c) throws IOException {
+    @Override public RecordSink stage(UUID org, UUID ns, UUID id, TableSchema schema, Connector c,
+                                       Endpoint endpoint, String resource) throws IOException {
         Path dir = directory(org, ns);
+        if (endpoint != null) permit(endpoint, c.format(), true, resource);
         if (c.database()) {
-            var props = properties(dir, null);
+            if (endpoint != null) return JdbcRecords.append(connect(dir, endpoint, false), resource, schema);
+            var props = properties(dir, "output");
             if (!c.format().equals(props.getProperty("format"))) throw new IOException("Wrong database product");
             return JdbcRecords.append(connect(dir,props,c.format(),false), props.getProperty("table",""),schema);
         }
-        String name = Boolean.TRUE.equals(c.replace()) ? "output" : id.toString();
-        return DocumentWriter.stage(dir.resolve(name + "." + c.format().toLowerCase(Locale.ROOT)), schema, c);
+        if (resource == null) resource = (Boolean.TRUE.equals(c.replace()) ? "output" : id.toString())
+                + "." + c.format().toLowerCase(Locale.ROOT);
+        var names = endpoint == null ? List.of(resource) : endpoint.file(resource);
+        return DocumentWriter.stage(parent(dir, names).resolve(names.getLast()), schema, c);
+    }
+
+    /** The host checks this before a run. Checking again here keeps a stored definition from widening access. */
+    private static void permit(Endpoint endpoint, String format, boolean output, String resource) throws IOException {
+        if (endpoint.problem() != null || !endpoint.serves(format, output) || endpoint.unusable(format, output, resource) != null)
+            throw new IOException("Invalid connection");
     }
 }

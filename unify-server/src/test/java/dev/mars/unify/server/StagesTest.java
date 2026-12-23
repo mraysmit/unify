@@ -112,6 +112,42 @@ class StagesTest {
         assertEquals("FAILED", pipeline.preview("units\nwrong\n", strict).status());
     }
 
+    private static Recipe trades(String engine, String type, Relationship relationship, List<Parameter> parameters, String filter) {
+        return new Recipe(engine, List.of(
+                new Binding("Trades", new UUID(1, 1), 1, List.of(text("desk"), new Field("traded", LogicalType.DATE, false))),
+                new Binding("Desks", new UUID(1, 2), 1, List.of(text("desk"), text("name")))), List.of(
+                new Stage(StageKind.JOIN, "Named", List.of("Trades", "Desks"), "select t.desk, t.traded, d.name from Trades t " + type
+                        + " join Desks d on t.desk = d.desk", false, null, null, null, relationship),
+                new Stage(StageKind.SQL, "Recent", List.of("Named"), "select desk, name from Named" + filter, false, null, null, parameters, null),
+                stage(StageKind.OUTPUT, "Report", "select desk, name from Recent order by desk", "Recent")));
+    }
+
+    @ParameterizedTest @ValueSource(strings={"sqlite","duckdb"})
+    void typedParametersAndExpectedRelationships(String engine) throws Exception {
+        var pipeline = new CsvPipeline(new ServerCsv(root));
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        String trades = "desk,traded\nA,2026-01-01\nB,2026-01-02\nB,2026-01-03\n";
+        String single = mapper.writeValueAsString(Map.of("Trades", trades, "Desks", "desk,name\nA,North\nB,South\n"));
+        String repeated = mapper.writeValueAsString(Map.of("Trades", trades, "Desks", "desk,name\nA,North\nA,South\n"));
+        var since = List.of(new Parameter("since", LogicalType.DATE, "2026-01-02"), new Parameter("name", LogicalType.STRING, "South"));
+        var recipe = trades(engine, "inner", Relationship.MANY_TO_ONE, since, " where traded >= ? and name = ?");
+        assertEquals(recipe, Recipe.parse(recipe.json()));
+        var result = pipeline.preview(single, recipe);
+        assertEquals("COMPLETED", result.status(), result.issue());
+        assertEquals(List.of(List.of("B", "South"), List.of("B", "South")), result.preview().rows());
+        assertEquals("relationship-Named-failed", pipeline.preview(repeated, recipe).issue());
+        for (var expected : List.of(Relationship.ONE_TO_ONE, Relationship.ONE_TO_MANY))
+            assertEquals("relationship-Named-failed", pipeline.preview(single, trades(engine, "inner", expected, since, " where traded >= ? and name = ?")).issue());
+        var absent = List.of(new Parameter("name", LogicalType.STRING, null));
+        assertEquals(0, pipeline.preview(single, trades(engine, "left", null, absent, " where name = ?")).preview().rows().size());
+        var wrong = trades(engine, "inner", null, List.of(new Parameter("since", LogicalType.DATE, "yesterday")), " where traded >= ?");
+        assertEquals("Recent: Check the value of parameter since",
+                assertThrows(IllegalArgumentException.class, () -> RecipePlan.compile(wrong)).getMessage());
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> RecipePlan.compile(trades(engine, "inner", null, List.of(), " where traded >= ?")))
+                .getMessage().startsWith("Recent: Add a typed parameter"));
+        assertEquals(List.of("Trades", "Desks", "Named"), List.copyOf(RecipePlan.scope(wrong, 1).keySet()));
+    }
+
     @org.junit.jupiter.api.Test void isolatedLesson() {
         var pipeline = new CsvPipeline(new ServerCsv(root));
         var result = pipeline.holdingsLesson(CsvPipeline.LESSON);

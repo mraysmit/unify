@@ -175,6 +175,199 @@ class ConnectorsTest {
         } finally { http.stop(0); }
     }
 
+    static final ConnectionPin SOURCE = new ConnectionPin(UUID.randomUUID(),1), TARGET = new ConnectionPin(UUID.randomUUID(),2);
+
+    Recipe connected(Connector in, String from, Connector out, String to) {
+        var plain = recipe(in,out);
+        var b = plain.bindings().getFirst();
+        return new Recipe("sqlite",List.of(new Binding(b.alias(),b.providerId(),1,b.fields(),in,new ConnectionPin(SOURCE.id(),1,from))),
+                plain.stages(),out,new ConnectionPin(TARGET.id(),2,to));
+    }
+
+    static Endpoint at(String connector, String usage, String location) { return at(connector,usage,location,null); }
+
+    static Endpoint at(String connector, String usage, String location, String credential) {
+        return new Endpoint(connector,usage,location,credential,null,null);
+    }
+
+    CsvPipeline.Outcome execute(UUID run, Recipe plan, Endpoint source, Endpoint target) {
+        return pipeline.execute(org,ns,run,StagesTest.CONTROL,plan,null,Map.of(SOURCE,source,TARGET,target));
+    }
+
+    String probe(Endpoint endpoint) throws IOException { return pipeline.probe(org,ns,endpoint,false); }
+
+    CsvPipeline.Reach refused(Endpoint endpoint, boolean get) {
+        return assertThrows(CsvPipeline.Refused.class, () -> pipeline.probe(org,ns,endpoint,get)).outcome();
+    }
+
+    @Test void fileConnectionsReadAndWriteNamedFiles() throws Exception {
+        var daily = Files.createDirectories(dir.resolve("feeds").resolve("daily"));
+        var input = Files.writeString(daily.resolve("holdings.csv"),CSV);
+        Files.writeString(dir.resolve("input.csv"),"id,name\n9,reader default\n");
+        var feeds = at("FILE","READ","feeds");
+        var both = at("FILE","BOTH","feeds");
+        assertEquals("Folder accessible",probe(feeds));
+        assertEquals("Folder accessible for writing",probe(both));
+        assertEquals("Folder accessible",probe(at("FILE","READ",".")));
+        var run = UUID.randomUUID();
+        var done = execute(run,connected(null,"daily/holdings.csv",null,null),feeds,both);
+        assertEquals("COMMITTED",done.destination(),done.issue());
+        assertEquals(CSV,Files.readString(dir.resolve("feeds").resolve(run + ".csv")));
+        // A named file is created once. Replacing it has to be asked for.
+        var json = Connector.of("JSON");
+        var named = connected(null,"daily/holdings.csv",json,"daily/report.json");
+        assertEquals("COMMITTED",execute(UUID.randomUUID(),named,feeds,both).destination());
+        var again = execute(UUID.randomUUID(),named,feeds,both);
+        assertEquals("FAILED",again.status());
+        assertEquals("NOT_STARTED",again.destination());
+        var replace = settings("{\"format\":\"JSON\",\"replace\":true}");
+        assertEquals("COMMITTED",execute(UUID.randomUUID(),connected(null,"daily/holdings.csv",replace,"daily/report.json"),feeds,both).destination());
+        assertEquals("COMMITTED",execute(UUID.randomUUID(),connected(null,"daily/holdings.csv",replace,null),feeds,both).destination());
+        assertTrue(Files.exists(dir.resolve("feeds").resolve("output.json")));
+        assertEquals(CSV,Files.readString(input));
+        try (var files = Files.list(daily)) { assertEquals(2,files.count()); }
+    }
+
+    @Test void theServerRefusesWhatTheHostShouldHaveStopped() throws Exception {
+        Files.writeString(dir.resolve("input.csv"),CSV);
+        Files.writeString(dir.resolve("credentials.properties"),"kept=UNIFY_SECRET_KEPT");
+        var root = at("FILE","BOTH",".");
+        var read = at("FILE","READ",".");
+        for (var plan : List.of(connected(null,"../input.csv",null,null),connected(null,"credentials.properties",null,null),
+                connected(null,"input.csv",settings("{\"format\":\"CSV\",\"replace\":true}"),"credentials.properties")))
+            assertEquals("NOT_STARTED",execute(UUID.randomUUID(),plan,root,root).destination());
+        assertEquals("NOT_STARTED",execute(UUID.randomUUID(),connected(null,"input.csv",null,null),root,read).destination());
+        assertEquals("connection-failed",pipeline.execute(org,ns,UUID.randomUUID(),StagesTest.CONTROL,
+                connected(null,"input.csv",null,null),null,Map.of(SOURCE,read)).issue());
+        assertEquals("kept=UNIFY_SECRET_KEPT",Files.readString(dir.resolve("credentials.properties")));
+        assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at("FILE","READ","missing"),false));
+        assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at("FILE","READ","input.csv"),false));
+        assertEquals(CsvPipeline.Reach.UNREACHABLE,assertThrows(CsvPipeline.Refused.class, () ->
+                pipeline.probe(org,UUID.randomUUID(),read,false)).outcome());
+        var outside = Files.createDirectory(root().resolve("outside"));
+        Files.writeString(outside.resolve("a.csv"),CSV);
+        try { Files.createSymbolicLink(dir.resolve("link"),outside); }
+        catch (IOException | UnsupportedOperationException unavailable) { return; }
+        assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at("FILE","READ","link"),false));
+        assertEquals("FAILED",execute(UUID.randomUUID(),connected(null,"link/a.csv",null,null),read,root).status());
+    }
+
+    private Path root() { return root; }
+
+    @ParameterizedTest @ValueSource(strings={"H2","SQLITE"})
+    void databaseConnectionsAppendAndReadNamedTables(String format) throws Exception {
+        var folder = Files.createDirectory(dir.resolve("db"));
+        boolean h2 = format.equals("H2");
+        String jdbc = h2 ? "jdbc:h2:file:" + folder.resolve("test") : "jdbc:sqlite:" + folder.resolve("test.db");
+        try (var db = DriverManager.getConnection(jdbc,"sa",""); var sql = db.createStatement()) {
+            sql.execute("create table \"target\" (\"name\" varchar(60), \"id\" integer not null unique, \"unused\" varchar(9))");
+        }
+        String location = h2 ? "jdbc:h2:file:./db/test" : "jdbc:sqlite:db/test.db";
+        var ledger = at(format,"BOTH",location);
+        var files = at("FILE","BOTH",".");
+        Files.writeString(dir.resolve("entries.csv"),CSV);
+        assertTrue(probe(ledger).toLowerCase(Locale.ROOT).contains(format.toLowerCase(Locale.ROOT)));
+        var loaded = execute(UUID.randomUUID(),connected(null,"entries.csv",Connector.of(format),"target"),files,ledger);
+        // The pipeline writes the columns it has. A column it leaves out has to allow null.
+        assertEquals("COMMITTED",loaded.destination(),loaded.issue());
+        var run = UUID.randomUUID();
+        var read = execute(run,connected(Connector.of(format),"target",null,null),ledger,files);
+        assertEquals("COMMITTED",read.destination(),read.issue());
+        assertEquals(CSV,Files.readString(dir.resolve(run + ".csv")));
+        for (var table : List.of("missing","target\" --"))
+            assertEquals("FAILED",execute(UUID.randomUUID(),connected(Connector.of(format),table,null,null),ledger,files).status());
+        // SQLite reads an unknown quoted name as text unless the table qualifies it.
+        try (var db = DriverManager.getConnection(jdbc,"sa",""); var sql = db.createStatement()) {
+            sql.execute("alter table \"target\" rename column \"name\" to \"label\"");
+        }
+        assertEquals("FAILED",execute(UUID.randomUUID(),connected(Connector.of(format),"target",null,null),ledger,files).status());
+        assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at(format,"READ",location.replace("test","absent")),false));
+        if (!h2) {
+            Files.writeString(folder.resolve("text.db"),"This is long enough to look like a file, but it is not a database at all. ".repeat(4));
+            assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at(format,"READ","jdbc:sqlite:db/text.db"),false));
+        }
+    }
+
+    @Test void credentialsBelongToOneNamespace() throws Exception {
+        pipeline = new CsvPipeline(new ServerCsv(root,name -> name.equals("UNIFY_SECRET_LEDGER") ? "s3cret" : null));
+        try (var db = DriverManager.getConnection("jdbc:h2:file:" + dir.resolve("test"),"loader","s3cret"); var sql = db.createStatement()) {
+            sql.execute("create table \"target\" (\"id\" integer, \"name\" varchar(60))");
+        }
+        var ledger = at("H2","READ","jdbc:h2:test","workspace/ledger");
+        assertEquals(CsvPipeline.Reach.AUTHENTICATION_FAILED,refused(ledger,false));
+        Files.writeString(dir.resolve("credentials.properties"),
+                "workspace/ledger=loader:UNIFY_SECRET_LEDGER\nother=UNIFY_SECRET_LEDGER\nunset=UNIFY_SECRET_UNSET\npath=PATH");
+        assertTrue(probe(ledger).startsWith("H2"));
+        for (var reference : List.of("other","unset","path","absent"))
+            assertEquals(CsvPipeline.Reach.AUTHENTICATION_FAILED,refused(at("H2","READ","jdbc:h2:test",reference),false),reference);
+        assertEquals(CsvPipeline.Reach.AUTHENTICATION_FAILED,refused(at("H2","READ","jdbc:h2:test"),false));
+        var other = UUID.randomUUID();
+        Files.createDirectories(root.resolve(org.toString()).resolve(other.toString()));
+        assertEquals(CsvPipeline.Reach.AUTHENTICATION_FAILED,assertThrows(CsvPipeline.Refused.class, () ->
+                pipeline.probe(org,other,at("HTTP_JSON","READ","https://example.invalid","workspace/ledger"),false)).outcome());
+        assertFalse(new ServerCsv.Credential("loader","s3cret").toString().contains("s3cret"));
+    }
+
+    @Test void httpConnectionsReportWhyTheyFailAndCanBeCancelled() throws Exception {
+        pipeline = new CsvPipeline(new ServerCsv(root,name -> "s3cret"));
+        Files.writeString(dir.resolve("credentials.properties"),"token=UNIFY_SECRET_TOKEN\nbasic=reader:UNIFY_SECRET_TOKEN");
+        var seen = Collections.synchronizedList(new ArrayList<String>());
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/v1/", e -> {
+            seen.add(e.getRequestURI() + " " + e.getRequestHeaders().getFirst("Authorization") + " " + e.getRequestHeaders().getFirst("Accept"));
+            if (e.getRequestURI().getPath().endsWith("slow"))
+                try { release.await(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            int status = e.getRequestURI().getPath().endsWith("denied") ? 403 : e.getRequestURI().getPath().endsWith("moved") ? 302 : 200;
+            e.getResponseHeaders().add("Content-Type","application/json");
+            byte[] content = "[{\"id\":3,\"name\":\"API\"}]".getBytes(StandardCharsets.UTF_8);
+            try (e) { e.sendResponseHeaders(status,content.length); e.getResponseBody().write(content); }
+            catch (IOException closed) { /* the client left first */ }
+        });
+        server.start();
+        String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+        try {
+            var files = at("FILE","WRITE",".");
+            var plan = connected(Connector.of("HTTP_JSON"),"rates?date=2026-12-01",null,null);
+            var run = UUID.randomUUID();
+            var done = execute(run,plan,at("HTTP_JSON","READ",base,"token"),files);
+            assertEquals("COMMITTED",done.destination(),done.issue());
+            assertEquals("id,name\n3,API\n",Files.readString(dir.resolve(run + ".csv")));
+            assertEquals("/v1/rates?date=2026-12-01 Bearer s3cret application/json",seen.removeFirst());
+            assertEquals("Handshake succeeded",probe(at("HTTP_JSON","READ",base + "/")));
+            assertTrue(seen.isEmpty());
+            assertEquals("GET accepted",pipeline.probe(org,ns,at("HTTP_JSON","READ",base + "/","basic"),true));
+            assertTrue(seen.removeFirst().contains("Basic " + Base64.getEncoder().encodeToString("reader:s3cret".getBytes(StandardCharsets.UTF_8))));
+            assertEquals(CsvPipeline.Reach.AUTHENTICATION_FAILED,refused(at("HTTP_JSON","READ",base + "/denied"),true));
+            assertEquals(CsvPipeline.Reach.REJECTED,refused(at("HTTP_JSON","READ",base + "/moved"),true));
+            // A server that answers a TLS greeting in plain text.
+            try (var plain = new ServerSocket(0,1,InetAddress.getLoopbackAddress())) {
+                Thread.startVirtualThread(() -> {
+                    try (var peer = plain.accept()) {
+                        peer.getOutputStream().write("HTTP/1.1 400 Bad Request\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                        peer.getInputStream().read(new byte[4096]);
+                    } catch (IOException closed) { /* the client left first */ }
+                });
+                assertEquals(CsvPipeline.Reach.REJECTED,refused(at("HTTP_JSON","READ","https://127.0.0.1:" + plain.getLocalPort()),false));
+            }
+            assertEquals(CsvPipeline.Reach.TIMED_OUT,refused(new Endpoint("HTTP_JSON","READ",base + "/slow",null,150,150),true));
+            var ticks = new AtomicInteger();
+            var control = new CsvPipeline.Control() {
+                public void progress(int r,int w) { if (seen.stream().anyMatch(s -> s.contains("/wait/slow")) && ticks.incrementAndGet() > 2) throw new CsvPipeline.Cancelled(); }
+                public void beforePublication(int r,int w) { fail("Cancelled before publication"); }
+            };
+            // The run keeps reporting while the server is silent, so its lease stays current and Cancel works.
+            var stopped = assertTimeoutPreemptively(java.time.Duration.ofSeconds(8), () -> pipeline.execute(org,ns,UUID.randomUUID(),control,
+                    connected(Connector.of("HTTP_JSON"),"wait/slow",null,null),null,Map.of(SOURCE,at("HTTP_JSON","READ",base),TARGET,files)));
+            assertEquals("CANCELLED",stopped.status());
+            assertEquals("NOT_STARTED",stopped.destination());
+            try (var paths = Files.list(dir)) { assertFalse(paths.anyMatch(p -> p.toString().endsWith(".partial"))); }
+        } finally { release.countDown(); server.stop(0); }
+        assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at("HTTP_JSON","READ",base),false));
+        assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at("HTTP_JSON","READ",base),true));
+    }
+
     @Test void slowAndFailedListenersAreIsolatedAndCancellationStopsPublication() throws Exception {
         var interval = java.time.Duration.ofMillis(20);
         var observed = new java.util.concurrent.CountDownLatch(1);
@@ -226,7 +419,7 @@ class ConnectorsTest {
         assertThrows(IllegalArgumentException.class, () -> ServerCsv.JdbcSettings.validate(props,"H2"));
         props.clear();
         props.setProperty("url","https://example.invalid/data");
-        assertEquals(5000,HttpInput.settings(props).timeout());
+        assertEquals(5000,HttpInput.settings(props).limit());
         props.setProperty("header.Cookie","invalid");
         assertThrows(IllegalArgumentException.class, () -> HttpInput.settings(props));
     }
@@ -252,8 +445,8 @@ class ConnectorsTest {
         Path config = dir.resolve("reader-" + provider + ".properties");
         try {
             for (String header : List.of("Authorization","Cookie","Proxy-Authorization"))
-                assertThrows(IllegalArgumentException.class, () -> new HttpInput(URI.create(host), Map.of(header,"x"),null,1000));
-            assertThrows(IllegalArgumentException.class, () -> new HttpInput(URI.create("https://u:p@example.com"),Map.of(),null,1000));
+                assertThrows(IllegalArgumentException.class, () -> new HttpInput(URI.create(host), Map.of(header,"x"),null,1000,1000));
+            assertThrows(IllegalArgumentException.class, () -> new HttpInput(URI.create("https://u:p@example.com"),Map.of(),null,1000,1000));
             Files.writeString(config,"url=" + host + "/data");
             pipeline.test(org,ns,provider,"HTTP_JSON",false);
             assertEquals(0,calls.get());
