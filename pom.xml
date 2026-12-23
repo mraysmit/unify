@@ -30,17 +30,8 @@
 
     <modules>
         <module>unify-core</module>
-        <module>unify-io-common</module>
         <module>unify-engine-sqlite</module>
         <module>unify-engine-duckdb</module>
-        <module>unify-io-files</module>
-        <module>unify-definitions</module>
-        <module>unify-sql</module>
-        <module>unify-pipeline</module>
-        <module>unify-host</module>
-        <module>unify-coverage</module>
-        <module>unify-integration</module>
-        <module>unify-store-postgres</module>
         <module>unify-api</module>
         <module>unify-server</module>
     </modules>
@@ -166,19 +157,6 @@
                         <goals>
                             <goal>report</goal>
                         </goals>
-                    </execution>
-                    <execution>
-                        <id>report-aggregate</id>
-                        <phase>verify</phase>
-                        <goals>
-                            <goal>report-aggregate</goal>
-                        </goals>
-                        <configuration>
-                            <dataFileIncludes>
-                                <dataFileInclude>**/jacoco.exec</dataFileInclude>
-                            </dataFileIncludes>
-                            <outputDirectory>${project.reporting.outputDirectory}/jacoco-aggregate</outputDirectory>
-                        </configuration>
                     </execution>
                 </executions>
             </plugin>

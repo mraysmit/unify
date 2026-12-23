@@ -59,33 +59,14 @@ fi
 if command -v mvn >/dev/null 2>&1; then
     echo "Running quick tests..."
     
-    # Determine which modules have changes
-    changed_modules=""
-    if git diff --cached --name-only | grep -q "unify-core/"; then
-        changed_modules="$changed_modules unify-core"
-    fi
-    if git diff --cached --name-only | grep -q "unify-io-common/"; then
-        changed_modules="$changed_modules unify-io-common"
-    fi
-    if git diff --cached --name-only | grep -q "unify-io-files/"; then
-        changed_modules="$changed_modules unify-io-files"
-    fi
-    if git diff --cached --name-only | grep -q "unify-integration/"; then
-        changed_modules="$changed_modules unify-integration"
-    fi
-    if git diff --cached --name-only | grep -q "unify-coverage/"; then
-        changed_modules="$changed_modules unify-coverage"
-    fi
-    
-    # Run tests for changed modules only
+    # Build dependencies from this checkout when testing changed modules.
+    changed_modules=$(git diff --cached --name-only | cut -d/ -f1 |
+        grep -E '^unify-(core|engine-sqlite|engine-duckdb|api|server|ui)$' | sort -u | paste -sd, -)
     if [ -n "$changed_modules" ]; then
-        for module in $changed_modules; do
-            echo "Testing $module..."
-            if ! mvn test -pl "$module" -q -Dtest=*UnitTest,*SimpleTest 2>/dev/null; then
-                echo "❌ Unit tests failed in $module. Please fix before committing."
-                exit 1
-            fi
-        done
+        if ! mvn test -pl "$changed_modules" -am -q '-Dtest=EngineSelectorTest,*EngineTest,ServerCsvTest' -Dsurefire.failIfNoSpecifiedTests=false; then
+            echo "❌ Unit tests failed. Please fix before committing."
+            exit 1
+        fi
     fi
 fi
 
