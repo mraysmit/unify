@@ -4,7 +4,7 @@ export const help = {
     steps: ['Start a pipeline from a reader in Catalogue.', 'Select a stage to edit it.', 'Paste records in Sample data and preview.', 'Save a version. Operators run saved versions.'] },
   catalogue: { title: 'Catalogue', text: 'Readers, writers and published views in this namespace. Start a pipeline from a reader, or inspect any entry and its versions.' },
   pipelines: { title: 'Pipelines', text: 'Saved pipelines in this namespace. Drafts you are editing are listed under In this workspace.' },
-  connections: { title: 'Connections', text: 'A connection says where an endpoint is: a folder, database or web address. Pipelines choose a connection and the file, table or path to use there.',
+  connections: { title: 'Connections', text: 'A connection points to a folder, database or web address. Pipelines choose the file, table, source query or path to use there.',
     note: 'Connections hold a credential reference, never the credential.' },
   definitions: { title: 'Definition library', text: 'Everything saved in this namespace. Select a card to see its settings and saved versions.', note: 'Saved versions never change. Pipelines keep the version they chose.' },
   runs: { title: 'Run history', text: 'Previews and executions in this namespace, newest first. Open a run to see its counts, output and versions.',

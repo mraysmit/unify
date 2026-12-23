@@ -177,7 +177,7 @@ public record Bundles(Configuration service) {
     }
 
     private static Recipe.ConnectionPin remap(Recipe.ConnectionPin pin, Map<UUID,UUID> ids) {
-        return pin == null ? null : new Recipe.ConnectionPin(ids.get(pin.id()),pin.version(),pin.resource());
+        return pin == null ? null : new Recipe.ConnectionPin(ids.get(pin.id()),pin.version(),pin.resource(),pin.query());
     }
 
     private static Recipe remap(Recipe recipe, Map<UUID,UUID> ids) {

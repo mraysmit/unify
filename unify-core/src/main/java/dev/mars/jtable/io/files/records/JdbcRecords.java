@@ -7,7 +7,7 @@ import java.sql.*;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/** Owns each supplied connection. Queries come from the deployment or name one existing table. */
+/** Owns each supplied connection. The caller authorizes source SQL before opening the database. */
 public final class JdbcRecords {
     private JdbcRecords() {}
     private static String quoted(String name) { return "\"" + name.replace("\"", "\"\"") + "\""; }

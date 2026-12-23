@@ -288,6 +288,70 @@ class ConnectorsTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings={"H2","SQLITE"})
+    void sourceSelectUsesBoundValuesAndChecksLabels(String format) throws Exception {
+        boolean h2 = format.equals("H2");
+        var file = h2 ? "prices" : "prices.db";
+        var prefix = h2 ? "jdbc:h2:file:" : "jdbc:sqlite:";
+        try (var db = DriverManager.getConnection(prefix + dir.resolve(file),"sa",""); var sql = db.createStatement()) {
+            sql.execute("create table quotes (code integer, label varchar(50))");
+            sql.execute("insert into quotes values (1,'First'),(2,'O''Neil'),(3,'Other')");
+        }
+        var ledger = at(format,"READ",prefix + file);
+        var files = at("FILE","WRITE",".");
+        var base = connected(Connector.of(format),"quotes",null,null);
+        var b = base.bindings().getFirst();
+        String sql = "SELECT code AS \"id\", label AS \"name\" FROM quotes WHERE code > ? AND label = ? ORDER BY code";
+        var args = List.of(new Recipe.Parameter("after",LogicalType.INT32,"1"),new Recipe.Parameter("label",LogicalType.STRING,"O'Neil"));
+        for (var query : List.of(new SourceQuery(sql,args), new SourceQuery(sql.replace("\"id\"","\"missing\""),args),
+                new SourceQuery(sql,List.of()), new SourceQuery("SELECT * FROM quotes; DELETE FROM quotes", List.of()))) {
+            var pin = new ConnectionPin(SOURCE.id(),1,null,query);
+            var binding = new Binding(b.alias(),provider,1,b.fields(),b.source(),pin);
+            var plan = new Recipe("sqlite",List.of(binding),base.stages(),null,TARGET);
+            var run = UUID.randomUUID();
+            var outcome = execute(run,plan,ledger,files);
+            if (query.statement().equals(sql) && !query.parameters().isEmpty()) {
+                assertEquals("COMMITTED",outcome.destination(),outcome.issue());
+                assertEquals("id,name\n2,O'Neil\n",Files.readString(dir.resolve(run + ".csv")));
+            } else {
+                assertEquals("FAILED",outcome.status());
+                assertFalse(Files.exists(dir.resolve(run + ".csv")));
+            }
+        }
+    }
+
+    @Test void namedHttpHeadersComeFromThisNamespaceAtRequestTime() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var seen = new java.util.concurrent.LinkedBlockingQueue<String>();
+        server.createContext("/", e -> {
+            var h = e.getRequestHeaders();
+            seen.add(h.getFirst("Accept") + "|" + h.getFirst("Accept-Language") + "|" + h.getFirst("X-Request-ID"));
+            e.getResponseHeaders().set("Content-Type","application/json");
+            try (e) { e.sendResponseHeaders(200,0); e.getResponseBody().write("[]".getBytes(StandardCharsets.UTF_8)); }
+        });
+        server.start();
+        try {
+            var endpoint = new Endpoint("HTTP_JSON","READ","http://127.0.0.1:" + server.getAddress().getPort(),
+                    null,null,null,List.of("Accept-Language"));
+            var file = dir.resolve("headers.properties");
+            assertEquals(CsvPipeline.Reach.REJECTED,refused(endpoint,true));
+            assertTrue(seen.isEmpty());
+            Files.writeString(file, "accept-language=fr\nX-Request-ID=not-selected");
+            assertEquals("GET accepted",pipeline.probe(org,ns,endpoint,true));
+            assertEquals("application/json|fr|null",seen.remove());
+            Files.writeString(file,"Accept-Language=en");
+            var plan = connected(Connector.of("HTTP_JSON"),"prices",null,null);
+            var result = execute(UUID.randomUUID(),plan,endpoint,at("FILE","WRITE","."));
+            assertEquals("COMMITTED",result.destination(),result.issue());
+            assertEquals("application/json|en|null",seen.remove());
+            Files.writeString(file,"Accept-Language=fr\\r\\nOther: secret");
+            assertEquals(CsvPipeline.Reach.REJECTED,refused(endpoint,true));
+            Files.writeString(file,"Other=private");
+            assertEquals(CsvPipeline.Reach.REJECTED,refused(endpoint,true));
+            assertTrue(seen.isEmpty());
+        } finally { server.stop(0); }
+    }
+
     @Test void credentialsBelongToOneNamespace() throws Exception {
         pipeline = new CsvPipeline(new ServerCsv(root,name -> name.equals("UNIFY_SECRET_LEDGER") ? "s3cret" : null));
         try (var db = DriverManager.getConnection("jdbc:h2:file:" + dir.resolve("test"),"loader","s3cret"); var sql = db.createStatement()) {

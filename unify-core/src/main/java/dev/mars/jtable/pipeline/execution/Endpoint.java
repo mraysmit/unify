@@ -1,5 +1,6 @@
 package dev.mars.jtable.pipeline.execution;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.net.URI;
 import java.util.*;
 
@@ -8,7 +9,12 @@ import java.util.*;
  * The checks here are offline. Their messages never repeat rejected text, because it may hold a secret.
  */
 public record Endpoint(String connector, String usage, String location, String credential,
-                       Integer connectTimeoutMs, Integer readTimeoutMs) {
+                       Integer connectTimeoutMs, Integer readTimeoutMs,
+                       @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> headers) {
+    public Endpoint(String connector, String usage, String location, String credential,
+                    Integer connectTimeoutMs, Integer readTimeoutMs) {
+        this(connector, usage, location, credential, connectTimeoutMs, readTimeoutMs, List.of());
+    }
     public record Problem(String field, String message) {}
 
     public static final int CONNECT_TIMEOUT = 10_000, READ_TIMEOUT = 30_000;
@@ -16,8 +22,10 @@ public record Endpoint(String connector, String usage, String location, String c
     private static final Set<String> FILES = Set.of("CSV", "JSON", "XML");
     private static final Set<String> KINDS = Set.of("FILE", "H2", "SQLITE", "HTTP_JSON");
     private static final Set<String> USES = Set.of("READ", "WRITE", "BOTH");
+    public static final Set<String> HTTP_HEADERS = Set.of("accept", "accept-language", "user-agent", "x-request-id");
 
     public Endpoint {
+        headers = headers == null ? List.of() : List.copyOf(headers);
         location = location == null ? null : location.strip();
         credential = credential == null || credential.isBlank() ? null : credential.strip();
     }
@@ -28,6 +36,12 @@ public record Endpoint(String connector, String usage, String location, String c
         boolean http = connector.equals("HTTP_JSON");
         if (usage == null || !USES.contains(usage)) return new Problem("usage", "Choose reading, writing or both");
         if (http && !usage.equals("READ")) return new Problem("usage", "HTTP connections are read only");
+        if (!http && !headers.isEmpty()) return new Problem("headers", "Only HTTP connections use request headers");
+        var seen = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        for (var header : headers) {
+            if (!HTTP_HEADERS.contains(header.toLowerCase(Locale.ROOT)) || !seen.add(header))
+                return new Problem("headers", "Choose each permitted HTTP header once. Values come from the server");
+        }
         if (location == null || location.length() > 1000 || !located()) return new Problem("location", switch (connector) {
             case "FILE" -> "Enter a folder in this namespace's data directory, such as feeds/daily. "
                     + "Enter . for the directory itself. Absolute paths and .. are not accepted";
@@ -76,6 +90,12 @@ public record Endpoint(String connector, String usage, String location, String c
                     || name.matches("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?")) return null;
         }
         return names.size() > 16 ? null : names;
+    }
+
+    public String sourceProblem(String format, Recipe.ConnectionPin pin) {
+        if (pin.query() == null) return unusable(format, false, pin.resource());
+        if (!connector.equals("H2") && !connector.equals("SQLITE")) return "Only a database reader can use a source query";
+        return pin.query().problem();
     }
 
     /** The folder of a file connection. */

@@ -242,7 +242,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     setConnecting(undefined)
     setRefresh(n => n + 1)
     if (target && recipe && typeof recipe !== 'string') {
-      editDefinition(JSON.stringify(withConnection(recipe, target, { id, version, resource: chosen(recipe, target)?.resource }), null, 2))
+      editDefinition(JSON.stringify(withConnection(recipe, target, { ...chosen(recipe, target), id, version }), null, 2))
       setMessage('Saved ' + name + ' · v' + version + ' and selected it. Enter what to use there, apply the draft, then preview again.')
     } else setMessage('Saved ' + name + ' · v' + version + '. Pipelines keep the versions they already use.')
   }

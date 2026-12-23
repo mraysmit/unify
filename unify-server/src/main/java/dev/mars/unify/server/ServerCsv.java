@@ -174,9 +174,30 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
                 credential == null || credential.user() == null ? "sa" : credential.user(), credential == null ? "" : credential.secret());
     }
 
-    private HttpInput http(Path dir, Endpoint endpoint, String resource) {
+    private static Map<String,String> requestHeaders(Path dir, Endpoint endpoint) throws IOException {
+        if (endpoint.headers().isEmpty()) return Map.of("Accept","application/json");
+        var headers = new TreeMap<String,String>(String.CASE_INSENSITIVE_ORDER);
+        headers.put("Accept", "application/json");
+        try {
+            var configured = new TreeMap<String,String>(String.CASE_INSENSITIVE_ORDER);
+            var file = properties(dir, "headers");
+            for (String name : file.stringPropertyNames()) {
+                if (configured.put(name, file.getProperty(name)) != null) throw new IOException("Duplicate header setting");
+            }
+            for (String name : endpoint.headers()) {
+                String value = configured.get(name);
+                if (value == null || value.isBlank() || !value.matches("[ -~]{1,1024}")) throw new IOException();
+                headers.put(name, value);
+            }
+            return headers;
+        } catch (IOException | IllegalArgumentException invalid) {
+            throw new Refused(Reach.REJECTED, "Check the selected request headers in this namespace's headers.properties");
+        }
+    }
+
+    private HttpInput http(Path dir, Endpoint endpoint, String resource) throws IOException {
         String reference = endpoint.credential();
-        return new HttpInput(endpoint.request(resource), Map.of("Accept", "application/json"),
+        return new HttpInput(endpoint.request(resource), requestHeaders(dir, endpoint),
                 reference == null ? null : () -> credential(dir, reference).authorization(),
                 endpoint.connectTimeout(), endpoint.connectTimeout() + endpoint.readTimeout());
     }
@@ -243,10 +264,15 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
         Path dir = directory(org, ns);
         Connector c = binding == null ? Connector.CSV : binding.connector();
         String resource = endpoint == null ? null : binding.connection().resource();
-        if (endpoint != null) permit(endpoint, c.format(), false, resource);
+        if (endpoint != null && (endpoint.problem() != null || !endpoint.serves(c.format(), false)
+                || endpoint.sourceProblem(c.format(), binding.connection()) != null)) throw new IOException("Invalid connection");
         if (c.database()) {
-            if (endpoint != null) return JdbcRecords.read(connect(dir, endpoint, true), c, binding.schema(),
-                    select(resource, binding.schema()), List.of());
+            if (endpoint != null) {
+                var query = binding.connection().query();
+                String sql = query == null ? select(resource, binding.schema()) : query.statement();
+                var arguments = query == null ? List.of() : query.arguments();
+                return JdbcRecords.read(connect(dir, endpoint, true), c, binding.schema(), sql, arguments);
+            }
             var props = properties(dir, "reader-" + binding.providerId());
             var settings = JdbcSettings.validate(props,c.format());
             return JdbcRecords.read(connect(dir, props, c.format(), true), c, binding.schema(), settings.query(), settings.params());
@@ -290,7 +316,8 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
     @Override public RecordSink stage(UUID org, UUID ns, UUID id, TableSchema schema, Connector c,
                                        Endpoint endpoint, String resource) throws IOException {
         Path dir = directory(org, ns);
-        if (endpoint != null) permit(endpoint, c.format(), true, resource);
+        if (endpoint != null && (endpoint.problem() != null || !endpoint.serves(c.format(), true)
+                || endpoint.unusable(c.format(), true, resource) != null)) throw new IOException("Invalid connection");
         if (c.database()) {
             if (endpoint != null) return JdbcRecords.append(connect(dir, endpoint, false), resource, schema);
             var props = properties(dir, "output");
@@ -303,9 +330,4 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
         return DocumentWriter.stage(parent(dir, names).resolve(names.getLast()), schema, c);
     }
 
-    /** The host checks this before a run. Checking again here keeps a stored definition from widening access. */
-    private static void permit(Endpoint endpoint, String format, boolean output, String resource) throws IOException {
-        if (endpoint.problem() != null || !endpoint.serves(format, output) || endpoint.unusable(format, output, resource) != null)
-            throw new IOException("Invalid connection");
-    }
 }

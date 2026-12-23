@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { configuration, type ConnectionSettings, type Page, type Recipe, type Version } from '../src/api/configuration'
-import { compatible, ConnectionEditor, withConnection, type ConnectionTarget, type ConnectionTask } from '../src/features/Connections'
+import { compatible, ConnectionEditor, ConnectionPicker, withConnection, type ConnectionTarget, type ConnectionTask } from '../src/features/Connections'
 import { exampleRecipe, processing } from '../src/features/Processing'
 import { StageEditor } from '../src/features/StageEditor'
 
@@ -155,16 +155,45 @@ test('each connection type asks for its own settings and starts with a clean loc
   await user.type(screen.getByLabelText('Base URL'), 'https://rates.example.com/v1')
   await user.type(screen.getByLabelText('Credential reference'), 'workspace/rates')
   await user.type(screen.getByLabelText('Read timeout (ms)'), '5000')
+  await user.click(screen.getByLabelText('Accept-Language'))
+  expect(screen.queryByLabelText('Authorization')).toBeNull()
   expect(screen.getByText('Test connection (handshake)')).toBeTruthy()
   await user.click(screen.getByText('Test with GET request'))
   await waitFor(() => expect(requests.at(-1)?.url).toBe(root + '/connections/check?live=true&get=true'))
   await user.click(screen.getByText('Save connection'))
   await waitFor(() => expect(saved).toHaveLength(1))
   expect(requests.at(-1)?.body.endpoint).toEqual({ connector: 'HTTP_JSON', usage: 'READ', location: 'https://rates.example.com/v1',
-    credential: 'workspace/rates', readTimeoutMs: 5000 })
+    credential: 'workspace/rates', readTimeoutMs: 5000, headers: ['Accept-Language'] })
 })
 
 const ignore = () => undefined
+
+test('a source query retains ordered parameters when the connection version changes', async () => {
+  const user = userEvent.setup()
+  let latest: Recipe | undefined
+  function Input() {
+    const [value, set] = useState(() => withConnection(exampleRecipe(crypto.randomUUID(), 1, 'H2'),
+      { binding: 0 }, { id: ledger.id, version: 1, resource: 'prices' }))
+    latest = value
+    return <ConnectionPicker name="Prices" format="H2" usage="READ" entries={[{ ...ledger, version: 2 }]}
+      value={value.bindings[0]?.connection} busy={false} create={ignore} edit={ignore}
+      change={pin => set(withConnection(value, { binding: 0 }, pin))} />
+  }
+  render(<Input />)
+  await user.selectOptions(screen.getByLabelText('Source type for Prices'), 'query')
+  expect(screen.queryByLabelText('Table for Prices')).toBeNull()
+  const statement = 'SELECT id, name FROM prices WHERE id > ?'
+  await user.type(screen.getByLabelText('SQL for Prices'), statement)
+  await user.click(screen.getByText('Add parameter'))
+  await user.selectOptions(screen.getByLabelText('Type of parameter 1'), 'INT32')
+  await user.type(screen.getByLabelText('Value of parameter 1'), '3')
+  await user.selectOptions(screen.getByLabelText('Connection for Prices'), 'Ledger · v2')
+  expect(latest?.bindings[0]?.connection).toEqual({ id: ledger.id, version: 2,
+    query: { statement, parameters: [{ name: 'parameter1', type: 'INT32', value: '3' }] } })
+  expect(processing(JSON.stringify(latest))).toEqual(latest)
+  await user.selectOptions(screen.getByLabelText('Source type for Prices'), 'table')
+  expect(latest?.bindings[0]?.connection?.query).toBeUndefined()
+})
 
 test('source and output stages choose and create their own connections', async () => {
   const user = userEvent.setup()

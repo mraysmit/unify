@@ -139,6 +139,9 @@
           },
           "resource" : {
             "type" : "string"
+          },
+          "query" : {
+            "$ref" : "#/components/schemas/SourceQuery"
           }
         }
       },
@@ -327,6 +330,12 @@
           "readTimeoutMs" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "headers" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           }
         }
       },
@@ -1251,6 +1260,20 @@
       "Severity" : {
         "type" : "string",
         "enum" : [ "ERROR", "WARNING" ]
+      },
+      "SourceQuery" : {
+        "type" : "object",
+        "properties" : {
+          "statement" : {
+            "type" : "string"
+          },
+          "parameters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Parameter"
+            }
+          }
+        }
       },
       "SourceRecords" : {
         "type" : "object",

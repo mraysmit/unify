@@ -5,6 +5,7 @@ import { connectors, type Endpoint, type ConnectionPin, type ConnectionSettings,
 import type { Workbench } from '../store/api/workbench'
 import { EditorPage } from './Controls'
 import { HelpTip } from './HelpTip'
+import { StageParameters } from './StageParameters'
 
 type Entry = Page['entries'][number]
 type Direction = 'READ' | 'WRITE'
@@ -55,6 +56,8 @@ export function ConnectionPicker({ name, format, usage, value, entries, busy, ch
   const known = value && entries.find(c => c.id === value.id)
   const listed = value && choices.some(c => keyOf(c) === keyOf(value))
   const kind = connectorFor(format)
+  const database = usage === 'READ' && (kind === 'H2' || kind === 'SQLITE')
+  const query = database && value?.query
   const extension = '.' + (format ?? 'CSV').toLowerCase()
   const [label, hint] = kind === 'HTTP_JSON' ? ['Path and query', 'Added to the base URL, such as rates?date=2026-12-01. Leave blank for the base URL alone.']
     : kind !== 'FILE' ? ['Table', usage === 'WRITE' ? 'An existing table. New rows are added to it.' : 'An existing table with a column for each field.']
@@ -65,7 +68,7 @@ export function ConnectionPicker({ name, format, usage, value, entries, busy, ch
     <div className="row">
       <label>Connection for {name}<select disabled={busy} value={value ? keyOf(value) : ''} onChange={e => {
         const next = choices.find(c => keyOf(c) === e.target.value)
-        change(next && { id: next.id, version: next.version, resource: value?.resource })
+        change(next && { ...value, id: next.id, version: next.version })
       }}>
         <option value="">Deployment default</option>
         {value && !listed && <option value={keyOf(value)}>{known?.name ?? 'Unavailable connection'} · v{value.version}</option>}
@@ -77,9 +80,24 @@ export function ConnectionPicker({ name, format, usage, value, entries, busy, ch
     {value && known && known.version > value.version &&
       <p className="hint">Version {known.version} is available. This pipeline keeps v{value.version} until you select another.</p>}
     {value && <>
-      <label>{label} for {name}<input disabled={busy} maxLength={1000} spellCheck={false} autoComplete="off" aria-describedby={help}
-        value={value.resource ?? ''} onChange={e => change({ ...value, resource: e.target.value || undefined })} /></label>
-      <p id={help} className="hint">{hint}</p>
+      {database && <label>Source type for {name}<select disabled={busy} value={query ? 'query' : 'table'}
+        onChange={e => change({ id: value.id, version: value.version,
+          query: e.target.value === 'query' ? { statement: '', parameters: [] } : undefined })}>
+        <option value="table">Table</option><option value="query">Source query</option>
+      </select></label>}
+      {query ? <fieldset disabled={busy}>
+        <legend>Source query for {name}</legend>
+        <label>SQL for {name}<textarea rows={4} maxLength={8192} spellCheck={false} aria-describedby={help}
+          placeholder="SELECT id, name FROM prices WHERE id > ? ORDER BY id"
+          value={query.statement} onChange={e => change({ ...value, query: { ...query, statement: e.target.value } })} /></label>
+        <p id={help} className="hint">Select columns from one table. Use AS to match the reader fields in order.
+          WHERE compares columns to parameters. ORDER BY is optional. Preview uses the sample. The database runs the query during execution.</p>
+        <StageParameters value={query.parameters ?? []} change={parameters => change({ ...value, query: { ...query, parameters } })} />
+      </fieldset> : <>
+        <label>{label} for {name}<input disabled={busy} maxLength={1000} spellCheck={false} autoComplete="off" aria-describedby={help}
+          value={value.resource ?? ''} onChange={e => change({ ...value, resource: e.target.value || undefined })} /></label>
+        <p id={help} className="hint">{hint}</p>
+      </>}
     </>}
   </div>
 }
@@ -118,6 +136,7 @@ export function ConnectionEditor({ client, scope, signal, busy, run, report, tas
     })
   }
   const http = endpoint.connector === 'HTTP_JSON'
+  const headers = endpoint.headers ?? []
   const secured = http || endpoint.connector === 'H2'
   const [location, example] = locations[endpoint.connector] ?? ['Location', '']
   return <EditorPage title="Configure connection" about="connection" saveHelp="saveConnection" subtitle={place} busy={busy} save="Save connection" close={close}
@@ -146,13 +165,23 @@ export function ConnectionEditor({ client, scope, signal, busy, run, report, tas
       <label>Connection description<textarea rows={2} maxLength={2000} disabled={busy} value={value.description}
         onChange={e => edit({ description: e.target.value })} /></label>
       {http && <>
+        <fieldset disabled={busy}>
+          <legend>Request headers</legend>
+          <p className="hint">Select names only. The server supplies values from headers.properties in this namespace.
+            Accept defaults to application/json. Use the credential reference for authorisation.</p>
+          {['Accept', 'Accept-Language', 'User-Agent', 'X-Request-ID'].map(header => {
+            const other = headers.filter(h => h.toLowerCase() !== header.toLowerCase())
+            return <label key={header}><input type="checkbox" checked={other.length !== headers.length}
+              onChange={e => point({ headers: e.target.checked ? [...other, header] : other })} />{header}</label>
+          })}
+        </fieldset>
         <label>Connect timeout (ms)<input type="number" min={1} max={30000} placeholder="10000" disabled={busy}
           value={endpoint.connectTimeoutMs ?? ''} onChange={e => point({ connectTimeoutMs: milliseconds(e.target.value) })} /></label>
         <label>Read timeout (ms)<input type="number" min={1} max={60000} placeholder="30000" disabled={busy}
           value={endpoint.readTimeoutMs ?? ''} onChange={e => point({ readTimeoutMs: milliseconds(e.target.value) })} /></label>
       </>}
     </div>
-    <p className="notice"><InfoCircleOutlined /><span>A connection says where an endpoint is. Each pipeline chooses the file, table or path to use there.
+    <p className="notice"><InfoCircleOutlined /><span>A connection says where an endpoint is. Each pipeline chooses the file, table, source query or path to use there.
       {target && ' Your pipeline edits are kept while you work here.'} Validate settings checks required fields and syntax without contacting
       anything. Test connection contacts the endpoint without reading records.{http && ' Test with GET request sends one request.'} A
       test is optional and is not stored.</span></p>

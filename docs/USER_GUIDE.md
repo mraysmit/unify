@@ -12,10 +12,16 @@ After signing in, use **Ctrl+K** to find a page, definition, reader or binding. 
 
 1. In **Catalogue**, choose **Start pipeline** on a reader and enter a name. In the Workbench, choose **Use typed stages** or adjust the fields of an existing typed pipeline. The plus button in the **Data browser** binds a second reader.
 2. Select a source or stage, then **Add stage**. Edit [its fields and rules](../README.md#production-workbench), or open the **SQL** tab to see and edit the statement. For a join, check the inputs, key pairs and suggested result names. **Review rename** shows changes to dependent SQL before you accept. **Check plan** validates the whole recipe without reading data.
-3. Choose a connection for each source and for the output, or keep **Deployment default**. **New connection for …** opens a full-page editor and returns with the new connection selected. Your unapplied edits are kept. Then enter the file, table or path to use there. See [named connections](../README.md#connectors-and-exchange) for the settings of each type.
+3. Choose a connection for each source and for the output, or keep **Deployment default**. **New connection for …** opens a full-page editor and returns with the new connection selected. Your unapplied edits are kept. Then enter the file, table, source query or path to use there. See [named connections](../README.md#connectors-and-exchange) for the settings of each type.
 4. In **Sample data**, paste samples, load a file or use the example. **Ctrl+Enter** previews the selected stage. Pending edits are applied first. If they fail a check, they stay in the editor with the reason. **Preview pipeline** runs the final result. A strip shows the current stage while it runs, and **Cancel** stops it. See [Preview results](#preview-results) for what each tab shows.
 5. **Ctrl+S** opens **Save version**, with an optional note. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
 6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
+
+### Database and HTTP sources
+
+For a named H2 or SQLite source, choose **Source query** under **Source type** to filter records at the database. Enter a query such as `SELECT id, name FROM prices WHERE id > ? ORDER BY id`. Choose **Add parameter**, select **INT32** and enter the lower bound. Enter parameters in the same order as the question marks. Values are saved with the pipeline. Use a sample of the expected results for preview. Only a live run executes the query.
+
+For an HTTP connection, select **Request headers** by name. The server supplies their values from [namespace settings](../README.md#connectors-and-exchange). **Test with GET request** sends the selected headers. Put authentication details in a credential reference.
 
 ### Preview results
 

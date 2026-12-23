@@ -841,6 +841,99 @@ class PackagedWorkbenchIT {
         rejected(422, () -> importer.inspectBundle(other,oid,request));
     }
 
+    @Test @Order(17) void namedQueriesAndHeaderNamesSurvivePublication() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"Source queries")).getId();
+        var ws = admin.contexts().stream().filter(c -> c.getNamespace().getId().equals(nid))
+                .findFirst().orElseThrow().getWorkspace().getId();
+        var dir = Files.createDirectories(storage.resolve(org).resolve(nid.toString()));
+        var connections = new ConnectionResourceApi(api("administrators"));
+        var design = new DesignResourceApi(api("administrators"));
+        var http = connection("Rates","HTTP_JSON","READ","https://example.org");
+        http.getEndpoint().headers(List.of("Authorization"));
+        rejected(422, () -> connections.createConnection(nid,oid,http));
+        http.getEndpoint().headers(List.of("Accept-Language"));
+        var rates = connections.createConnection(nid,oid,http);
+        assertEquals(List.of("Accept-Language"),design.loadVersion(rates.getId(),1,nid,oid).getEndpoint().getHeaders());
+
+        var jdbc = connections.createConnection(nid,oid,connection("Local","SQLITE","READ","jdbc:sqlite:prices.db"));
+        var reader = design.registerProvider(nid,oid,reader("Prices").connector("SQLITE")).getId();
+        var recipe = textRecipe(reader);
+        var input = recipe.getBindings().getFirst();
+        input.getSource().setFormat("SQLITE");
+        var query = new org.openapitools.client.model.SourceQuery().statement("SELECT id, name FROM prices WHERE id > ?");
+        input.setConnection(pin(jdbc.getId(),1,null).query(query));
+        rejected(422, () -> design.checkPlan(nid,oid,new org.openapitools.client.model.Input().recipe(recipe)));
+        query.addParametersItem(new org.openapitools.client.model.Parameter().name("lower").type(LogicalType.INT32).value("1"));
+        var body = new DraftInput().baseVersion(0).design(new Design().name("Filtered").description("")
+                .readerId(reader).readerVersion(1).recipe(recipe));
+        String subject = "new:" + UUID.randomUUID();
+        var draft = design.applyDraft(subject,ws,nid,oid,body,tag(0));
+        // Sample validation must work before the live database exists.
+        var saved = design.saveDraft(subject,ws,nid,oid,new SaveInput().sample("id,name\n2,Sample\n"),tag(draft.getRevision()));
+        var pipeline = UUID.fromString(saved.getSubject().substring("pipeline:".length()));
+        var restored = design.loadVersion(pipeline,1,nid,oid).getRecipe().getBindings().getFirst().getConnection();
+        assertEquals(query, restored.getQuery());
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dir.resolve("prices.db"));
+             var sql = db.createStatement()) {
+            sql.execute("create table prices(id integer, name text)");
+            sql.execute("insert into prices values(1,'Excluded'),(2,'Included')");
+        }
+        var jobs = new RunResourceApi(api("administrators"));
+        var run = jobs.submitExecution(nid,oid,new ExecutionInput().pipelineId(pipeline).version(1).submissionKey(UUID.randomUUID()));
+        var result = terminal(jobs,run.getId(),nid,oid);
+        assertEquals("COMMITTED",result.getDestination(),result.getIssue());
+        assertEquals("id,name\n2,Included\n",Files.readString(dir.resolve(run.getId() + ".csv")));
+    }
+
+    @Test @Order(18) void browserEditsNamedSourceOptions() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"Database inputs")).getId();
+        admin.addGrant(oid,new GrantInput().group("query-authors").role(Role.EDITOR),nid);
+        new DesignResourceApi(api("administrators")).registerProvider(nid,oid,reader("Entries").connector("SQLITE"));
+        var connections = new ConnectionResourceApi(api("administrators"));
+        var db = connections.createConnection(nid,oid,connection("Ledger","SQLITE","READ","jdbc:sqlite:ledger.db"));
+        var http = connection("Rates","HTTP_JSON","READ","https://example.org");
+        http.getEndpoint().headers(List.of("Accept-Language"));
+        connections.createConnection(nid,oid,http);
+        try (var playwright = Playwright.create()) {
+            String channel = System.getProperty("unify.browser", System.getProperty("os.name").startsWith("Windows")
+                    ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"query-authors");
+                visit(page,"Connections");
+                control(page,"Edit connection Rates").click();
+                assertTrue(page.getByLabel("Accept-Language").isChecked());
+                page.getByLabel("X-Request-ID").press("Space");
+                assertTrue(page.getByLabel("X-Request-ID").isChecked());
+                accessibleWhenZoomed(page);
+                control(page,"Back to Connections").click();
+                visit(page,"Catalogue");
+                control(page,"Start pipeline from Entries").click();
+                page.getByLabel("Pipeline name").fill("Filtered entries");
+                control(page,"Back to Workbench").click();
+                page.getByLabel("Connection for SourceRows").selectOption(db.getId() + "/1");
+                page.getByLabel("Source type for SourceRows").selectOption("query");
+                page.getByLabel("SQL for SourceRows").fill("SELECT id, name FROM entries WHERE id > ?");
+                control(page,"Apply to draft").click();
+                alert(page,"Supply one parameter").waitFor();
+                control(page,"Add parameter").click();
+                page.getByLabel("Type of parameter 1").selectOption("INT32");
+                page.getByLabel("Value of parameter 1").fill("1");
+                accessibleWhenZoomed(page);
+                tab(page,"Sample data").click();
+                page.getByLabel("SQLITE sample").fill("id,name\n2,Sample\n");
+                control(page,"Preview pipeline").click();
+                page.getByText("Report · Preview").waitFor();
+                page.getByLabel("Value of parameter 1").fill("2");
+                page.getByText("Earlier preview · Preview again").first().waitFor();
+                assertTrue(control(page,"Download preview CSV").isDisabled());
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
     @Test @Order(11) void browserCreatesConnectionsFromBindingAndOutput() throws Exception {
         var oid = UUID.fromString(org);
         var admin = new AdministrationResourceApi(api("administrators"));

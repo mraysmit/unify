@@ -17,14 +17,16 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
         this(engine, bindings, stages, null);
     }
     /**
-     * One exact saved connection and what to use there: a file, a table, or a request path and query.
+     * One exact saved connection and its file, table, source query or HTTP request path.
      * A missing pin uses the deployment's settings for the reader or output.
      */
-    public record ConnectionPin(UUID id, int version, @JsonInclude(JsonInclude.Include.NON_NULL) String resource) {
+    public record ConnectionPin(UUID id, int version, @JsonInclude(JsonInclude.Include.NON_NULL) String resource,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) SourceQuery query) {
         public ConnectionPin(UUID id, int version) { this(id, version, null); }
+        public ConnectionPin(UUID id, int version, String resource) { this(id, version, resource, null); }
         public ConnectionPin {
             resource = resource == null || resource.isBlank() ? null : resource.strip();
-            if (id == null || version < 1 || resource != null && resource.length() > 1000)
+            if (id == null || version < 1 || resource != null && (resource.length() > 1000 || query != null))
                 throw new IllegalArgumentException("Invalid connection");
         }
         /** The saved version alone, whatever each source uses there. */
@@ -97,6 +99,8 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
         }
     }
     public Recipe {
+        if (outputConnection != null && outputConnection.query() != null)
+            throw new IllegalArgumentException("A source query cannot be used for output");
         if (output != null) output.validate(true);
         bindings = List.copyOf(bindings);
         stages = List.copyOf(stages);

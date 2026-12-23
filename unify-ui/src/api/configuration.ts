@@ -21,6 +21,7 @@ const text = z.string().nullish()
 const endpoint = z.object({
   connector: z.string(), usage: z.string(), location: z.string(), credential: text,
   connectTimeoutMs: z.number().nullish(), readTimeoutMs: z.number().nullish(),
+  headers: z.array(z.string()).nullish(),
 })
 export type Endpoint = z.infer<typeof endpoint>
 const entry = z.object({
@@ -32,8 +33,9 @@ export const types = ['STRING', 'INT32', 'DOUBLE', 'BOOLEAN', 'DATE', 'TIME', 'L
 const logical = z.enum(types)
 const field = z.strictObject({ name: z.string(), type: logical, nullable: z.boolean() })
 const pin = z.strictObject({ id: z.uuid(), version: z.int().positive() })
-/** A saved connection and what to use there: a file, a table, or a request path and query. */
-const choice = pin.extend({ resource: text })
+/** A saved connection and its file, table, source query or HTTP request path. */
+const parameters = z.array(z.strictObject({ name: z.string(), type: logical, value: z.string().nullish() })).nullish()
+const choice = pin.extend({ resource: text, query: z.strictObject({ statement: z.string(), parameters }).nullish() })
 export type ConnectionPin = z.infer<typeof choice>
 export const connectors = ['FILE', 'H2', 'SQLITE', 'HTTP_JSON'] as const
 export type ConnectionSettings = { name: string, description: string, endpoint: Endpoint }
@@ -53,7 +55,7 @@ const stage = z.strictObject({
   kind: z.enum(['TRANSFORMATION', 'JOIN', 'SQL', 'VALIDATION', 'OUTPUT']),
   name: z.string(), inputs: z.array(z.string()), statement: z.string(),
   rejectInvalid: z.boolean().default(false), viewId: z.uuid().nullish(), viewVersion: z.number().int().nullish(),
-  parameters: z.array(z.strictObject({ name: z.string(), type: logical, value: z.string().nullish() })).nullish(),
+  parameters,
   relationship: z.enum(['ONE_TO_ONE', 'ONE_TO_MANY', 'MANY_TO_ONE']).nullish(),
 })
 const form = z.object({

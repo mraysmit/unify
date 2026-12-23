@@ -32,6 +32,7 @@ public record Connections(Configuration service) {
             if (endpoint.credential() != null) body.put("credential", endpoint.credential());
             if (endpoint.connectTimeoutMs() != null) body.put("connectTimeoutMs", endpoint.connectTimeoutMs());
             if (endpoint.readTimeoutMs() != null) body.put("readTimeoutMs", endpoint.readTimeoutMs());
+            if (!endpoint.headers().isEmpty()) endpoint.headers().forEach(body.putArray("headers")::add);
             return body;
         }
     }
@@ -42,7 +43,8 @@ public record Connections(Configuration service) {
     public static Endpoint endpoint(JsonNode body) {
         return !body.has("location") ? null : new Endpoint(body.path("connector").asText(), body.path("usage").asText(),
                 body.path("location").asText(), body.path("credential").asText(null),
-                number(body.path("connectTimeoutMs")), number(body.path("readTimeoutMs")));
+                number(body.path("connectTimeoutMs")), number(body.path("readTimeoutMs")),
+                body.path("headers").valueStream().map(JsonNode::asText).toList());
     }
 
     /** The first problem in the settings, or null. This check performs no I/O. */
@@ -117,7 +119,7 @@ public record Connections(Configuration service) {
             var pin = binding.connection();
             if (pin == null) continue;
             String format = binding.connector().format();
-            var found = check(endpoints.get(pin.saved()), format, false, pin.resource(), binding.alias());
+            var found = check(endpoints.get(pin.saved()), format, false, pin, binding.alias());
             if (!found.isOk()) return found;
             var endpoint = endpoints.get(pin.saved());
             if (endpoint.connector().equals("FILE")) files.put(file(endpoint, pin.resource()), binding.alias());
@@ -125,7 +127,7 @@ public record Connections(Configuration service) {
         var pin = recipe.outputConnection();
         var output = recipe.destination();
         var endpoint = pin == null ? null : endpoints.get(pin.saved());
-        var found = pin == null ? Result.ok(true) : check(endpoint, output.format(), true, pin.resource(), "the output");
+        var found = pin == null ? Result.ok(true) : check(endpoint, output.format(), true, pin, "the output");
         if (!found.isOk() || output.database()) return found;
         // Without a name, a replaced file is called output and a new file takes the run identifier.
         String name = pin != null && pin.resource() != null ? pin.resource()
@@ -140,10 +142,10 @@ public record Connections(Configuration service) {
         return found;
     }
 
-    private static Result<Boolean> check(Endpoint endpoint, String format, boolean output, String resource, String target) {
+    private static Result<Boolean> check(Endpoint endpoint, String format, boolean output, ConnectionPin pin, String target) {
         if (endpoint == null || !endpoint.serves(format, output))
             return problem("connection", "Choose a connection for " + target + " that supports " + format + " and this direction");
-        String found = endpoint.unusable(format, output, resource);
+        String found = output ? endpoint.unusable(format, true, pin.resource()) : endpoint.sourceProblem(format, pin);
         return found == null ? Result.ok(true) : problem("connection", "Check the connection for " + target + ". " + found);
     }
 

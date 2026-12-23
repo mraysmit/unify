@@ -144,7 +144,7 @@ In **Catalogue**, choose **New reader** and select a format. Starting a pipeline
 | CSV | `headerRecord` defaults to 1. Use 0 with positional fields. Blank records fail unless `skipBlank` is true. | Use `headerRecord: 0` to omit the header. Choose LF or CRLF with `separator`. Both directions accept `delimiter`, `quote` and `nullToken`. |
 | JSON | Read an array of flat objects. Set `member` for an array under one object key. | Set `member` for a wrapper and `indented: true` for pretty printing. |
 | XML | Match `root`, `row` and `namespace` by local name and URI. Defaults are `records`, `row` and no namespace. | The same settings control element names. Null uses the XML Schema instance nil attribute. |
-| H2 or SQLITE | Use a server-configured table or parameterised SELECT. Paste CSV with a header to sample result rows offline. | Append to an existing compatible table in one transaction. |
+| H2 or SQLITE | Use a table or parameterised SELECT. Paste CSV with a header to sample result rows offline. | Append to an existing compatible table in one transaction. |
 | HTTP_JSON | Paste a JSON response for preview. A run stages one response before loading the engine. | Input only. |
 
 All inputs accept inclusive, one-based `first` and `last`. CSV counts logical records including a preamble and header. JDBC counts result rows. For example, `{"format":"CSV","headerRecord":2,"first":3,"last":8,"skipBlank":true}` selects up to six records following the header. Check skipped counts in the preview and run history.
@@ -153,18 +153,31 @@ All inputs accept inclusive, one-based `first` and `last`. CSV counts logical re
 
 Use **Load sample file**, paste text, or choose **Use example sample** for the default id and name fields. A failed reload restores the last accepted sample for the applied draft. Preview downloads use the actual UTF-8 output encoder. JDBC previews display rows only. File inputs use the CSV directory convention above with the appropriate extension. The default output is `<run UUID>.<csv|json|xml>`. Setting `"replace":true` explicitly targets `output.<extension>` and requires atomic replacement support on that filesystem.
 
-**Named connections** say where an endpoint is and how to reach it. Editors enter all their settings.
+**Named connections** say where an endpoint is and how to reach it. Editors configure them in the Workbench. Operators supply credentials and selected header values on the server.
 
 1. In **Connections**, choose **New connection** and enter a name, type, use and location. **Validate settings** checks the entries without contacting anything. **Test connection** is optional and reads no records. For HTTP it completes the network handshake, and **Test with GET request** sends one request.
 2. Select a source stage or the output and choose its connection. **New connection for …** opens the same editor and returns with the saved connection selected. Unapplied pipeline edits are kept.
-3. Enter what to use there: a file name, a table, or a path and query. Preview again before saving.
+3. Choose the file, table, source query or HTTP path to use. Preview again before saving.
 
 | Type | Location | What each source or output adds |
 | --- | --- | --- |
 | Files | **Base directory**, such as `feeds/daily`. Enter `.` for the namespace directory itself. | A file name that ends in `.csv`, `.json` or `.xml` to match the format. Leave an output blank to create `<run UUID>.<extension>`. A named output is created once. Set `"replace":true` to replace it. |
-| H2 database | **JDBC URL**, such as `jdbc:h2:file:ledger` for `ledger.mv.db` | An existing table. A source reads the pipeline's fields by name. An output appends rows. |
+| H2 database | **JDBC URL**, such as `jdbc:h2:file:ledger` for `ledger.mv.db` | A source reads a table by field name or runs a parameterised **Source query**. Outputs append to existing tables. |
 | SQLite database | **JDBC URL**, such as `jdbc:sqlite:ledger.db`. The file ends in `.db`, `.sqlite` or `.sqlite3`. | As for H2 |
 | HTTP JSON | **Base URL** starting with `https://`. `http://` is accepted only for localhost. | A path and query below the base URL, such as `rates?date=2026-12-01`. Input only. |
+
+**Database source queries** run on the source database when a job executes. Choose **Source query** on the input binding. For example, use `SELECT id, name FROM prices WHERE id > ? ORDER BY id` and add an INT32 parameter with value `100`. Result column labels must match the declared fields in order, including case. On H2, use aliases such as `ID AS "id"` if the database returns uppercase labels. Preview uses a CSV sample of the query result. It does not open the database or apply the filter to the sample.
+
+Named connections accept one table, column names or `*`, optional `DISTINCT`, `AS` aliases, `WHERE` and `ORDER BY`. Use comparisons against positional `?` parameters, `LIKE ?`, `IS NULL` or `IS NOT NULL` and combine conditions with `AND` or `OR`. Add up to 32 parameters in placeholder order. Values are saved in the pipeline version and exported in bundles. Keep secrets out of these fields. Use pipeline stages for joins and calculations.
+
+**HTTP request headers** are selected by name on the connection. The operator supplies non-secret values in `headers.properties` in that namespace's directory. Only selected entries are used. Names are case-insensitive. When no override is selected, the request uses `Accept: application/json`. Authentication uses the credential reference.
+
+```properties
+Accept=application/json
+Accept-Language=en-GB
+User-Agent=Unify
+X-Request-ID=market-reader
+```
 
 Folders and database files must already exist inside the namespace directory. Absolute paths, `..`, symbolic links and extra JDBC URL settings are refused. HTTP timeouts default to 10,000 ms to connect and 30,000 ms to read. A run can be cancelled while it waits for a server.
 

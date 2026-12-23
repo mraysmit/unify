@@ -33,7 +33,7 @@ record HttpInput(URI uri, Map<String,String> headers, Authorization authorizatio
         var probe = HttpRequest.newBuilder(uri);
         for (var entry : headers.entrySet()) {
             String name = entry.getKey().toLowerCase(Locale.ROOT);
-            if (!Set.of("accept","accept-language","user-agent","x-request-id").contains(name))
+            if (!Endpoint.HTTP_HEADERS.contains(name))
                 throw new IllegalArgumentException("Unsupported header");
             probe.header(entry.getKey(),entry.getValue());
         }

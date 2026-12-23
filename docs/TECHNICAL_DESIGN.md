@@ -183,13 +183,13 @@ The [P04 processing path](IMPLEMENTATION_PLAN.md#p04-processing-evidence) adds C
 
 ### Connector and exchange implementation
 
-The [connector workflow](../README.md#connectors-and-exchange) keeps portable format settings on the versioned recipe. Each binding pins a reader ID and version and declares a schema. The server resolves the corresponding deployment properties within the active namespace. File roots, JDBC connection details, HTTP headers, parameters and secret values stay outside the portable model. The reader registration stores a connector kind. The live probe uses the selected deployment connection and reads no business rows.
+The [connector workflow](../README.md#connectors-and-exchange) keeps portable format settings on the versioned recipe. Each binding pins a reader ID and version and declares a schema. The server resolves the corresponding deployment properties within the active namespace. For deployment defaults, file roots, JDBC connection details, HTTP header values, source parameters and secret values stay outside the portable model. The reader registration stores a connector kind. The live probe uses the selected deployment connection and reads no business rows.
 
 `DocumentRecords` handles typed CSV, JSON and XML through the same reader interface used by the engine. JDBC reads use a bound SELECT on an existing read-only database. Offline JDBC samples supply the same columns in headered CSV and shift positions by one to account for the header. HTTP stages a bounded JSON response to a temporary file before opening the engine. Sample data enters only the current preview or save request. The browser clears it on draft and scope changes.
 
 `DocumentWriter` uses the same encoder for the preview string and the staged UTF-8 file. Publication creates an exclusive hard link by default. An explicitly requested replacement uses a same-directory atomic move. JDBC uses one transaction for all inserts, with rollback on failure and an uncertain outcome if commit or rollback cannot be established. Migration V4 adds output format, replacement mode, phase and skipped counts to run history. An optional Java `Progress` subscription coalesces snapshots on an independent virtual thread. Worker lease checks remain synchronous. The UI follows execution through authenticated server-sent events and can recover via snapshots.
 
-**Named connections.** Editors enter every connection setting (decided 23 December 2026). A `CONNECTION` definition stores an [`Endpoint`](../unify-core/src/main/java/dev/mars/jtable/pipeline/execution/Endpoint.java): connector, use, location, optional credential reference and HTTP timeouts. A binding or output pins an exact version and adds its own `resource`, which is a file, a table, or a request path and query. Plan validation rejects a pin with the wrong format or direction, an unusable resource, or an output that names its own source file. A worker resolves the endpoints under the same check as its other dependencies. A recipe without a pin follows the original reader and output files.
+**Named connections.** Editors choose the endpoint settings and request header names. Operators supply credentials and header values in the target namespace. A `CONNECTION` definition stores an [`Endpoint`](../unify-core/src/main/java/dev/mars/jtable/pipeline/execution/Endpoint.java): connector, use, location, optional credential reference, HTTP timeouts and selected request header names. A binding or output pins an exact version and adds a `resource` naming a file, table or request path. A database binding can instead supply a `query` with a statement and typed positional parameters. Plan validation rejects a pin with the wrong format or direction, an unusable resource, or an output that names its own source file. A worker resolves the endpoints under the same check as its other dependencies. A recipe without a pin follows the original reader and output files.
 
 Editor input is untrusted, so these limits apply:
 
@@ -197,7 +197,7 @@ Editor input is untrusted, so these limits apply:
 | --- | --- |
 | Reading or replacing files elsewhere on the server | Paths are relative names inside the namespace directory. Each folder is checked for links when opened. |
 | Replacing `credentials.properties` or another settings file | A file must keep the extension of its format. Default reader file names in the namespace directory are reserved. |
-| Running code through JDBC settings or SQL | The server builds the driver URL and accepts no extra settings. A named connection selects a table, not SQL. H2 functions can read server files, so source queries stay in deployment files. |
+| Running code through JDBC settings or SQL | The server builds the driver URL and accepts no extra settings. The [source query validator](../unify-core/src/main/java/dev/mars/jtable/pipeline/execution/SourceQuery.java) accepts only a single table projection with optional filtering and ordering. It excludes function calls, including H2 file functions. The JDBC driver executes the original SQL against a read-only connection with bound values. |
 | Using another namespace's secret | `credentials.properties` in the namespace directory maps a reference to an environment variable. The secret is read when the endpoint opens. |
 | Leaking a secret in a location | User information, JDBC settings, base URL queries and secret-looking request parameters are refused. Messages never repeat the rejected text. |
 
@@ -205,7 +205,7 @@ Editor input is untrusted, so these limits apply:
 
 An HTTP read can outlast the 15-second worker lease. The adapter checks in with the run every 250 ms while it waits, which renews the lease and lets **Cancel run** stop the request.
 
-A source-native `SELECT`, custom request headers and the `CredentialProvider` interface below remain design targets for named connections.
+A named HTTP connection selects allowed header names. The adapter resolves values from `headers.properties` in the current namespace and reads authentication independently. Only the names travel with an exported connection. The `CredentialProvider` interface below remains a design target.
 
 Version 1 bundles contain a root pin and a closed graph of up to 256 versions. The host verifies dependency reachability, pin types, matching published queries, reader formats and connection directions. Inspection returns all conflicting source IDs. Import repeats validation under the namespace design lock, allocates fresh IDs and remaps the graph in dependency order, retaining version numbers including gaps. One PostgreSQL transaction covers the entire graph. Connection references are exported by name. The target operator provisions their files, plus default files for new reader IDs.
 

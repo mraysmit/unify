@@ -38,11 +38,13 @@ class ConnectionsTest {
     }
 
     @Test void storedSettingsKeepOnlyWhatWasEntered() {
-        var full = new ConnectionSettings("Rates", "Daily", new Endpoint("HTTP_JSON", "READ", "https://example.com/v1", "workspace/rates", 500, 900));
+        var full = new ConnectionSettings("Rates", "Daily", new Endpoint("HTTP_JSON", "READ", "https://example.com/v1",
+                "workspace/rates", 500, 900, List.of("Accept-Language","X-Request-ID")));
         assertEquals(full.endpoint(), Connections.endpoint(full.body()));
         var plain = settings("FILE", "READ", "feeds");
         assertEquals(plain.endpoint(), Connections.endpoint(plain.body()));
         assertFalse(plain.body().has("credential"));
+        assertFalse(plain.body().has("headers"));
         assertNull(Connections.endpoint(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("connector", "CSV")));
     }
 
