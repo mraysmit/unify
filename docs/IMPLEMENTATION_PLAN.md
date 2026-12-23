@@ -80,6 +80,7 @@ Unify, Unify Query Studio and annper share this target. Each product builds, dep
 
 | Area | Common decision |
 | --- | --- |
+| Look, feel and usability | Identical in every product, and all follow Unify. Use one theme and the same controls, layout conventions, states, keyboard behaviour and wording. Someone who can use one product can use the others. No product-specific exceptions. |
 | Prototype preservation | Keep each original prototype and its supporting files intact as a read-only reference. Build and test production functionality independently. Exclude prototype files from production dependencies, builds and deployment. |
 | Architecture | One modular Java application per product. A headless Java core owns rules, policy and transactions. A separate Java HTTP API calls public use cases. The browser handles interaction and presentation. Only the composition root selects concrete adapters. Workers call the same use cases. |
 | Java and hosting | Java 25, Maven multi-module build, Quarkus in JVM mode, CDI for wiring, Quarkus REST with Jackson, Quarkus OIDC and SmallRye Health. Keep framework dependencies outside domain logic. |
@@ -90,14 +91,14 @@ Unify, Unify Query Studio and annper share this target. Each product builds, dep
 | Build | Maven installs pinned Node.js and npm with `frontend-maven-plugin`, runs `npm ci`, generates types, checks the contract, runs strict type checking and ESLint, tests and packages Vite assets. Ship the UI with Quarkus. No Node.js runtime in production. |
 | Verification | JUnit and Quarkus tests, real databases and protocol fixtures, Vitest, React Testing Library, Java Playwright and axe-core. Verify desktop keyboard use and 200% zoom. Use no mocking framework. Require at least 80% branch coverage separately for frontend API and state code and retain stricter existing gates. |
 
-Start qualification with Query Studio's Quarkus 4.0.1 BOM and the PeeGeeQ Cache frontend toolchain as reference points. Pin the same tested versions in each product's Maven configuration and npm lockfile. Compare resolved versions at release time. Record any exception with its reason, owner, evidence and review date. Preserve product-specific workflows, themes and provider contracts.
+Start qualification with Query Studio's Quarkus 4.0.1 BOM and the PeeGeeQ Cache frontend toolchain as reference points. Pin the same tested versions in each product's Maven configuration and npm lockfile. Compare resolved versions at release time. Record any exception with its reason, owner, evidence and review date. Preserve product-specific workflows and provider contracts. Look, feel and usability are not product-specific, and the exception process does not apply to them.
 
 ### Adoption across the three projects
 
 | Product | Starting point on 21 December 2026 | Next evidence required |
 | --- | --- | --- |
 | Unify | Java 25, Quarkus 4.0.1, PostgreSQL 19 and the React Workbench share one application lifecycle. The Workbench and Java client support typed CSV stages with SQLite and DuckDB. | Extend the [holdings comparison](#p04-processing-evidence) to the connector and resource matrix before enabling automatic selection. |
-| Unify Query Studio | Java 25 and Quarkus already run behind the two designer themes. The browser still uses native JavaScript modules. | Migrate the shared File menu first. Preserve both themes and the existing coverage requirements. Verify save and reopen after a lost response through Java, HTTP and the packaged UI. |
+| Unify Query Studio | Java 25 and Quarkus already run behind both designer pages. The browser still uses native JavaScript modules. | Move the UI to the shared stack and controls with Unify's look, feel and usability. `/unify.html` is the page for users. Keep the Access-styled page working and preserve the existing coverage requirements. Verify save and reopen after a lost response through Java, HTTP and the packaged UI. |
 | annper | The working plan is at Phase 0. The prototype and Node/SQLite experiment are separate from the production build. | Qualify the common stack at Gate C for both Workspace and Studio. Keep the approved server-side OIDC session and provider-neutral architecture. Record D-001 and D-008 through the controlled decision process. |
 
 Keep each product's identity contract explicit. Unify validates bearer tokens, Query Studio supports its existing browser and bearer identities, and annper keeps identity tokens on the server. Share OIDC integration conventions while testing each product's session, expiry and permission rules.
