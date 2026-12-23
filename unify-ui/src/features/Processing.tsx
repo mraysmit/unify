@@ -1,6 +1,13 @@
-import { StageEditor, type EditorTools } from './StageEditor'
 import { Button } from 'antd'
-import { formats, recipe, type Design, type Inspection, type Recipe } from '../api/configuration'
+import { CopyOutlined, DeleteOutlined, InfoCircleOutlined } from './icons'
+import { formats, recipe, type Design, type Draft, type Inspection, type Recipe } from '../api/configuration'
+import { connectorFor } from './Connections'
+import { EditorPage } from './Controls'
+import type { EditorTools } from './StageEditor'
+
+export const stageNames: Record<Recipe['stages'][number]['kind'], string> = {
+  SQL: 'SQL query', TRANSFORMATION: 'Transform', JOIN: 'Join', VALIDATION: 'Validation', OUTPUT: 'Output',
+}
 
 export function processing(text: string) {
   if (!text.trim()) return undefined
@@ -13,10 +20,15 @@ export function processing(text: string) {
   }
 }
 
+/** The source fields behind a result field. */
+export function originsOf(field: Inspection['columns'][number]) {
+  return field.origins.map(o => o.alias + ' v' + o.version + ' / ' + o.column).join(', ') || 'Derived expression'
+}
+
 export function Origins({ columns }: Pick<Inspection, 'columns'>) {
   return <dl className="origins">{columns.map(field => <div key={field.name}>
     <dt>{field.name} · {field.type}{field.nullable ? ' · nullable' : ''}</dt>
-    <dd>{field.origins.map(o => o.alias + ' v' + o.version + ' / ' + o.column).join(', ') || 'Calculated'}</dd>
+    <dd>{originsOf(field)}</dd>
   </div>)}</dl>
 }
 
@@ -29,57 +41,67 @@ export function exampleRecipe(id: string, version: number, format = 'CSV'): Reci
 }
 
 interface Props {
-  tools: EditorTools
-  design: Design
+  tools: Pick<EditorTools, 'held' | 'run' | 'compose'>
+  edit: Draft
+  name: (next: Partial<Design>) => void
   text: string
   change: (text: string) => void
   busy: boolean
-  inspection?: Inspection
-  check: (value: Recipe) => void
+  place: string
+  apply: () => void
+  close: () => void
+  copy?: () => void
+  discard?: () => void
 }
 
-export function Processing({ tools, design, text, change, busy, inspection, check }: Props) {
+/** The output format of a typed pipeline. A connection is kept only while its type still suits the format. */
+export function OutputFormat({ recipe: valid, busy, update }: { recipe: Recipe, busy: boolean, update: (value: Recipe) => void }) {
+  return <label>Output format
+    <select value={valid.output?.format ?? 'CSV'} disabled={busy} onChange={e => {
+      const format = formats.find(f => f === e.target.value)
+      if (format) update({ ...valid, output: { format }, outputConnection:
+        connectorFor(format) === connectorFor(valid.output?.format) ? valid.outputConnection : undefined })
+    }}>
+      {formats.filter(f => f !== 'HTTP_JSON').map(f => <option key={f}>{f}</option>)}
+    </select>
+  </label>
+}
+
+/** The whole pipeline on one page: its name, how its stages connect, and the definition as text. */
+export function PipelineSettings({ tools, edit, name, text, change, busy, place, apply, close, copy, discard }: Props) {
   const current = processing(text)
   const valid = current && typeof current !== 'string' ? current : undefined
-  const update = (value: Recipe) => change(JSON.stringify(value, null, 2))
-  function example() {
-    if (!design.readerId || !design.readerVersion) return
-    update(exampleRecipe(design.readerId, design.readerVersion))
+  const { design } = edit
+  /** The definition text shows form edits only after Java has written them. */
+  function write() {
+    if (tools.held()) void tools.run(async () => { await tools.compose() })
   }
-  return <details id="processing" className="processing">
-    <summary>Processing · {valid?.engine === 'duckdb' ? 'DuckDB' : 'SQLite'}</summary>
-    <p>Leave this blank to copy CSV as text. For typed stages, start with the two-column example and match its fields to your header.</p>
-    <div className="toolbar">
-      {!text && <Button disabled={busy || !design.readerId} onClick={example}>Use id and name example</Button>}
-      {valid && <label>Execution engine
-        <select value={valid.engine} disabled={busy}
-          onChange={e => update({ ...valid, engine: e.target.value === 'duckdb' ? 'duckdb' : 'sqlite' })}>
-          <option value="sqlite">SQLite</option><option value="duckdb">DuckDB</option>
-        </select>
-      </label>}
-      {valid && <label>Output format
-        <select value={valid.output?.format ?? 'CSV'} disabled={busy} onChange={e => {
-          const format = formats.find(f => f === e.target.value)
-          if (format) update({ ...valid, output: { format } })
-        }}>
-          {formats.filter(f => f !== 'HTTP_JSON').map(f => <option key={f}>{f}</option>)}
-        </select>
-      </label>}
+  return <EditorPage title="Configure pipeline" about="settings" subtitle={place} busy={busy} submit={apply} close={close} back="Back to Workbench" save="Apply to draft"
+    badge={<span className="badge">{edit.baseVersion ? 'v' + edit.baseVersion : 'New'}</span>}>
+    <div className="fields">
+      <label>Pipeline name<input required maxLength={100} value={design.name} disabled={busy || edit.baseVersion > 0}
+        onChange={e => name({ name: e.target.value })} /></label>
+      <label>Description<textarea rows={2} maxLength={2000} disabled={busy} value={design.description}
+        onChange={e => name({ description: e.target.value })} /></label>
     </div>
-    {valid?.output?.replace && <p role="alert">Execution replaces the existing output file.</p>}
-    {valid && <StageEditor value={valid} busy={busy} update={update} tools={tools} />}
-    <details open={!!text && !valid}><summary>Advanced definition</summary>
-    <label>Processing definition
-      <textarea spellCheck={false} rows={12} value={text} disabled={busy} onChange={e => change(e.target.value)} />
-    </label></details>
-    {typeof current === 'string' && <p role="alert">{current}</p>}
     {valid && <>
-      <p>{valid.stages.length + 1} stages · Preview up to five rows per input · Destination unchanged</p>
-      <Button disabled={busy} onClick={() => check(valid)}>Check plan</Button>
-      {inspection && <>
-        <p role="status">Plan checked · {inspection.shape}</p>
-        <Origins columns={inspection.columns} />
-      </>}
+      <div className="tableWrap framed listing"><table>
+        <thead><tr><th scope="col">Stage</th><th scope="col">Kind</th><th scope="col">Input</th><th scope="col">Named result</th></tr></thead>
+        <tbody>{valid.bindings.map(b => <tr key={b.alias}><td>{b.alias}</td><td>Source</td><td>{b.source?.format ?? 'CSV'} reader · v{b.version}</td><td><code>{b.alias}</code></td></tr>)}
+          {valid.stages.map((s, i) => <tr key={i}><td>{s.name}</td><td>{stageNames[s.kind]}</td>
+            <td>{s.inputs.join(' + ')}</td><td><code>{s.name}</code></td></tr>)}</tbody>
+      </table></div>
+      <p>Each stage can read the declared inputs and earlier results. Add and edit stages in the Workbench.</p>
     </>}
-  </details>
+    {!text && <p className="notice"><InfoCircleOutlined /><span>This pipeline copies its input as text. Choose typed stages in the Workbench to check and change fields.</span></p>}
+    <details open={!!text && !valid} onToggle={e => { if (e.currentTarget.open) write() }}><summary>Advanced definition</summary>
+      <label>Processing definition
+        <textarea spellCheck={false} rows={12} value={text} disabled={busy} onFocus={write} onChange={e => change(e.target.value)} />
+      </label></details>
+    {typeof current === 'string' && <p className="failure" role="alert">{current}</p>}
+    {(copy || discard) && <div className="row">
+      {copy && <Button icon={<CopyOutlined />} disabled={busy} onClick={copy}>Copy pipeline</Button>}
+      {discard && <Button danger icon={<DeleteOutlined />} disabled={busy} onClick={discard}>Discard draft</Button>}
+    </div>}
+  </EditorPage>
 }

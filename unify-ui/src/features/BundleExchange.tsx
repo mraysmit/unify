@@ -15,9 +15,10 @@ interface Props {
   busy: boolean
   run: (action: () => Promise<void>) => Promise<void>
   imported: (count: number) => void
+  close: () => void
 }
 
-export function BundleExchange({ client, scope, signal, busy, run, imported }: Props) {
+export function BundleExchange({ client, scope, signal, busy, run, imported, close }: Props) {
   const [bundle, setBundle] = useState<Bundle>()
   const [names, setNames] = useState<Record<string, string>>({})
   const [conflicts, setConflicts] = useState<string[]>([])
@@ -29,8 +30,9 @@ export function BundleExchange({ client, scope, signal, busy, run, imported }: P
     setConflicts(result.conflicts)
     setReady(result.conflicts.length === 0)
   }
-  return <details>
-    <summary>Import bundle</summary>
+  return <section className="card" aria-labelledby="bundle-title">
+    <div className="cardHead"><h2 id="bundle-title">Import bundle</h2><Button size="small" onClick={close}>Close import</Button></div>
+    <div className="cardBody">
     <p>Inspect a UTF-8 JSON file up to 2 MiB. Import creates new definitions in this namespace.</p>
     <label>Bundle file<input type="file" accept=".json" disabled={busy} onChange={e => {
       const file = e.target.files?.[0]
@@ -48,9 +50,9 @@ export function BundleExchange({ client, scope, signal, busy, run, imported }: P
         await inspect(value, {})
       })
     }} /></label>
-    {invalid && <p role="alert">Check the bundle size, encoding and format version.</p>}
+    {invalid && <p className="failure" role="alert">Check the bundle size, encoding and format version.</p>}
     {bundle && <>
-      <ul>{bundle.resources.map(r => <li key={r.pin.id + '/' + r.pin.version}>
+      <ul className="plain">{bundle.resources.map(r => <li key={r.pin.id + '/' + r.pin.version}>
         {r.kind} · {names[r.pin.id] ?? r.name} · v{r.pin.version}
       </li>)}</ul>
       {conflicts.map(id => <label key={id}>New name for {bundle.resources.find(r => r.pin.id === id)?.name}
@@ -68,5 +70,6 @@ export function BundleExchange({ client, scope, signal, busy, run, imported }: P
         <Button disabled={busy || conflicts.some(id => !names[id]?.trim())}
           onClick={() => run(() => inspect(bundle, names))}>Check names</Button>}
     </>}
-  </details>
+    </div>
+  </section>
 }

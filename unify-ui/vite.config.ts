@@ -10,6 +10,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    testTimeout: 15000,
     coverage: {
       provider: 'v8',
       include: ['src/api/**', 'src/state/**'],

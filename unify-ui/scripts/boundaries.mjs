@@ -23,7 +23,7 @@ inspect('../unify-api/src/main/java', (name, code) => {
   if (/import (java\.sql|javax\.sql|dev\.mars\.jtable\.(?!host\.|definitions\.))/.test(code))
     throw Error('Direct infrastructure access in ' + name)
 })
-inspect('../unify-host/src/main/java', (name, code) => {
-  if (/import (io\.quarkus|jakarta\.ws|jakarta\.enterprise|dev\.mars\.unify)/.test(code))
-    throw Error('Host must run headlessly — ' + name)
+inspect('../unify-core/src/main/java', (name, code) => {
+  if (/import (?:static )?(io\.quarkus|jakarta\.ws|jakarta\.enterprise|dev\.mars\.unify|dev\.mars\.jtable\.engine\.)/.test(code))
+    throw Error('Core must run without the server or concrete engines — ' + name)
 })

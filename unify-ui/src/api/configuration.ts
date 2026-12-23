@@ -17,13 +17,26 @@ const context = z.object({
   organisation: structure, namespace: structure, workspace: structure,
   layout: preference.shape.layout, preferenceRevision: z.number(), manageOrganisation: z.boolean(),
 }) satisfies z.ZodType<Schema['Context']>
+const text = z.string().nullish()
+const endpoint = z.object({
+  connector: z.string(), usage: z.string(), location: z.string(), credential: text,
+  connectTimeoutMs: z.number().nullish(), readTimeoutMs: z.number().nullish(),
+})
+export type Endpoint = z.infer<typeof endpoint>
 const entry = z.object({
   id: z.uuid(), kind: z.string(), name: z.string(), description: z.string(),
-  version: z.number(), category: z.string().nullish(), connector: z.string().nullish(),
+  version: z.number(), category: z.string().nullish(), connector: z.string().nullish(), endpoint: endpoint.nullish(),
 })
-const page = z.object({ entries: z.array(entry), next: z.string().nullish(), total: z.number() })
-const logical = z.enum(['STRING', 'INT32', 'DOUBLE', 'BOOLEAN', 'DATE', 'TIME', 'LOCAL_DATETIME'])
+const page = z.object({ entries: z.array(entry.extend({ revision: z.number() })), next: z.string().nullish(), total: z.number() })
+export const types = ['STRING', 'INT32', 'DOUBLE', 'BOOLEAN', 'DATE', 'TIME', 'LOCAL_DATETIME'] as const
+const logical = z.enum(types)
 const field = z.strictObject({ name: z.string(), type: logical, nullable: z.boolean() })
+const pin = z.strictObject({ id: z.uuid(), version: z.int().positive() })
+/** A saved connection and what to use there: a file, a table, or a request path and query. */
+const choice = pin.extend({ resource: text })
+export type ConnectionPin = z.infer<typeof choice>
+export const connectors = ['FILE', 'H2', 'SQLITE', 'HTTP_JSON'] as const
+export type ConnectionSettings = { name: string, description: string, endpoint: Endpoint }
 export const formats = ['CSV', 'JSON', 'XML', 'H2', 'SQLITE', 'HTTP_JSON'] as const
 const connector = z.strictObject({
   format: z.enum(formats), first: z.int().nullish(), last: z.int().nullish(), headerRecord: z.int().nullish(),
@@ -34,21 +47,46 @@ const connector = z.strictObject({
 })
 const binding = z.strictObject({
   alias: z.string(), providerId: z.uuid(), version: z.number().int().positive(), fields: z.array(field), source: connector.nullish(),
+  connection: choice.nullish(),
 })
 const stage = z.strictObject({
   kind: z.enum(['TRANSFORMATION', 'JOIN', 'SQL', 'VALIDATION', 'OUTPUT']),
   name: z.string(), inputs: z.array(z.string()), statement: z.string(),
   rejectInvalid: z.boolean().default(false), viewId: z.uuid().nullish(), viewVersion: z.number().int().nullish(),
+  parameters: z.array(z.strictObject({ name: z.string(), type: logical, value: z.string().nullish() })).nullish(),
+  relationship: z.enum(['ONE_TO_ONE', 'ONE_TO_MANY', 'MANY_TO_ONE']).nullish(),
 })
+const form = z.object({
+  join: z.enum(['INNER', 'LEFT', 'RIGHT', 'FULL']).nullish(), left: z.string().nullish(), right: z.string().nullish(),
+  keys: z.array(z.object({ left: z.string(), right: z.string() })).nullish(),
+  fields: z.array(z.object({
+    name: z.string(), input: z.string().nullish(), column: z.string().nullish(), expression: z.string().nullish(),
+    operations: z.array(z.object({
+      kind: z.enum(['TRIM', 'LOWER', 'UPPER', 'EMPTY_TO_NULL', 'TO_DOUBLE', 'DEFAULT']), value: z.string().nullish(),
+    })).nullish(),
+  })).nullish(),
+  rules: z.array(z.object({
+    kind: z.enum(['REQUIRED', 'NOT_EMPTY', 'MIN', 'MAX', 'MIN_LENGTH', 'MAX_LENGTH', 'ONE_OF', 'EXPRESSION']),
+    column: z.string().nullish(), values: z.array(z.string()).nullish(),
+  })).nullish(),
+  filter: z.string().nullish(), order: z.string().nullish(),
+})
+const outline = z.object({ datasets: z.array(z.object({ alias: z.string(), fields: z.array(field) })), form: form.nullish(),
+  result: z.array(field).nullish(), problem: z.string().nullish() })
+const composed = z.object({ statement: z.string(), inputs: z.array(z.string()), form: form.nullish() })
+export type StageForm = z.infer<typeof form>
+export type Outline = z.infer<typeof outline>
 export const recipe = z.strictObject({
   engine: z.enum(['sqlite', 'duckdb']), bindings: z.array(binding), stages: z.array(stage), output: connector.nullish(),
+  outputConnection: choice.nullish(),
 })
 export type Recipe = z.infer<typeof recipe>
-const pin = z.strictObject({ id: z.uuid(), version: z.int().positive() })
+type Composition = { recipe: Recipe, position: number, kind: Recipe['stages'][number]['kind'], inputs: string[], form?: StageForm }
 export const bundleFile = z.strictObject({
   formatVersion: z.literal(1), root: pin, resources: z.array(z.strictObject({
     pin, kind: z.string(), name: z.string(), description: z.string(), category: z.string(),
     connector: z.string(), recipe: recipe.nullish(), viewIndex: z.int().nullish(), dependencies: z.array(pin),
+    endpoint: endpoint.nullish(),
   })).min(1).max(256),
 })
 export type Bundle = z.infer<typeof bundleFile>
@@ -66,8 +104,17 @@ const draft = z.object({
   subject: z.string(), revision: z.number(), baseVersion: z.number(), dirty: z.boolean(), design,
 })
 const version = entry.extend({ recipe: recipe.nullish(), createdBy: z.string(), createdAt: z.string() })
+/** Record numbers count from 1 in the sample and leave out the header. */
+const sourceRecords = z.array(z.object({ alias: z.string(), records: z.array(z.int()) }))
+const previewIssue = z.object({ severity: z.enum(['ERROR', 'WARNING']), stage: text, message: z.string(), records: sourceRecords })
+export type PreviewIssue = z.infer<typeof previewIssue>
+const cells = z.array(z.array(z.string().nullable()))
 const sample = z.object({
-  columns: z.array(z.string()), rows: z.array(z.array(z.string().nullable())),
+  sources: z.array(z.object({ alias: z.string(), columns: z.array(z.string()), rows: cells, records: z.array(z.int()), capped: z.boolean() })),
+  origins: z.array(z.object({ sources: sourceRecords, partial: z.boolean() })), issues: z.array(previewIssue),
+  joins: z.array(z.object({ stage: z.string(), left: z.string(), leftRecords: z.int(), leftUnmatched: z.int(),
+    right: z.string(), rightRecords: z.int(), rightUnmatched: z.int(), reported: z.int() })),
+  columns: z.array(z.string()), rows: cells,
   engine: z.string().optional(), lineage: lineage.optional(), stageRows: z.record(z.string(), z.number()).optional(),
   limit: z.number(), limitReached: z.boolean(), csv: z.string().nullish(),
   format: z.string().optional(), prepared: z.string().nullish(), skipped: z.number().optional(), engineVersion: z.string(),
@@ -79,14 +126,16 @@ const run = z.object({
   actor: z.string(), status: z.enum(['QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'ABANDONED']),
   cancelRequested: z.boolean(), destination: z.enum(['NOT_STARTED', 'COMMITTED', 'UNKNOWN']),
   engine: z.string(), engineVersion: z.string().nullish(), recordsRead: z.number(), recordsWritten: z.number(),
-  outputFormat: z.string().optional(), skipped: z.number().optional(), replaces: z.boolean().optional(), phase: z.string().nullish(),
+  outputFormat: z.string().optional(), skipped: z.number().optional(), replaces: z.boolean().optional(), phase: z.string().nullish(), outputName: text,
   rejected: z.number(), issue: z.string().nullish(), submittedAt: z.string(), startedAt: z.string().nullish(), endedAt: z.string().nullish(),
 })
 export type Run = z.infer<typeof run>
 export type Sample = z.infer<typeof sample>
 export type Submission = Required<Schema['ExecutionInput']>
-const problem = z.object({ title: z.string(), code: z.string(), correlationId: z.uuid() })
-const progress = z.object({ phase: z.string(), read: z.number(), written: z.number() })
+const problem = z.object({ title: z.string(), code: z.string(), correlationId: z.uuid(),
+  issues: z.array(z.object({ location: z.string(), message: z.string() })).nullish() })
+/** The stage being worked on, and how many sources and stages are complete. */
+const progress = z.object({ phase: z.string(), stage: text, completed: z.int(), total: z.int(), read: z.number(), written: z.number() })
 export type Progress = z.infer<typeof progress>
 const previewEvent = z.union([z.object({ progress }), z.object({ preview }),
   z.object({ problem: problem.extend({ status: z.number() }) })])
@@ -104,6 +153,19 @@ export class RequestFailure extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
+/** The sample stopped at a source or stage. The results card shows the issues beside the pipeline. */
+export class PreviewFailure extends RequestFailure {
+  constructor(status: number, message: string, readonly issues: PreviewIssue[]) { super(status, message) }
+}
+
+function refused(status: number, value?: z.infer<typeof problem>) {
+  if (value?.code === 'invalid-sample' && value.issues?.length) {
+    return new PreviewFailure(status, value.title, value.issues.map(({ location, message }) =>
+      ({ severity: 'ERROR', stage: location === 'sample' ? null : location, message, records: [] })))
+  }
+  return new RequestFailure(status, value?.title ?? 'Unable to complete the request.')
+}
+
 export function configuration(authorize: () => string, lostAccess: (status: number) => void) {
   async function send<T>(parser: z.ZodType<T>, path: string, signal: AbortSignal,
                          method = 'GET', payload?: unknown, revision?: number) {
@@ -117,8 +179,7 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
     signal.throwIfAborted()
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) lostAccess(response.status)
-      const failure = problem.safeParse(body)
-      throw new RequestFailure(response.status, failure.data?.title ?? 'Unable to complete the request.')
+      throw refused(response.status, problem.safeParse(body).data)
     }
     return parser.parse(body)
   }
@@ -167,6 +228,23 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
     connection: (s: Scope, id: string, version: number, mode: 'validate' | 'test' | 'get', signal: AbortSignal) =>
       send(probe, root(s) + '/providers/' + id + '/versions/' + version +
         '/connection?live=' + (mode !== 'validate') + '&get=' + (mode === 'get'), signal, 'POST'),
+    async connections(s: Scope, signal: AbortSignal) {
+      const entries: Page['entries'] = []
+      let cursor: string | null | undefined
+      do {
+        const query = new URLSearchParams({ kind: 'CONNECTION', limit: '200' })
+        if (cursor) query.set('cursor', cursor)
+        const result = await send(page, root(s) + '/definitions?' + query, signal)
+        entries.push(...result.entries)
+        cursor = result.next
+      } while (cursor)
+      return entries
+    },
+    checkConnection: (s: Scope, settings: ConnectionSettings, mode: 'validate' | 'test' | 'get', signal: AbortSignal) =>
+      send(probe, root(s) + '/connections/check?live=' + (mode !== 'validate') + '&get=' + (mode === 'get'), signal, 'POST', settings),
+    saveConnection: (s: Scope, settings: ConnectionSettings, signal: AbortSignal, existing?: ConnectionPin) =>
+      existing ? send(version, root(s) + '/connections/' + existing.id, signal, 'PUT', settings, existing.version)
+        : send(version, root(s) + '/connections', signal, 'POST', settings),
     contexts: (signal: AbortSignal) => send(z.array(context).min(1), 'contexts', signal),
     listing: (s: Listing, signal: AbortSignal) => {
       const query = new URLSearchParams({ q: s.q, kind: s.kind, limit: '24', category: s.category })
@@ -179,6 +257,8 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
       send(structure, 'orgs/' + org + '/structure', signal, 'POST', input),
     register: (s: Scope, input: Schema['ProviderInput'], signal: AbortSignal) =>
       send(version, root(s) + '/providers', signal, 'POST', input),
+    revise: (s: Scope, id: string, revision: number, input: Schema['ProviderInput'], signal: AbortSignal) =>
+      send(version, root(s) + '/providers/' + id, signal, 'PUT', input, revision),
     drafts: (s: Selection, signal: AbortSignal) => send(z.array(draft), workspace(s) + '/drafts', signal),
     open: (s: Selection, key: string, signal: AbortSignal) => send(draft, subject(s, key), signal),
     apply: (s: Selection, edit: Draft, signal: AbortSignal, sample?: string) =>
@@ -190,6 +270,10 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
     rewire: (s: Scope, value: Recipe, stage: string, before: string, after: string, signal: AbortSignal) =>
       send(z.object({ after: z.string() }), root(s) + '/plans/rename', signal, 'POST',
         { recipe: value, stage, before, after }),
+    outline: (s: Scope, value: Recipe, position: number, signal: AbortSignal) =>
+      send(outline, root(s) + '/plans/outline', signal, 'POST', { recipe: value, position }),
+    compose: (s: Scope, input: Composition, signal: AbortSignal) =>
+      send(composed, root(s) + '/plans/compose', signal, 'POST', input),
     lesson: (s: Scope, signal: AbortSignal, csv?: string) =>
       send(z.object({ csv: z.string(), preview: sample }), root(s) + '/lessons/holdings', signal, 'POST', { csv }),
     rename: (s: Scope, value: Recipe, before: string, after: string, signal: AbortSignal) =>
@@ -225,22 +309,25 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
         if (value.id !== id) throw Error('Unexpected run')
         receive(value)
       }),
-    async previewEvents(s: Selection, edit: Draft, signal: AbortSignal, sample: string, target: string | undefined,
+    /** The caller chooses the ID, so that it can cancel before the first event arrives. */
+    async previewEvents(s: Selection, edit: Draft, signal: AbortSignal, input: { id: string, sample: string, target?: string },
                         receive: (event: Progress) => void) {
       let result: Sample | undefined
       await stream(workspace(s) + '/preview-events', signal, data => {
         const event = previewEvent.parse(data)
         if ('problem' in event) {
-          const { status, title } = event.problem
+          const { status } = event.problem
           if (status === 401 || status === 403) lostAccess(status)
-          throw new RequestFailure(status, title)
+          throw refused(status, event.problem)
         }
         if ('preview' in event) result = event.preview.sample
         else receive(event.progress)
-      }, { subject: edit.subject, revision: edit.revision, sample, target })
+      }, { subject: edit.subject, revision: edit.revision, ...input } satisfies Schema['StagePreview'])
       if (!result) throw Error('Incomplete preview')
       return result
     },
+    cancelPreview: (s: Selection, id: string, signal: AbortSignal) =>
+      send(z.null(), workspace(s) + '/previews/' + id + '/cancel', signal, 'POST'),
     discard: (s: Selection, edit: Draft, signal: AbortSignal) =>
       send(draft, subject(s, edit.subject), signal, 'DELETE', undefined, edit.revision),
   }

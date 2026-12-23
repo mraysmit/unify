@@ -10,7 +10,7 @@ export function BindingSamples({ recipe, text, disabled, change }: Props) {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error()
       current = parsed as Record<string, unknown>
     } catch {
-      return <p role="alert">Correct or clear the combined sample JSON to edit one input at a time.</p>
+      return <p className="failure" role="alert">Correct or clear the combined sample JSON to edit one input at a time.</p>
     }
   }
   function sample(alias: string) {

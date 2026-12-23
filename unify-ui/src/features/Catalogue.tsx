@@ -1,106 +1,177 @@
-import { useWorkspace } from '../state/workspace'
-import { Versions } from './Versions'
 import { Button } from 'antd'
+import {
+  CodeOutlined, DatabaseOutlined, DownOutlined, ExportOutlined, EyeOutlined, FolderOutlined, InfoCircleOutlined, LinkOutlined,
+  PartitionOutlined, PlayCircleOutlined, PlusOutlined, UploadOutlined,
+} from './icons'
 import { useState } from 'react'
-import type { Context, Page, Selection } from '../api/configuration'
-import type { Workbench } from '../store/api/workbench'
+import type { Context, Draft } from '../api/configuration'
+import { Choices, PageHeading, SearchField } from './Controls'
+import { HelpTip } from './HelpTip'
+import { LayoutSwitch, Outcome, Pager, useEntries, type Entry, type Source } from './Listing'
+import { kinds } from './Navigator'
 
-type Entry = Page['entries'][number]
-interface Props {
-  workbench: Workbench
-  scope: Selection
-  layout: Context['layout']
-  setLayout: (layout: Context['layout']) => void
-  blocked: boolean
-  locked: boolean
-  bind?: (entry: Entry) => void
-  signal: AbortSignal
-  run: (task: () => Promise<void>) => Promise<void>
-  published?: (message: string) => void
-  active?: string
-  download?: (entry: Entry) => void
-  probe?: (entry: Entry, mode: 'validate' | 'test' | 'get') => void
-  execute?: (entry: Entry) => void
-  start?: (entry: Entry) => void
-  open: (key: string) => void
-  refresh: number
+type Layout = { layout: Context['layout'], setLayout: (layout: Context['layout']) => void }
+type Common = Source & { blocked: boolean, inspect: (entry: Entry) => void }
+
+export function iconFor(kind: string) {
+  return kind === 'WRITER_PROVIDER' ? <UploadOutlined /> : kind === 'VIEW' ? <CodeOutlined /> : kind === 'PIPELINE' ? <PartitionOutlined />
+    : kind === 'CONNECTION' ? <LinkOutlined /> : <DatabaseOutlined />
 }
 
-export function Catalogue({ workbench, scope, layout, setLayout, blocked, locked, bind, signal, run, published, active, start, download, probe, execute, open, refresh }: Props) {
-  const key = [scope.org, scope.ns, scope.ws].join('/')
-  const { panels, panel } = useWorkspace()
-  const state = panels[key]
-  const q = state?.search ?? ''
-  const filter = state?.filter ?? (execute && !start ? 'PIPELINE' : '')
-  const collapsed = state?.collapsed ?? []
-  const search = (value: string) => panel(key, { search: value })
-  const setFilter = (value: string) => panel(key, { filter: value })
-  const [history, setHistory] = useState<string[]>([])
-  const request = { ...scope, catalogue: !['PIPELINE', 'VIEW'].includes(filter), q, cursor: history.at(-1) ?? '',
-    kind: filter, category: '', refresh }
-  const { currentData, error, refetch } = workbench.api.useListingQuery(request)
+type CatalogueProps = Common & Layout & {
+  context: Context, start?: (entry: Entry) => void, register?: () => void
+}
+
+export function CataloguePage({ context, layout, setLayout, blocked, inspect, start, register, ...source }: CatalogueProps) {
+  const entries = useEntries(source, 'catalogue')
+  const { data, q, collapsed } = entries
   const groups = new Map<string, Entry[]>()
-  for (const entry of currentData?.entries ?? []) {
-    const group = entry.category || 'Pipelines'
-    if (!groups.has(group)) groups.set(group, [])
-    groups.get(group)?.push(entry)
+  for (const entry of data?.entries ?? []) {
+    const group = entry.category || 'Other'
+    groups.set(group, [...groups.get(group) ?? [], entry])
   }
-  return <div className="catalogue">
-    <div className="toolbar">
-      <h2>Catalogue</h2>
-      {(['cards', 'list'] as const).map(mode =>
-        <Button key={mode} disabled={blocked} aria-pressed={layout === mode} onClick={() => setLayout(mode)}>
-          {mode === 'cards' ? 'Cards' : 'List'}
-        </Button>)}
+  const actions = (item: Entry) => <>
+    {start && item.kind === 'READER_PROVIDER' &&
+      <Button type="primary" disabled={blocked} aria-label={'Start pipeline from ' + item.name} onClick={() => start(item)}>Start pipeline</Button>}
+    <Button icon={<EyeOutlined />} disabled={blocked} aria-label={'Inspect ' + item.name} onClick={() => inspect(item)}>Inspect</Button>
+  </>
+  const mode = (item: Entry) => item.kind === 'WRITER_PROVIDER' ? <span className="badge amber">Write</span> : <span className="badge blue">Read</span>
+  return <>
+    <PageHeading title="Catalogue" about="catalogue" description={'Providers and views owned by namespace ' + context.namespace.name + '.'}>
+      {register && <Button type="primary" icon={<PlusOutlined />} disabled={blocked} onClick={register}>New reader</Button>}{register && <HelpTip about="newReader" />}
+    </PageHeading>
+    <p className="notice explanation"><InfoCircleOutlined /><span>Organisation: {context.organisation.name} · Namespace: {context.namespace.name}.
+      Categories such as Files group its entries.</span></p>
+    <div className="filterBar">
+      <Choices label="Show" value={entries.kind} change={entries.filter} disabled={blocked}
+        items={[['', 'All'], ['READER_PROVIDER', 'Read'], ['WRITER_PROVIDER', 'Write'], ['VIEW', 'Views']]} />
+      <LayoutSwitch layout={layout} blocked={blocked} change={setLayout} />
+      <SearchField label="Find providers or views" value={q} change={entries.search} disabled={blocked} />
     </div>
-    <div className="toolbar filters">
-      <label>Search catalogue<input id="catalogue-search" type="search" disabled={locked} value={q} maxLength={200}
-        onChange={e => { search(e.target.value); setHistory([]) }} /></label>
-      <label>Show<select disabled={locked} value={filter} onChange={e => { setFilter(e.target.value); setHistory([]) }}>
-        <option value="">All providers</option><option value="READER_PROVIDER">Readers</option>
-        <option value="WRITER_PROVIDER">Writers</option><option value="PIPELINE">Saved pipelines</option><option value="VIEW">Published views</option>
-      </select></label>
+    {data && <p className="hint" role="status">{data.total} matching {data.total === 1 ? 'entry' : 'entries'} in namespace {context.namespace.name}</p>}
+    <Outcome entries={entries} empty="This namespace has no readers yet. Add a connection, then register a reader." />
+    <div className="catalogue">{[...groups].map(([group, items]) => <details key={group} className="card category" open={!!q || !collapsed.includes(group)}>
+      <summary onClick={e => {
+        e.preventDefault()
+        if (!q) entries.collapse(collapsed.includes(group) ? collapsed.filter(s => s !== group) : [...collapsed, group])
+      }}><FolderOutlined /><h2>{group}</h2><span className="badge">{items.length} {items.length === 1 ? 'entry' : 'entries'}</span><DownOutlined /></summary>
+      {layout === 'cards' ? <div className="cards">{items.map(item => <article key={item.id} className="card">
+        <div className="cardTop"><span className={'glyph ' + item.kind}>{iconFor(item.kind)}</span><span className="badge">{item.connector ?? 'SQL'}</span></div>
+        <h3>{item.name}</h3>
+        <p>{item.description || 'No description.'}</p>
+        <div className="row"><span className="badge">{kinds[item.kind]}</span>{mode(item)}<span className="badge">v{item.version}</span></div>
+        <div className="cardActions">{actions(item)}</div>
+      </article>)}</div> : <div className="categoryList"><div className="tableWrap framed listing"><table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Connector</th><th scope="col">Version</th><th scope="col">Actions</th></tr></thead>
+        <tbody>{items.map(item => <tr key={item.id}><td><button type="button" className="linkButton" disabled={blocked} onClick={() => inspect(item)}>{item.name}</button>
+          <small>{item.description}</small></td><td>{kinds[item.kind]}</td><td>{item.connector ?? 'SQL'}</td><td>v{item.version}</td><td><div className="row">{actions(item)}</div></td></tr>)}</tbody>
+      </table></div></div>}
+    </details>)}</div>
+    <Pager entries={entries} blocked={blocked} />
+  </>
+}
+
+type ConnectionsProps = Common & Layout & { context: Context, create?: () => void, edit?: (entry: Entry) => void }
+
+export function ConnectionsPage({ context, layout, setLayout, blocked, inspect, create, edit, ...source }: ConnectionsProps) {
+  const entries = useEntries(source, 'connections', 'CONNECTION')
+  const { data } = entries
+  const actions = (item: Entry) => <>
+    <Button icon={<EyeOutlined />} disabled={blocked} aria-label={'Inspect connection ' + item.name} onClick={() => inspect(item)}>Inspect connection</Button>
+    {edit && <Button disabled={blocked} aria-label={'Edit connection ' + item.name} onClick={() => edit(item)}>Edit connection</Button>}
+  </>
+  return <>
+    <PageHeading title="Connections" about="connections" description="Manage endpoint settings and credential references independently of provider contracts.">
+      {create && <Button type="primary" icon={<PlusOutlined />} disabled={blocked} onClick={create}>New connection</Button>}{create && <HelpTip about="newConnection" />}
+    </PageHeading>
+    <div className="filterBar">
+      <span className="hint" role="status">{data ? data.total + (data.total === 1 ? ' connection' : ' connections') + ' in namespace ' + context.namespace.name : ''}</span>
+      <div className="row"><LayoutSwitch layout={layout} blocked={blocked} change={setLayout} />
+        <SearchField label="Search connections" value={entries.q} change={entries.search} disabled={blocked} /></div>
     </div>
-    {error ? <Button onClick={refetch}>Retry catalogue</Button> : !currentData ?
-      <p role="status">Searching…</p> : <>
-      <p role="status">{currentData.total} results · Page {history.length + 1}</p>
-      {!currentData.total && <p>No matches in this namespace. Try another filter or register a reader.</p>}
-      {[...groups].map(([group, items]) => <details key={group} open={!!q || !collapsed.includes(group)}>
-        <summary onClick={e => {
-          e.preventDefault()
-          if (!q) panel(key, { collapsed: collapsed.includes(group) ? collapsed.filter(s => s !== group) : [...collapsed, group] })
-        }}>{group} ({items.length})</summary>
-        <div className={layout}>
-          {items.map(item => <article key={item.id}>
-            <div><strong>{item.name}</strong>{active === 'pipeline:' + item.id && <small> · Open</small>}<div>{item.connector} {item.kind.toLowerCase().replace('_provider', '')} · v{item.version}</div>
-              {item.description && <p>{item.description}</p>}
-              <details><summary>Definition details</summary><code>{item.id}</code>
-                {probe && item.kind === 'READER_PROVIDER' && <div className="toolbar">
-                  <Button disabled={blocked} onClick={() => probe(item, 'validate')}>Validate format</Button>
-                  <Button disabled={blocked} onClick={() => probe(item, 'test')}>Test connection</Button>
-                  {item.connector === 'HTTP_JSON' && <Button disabled={blocked} onClick={() => probe(item, 'get')}>Test GET</Button>}
-                </div>}
-                {download && <Button disabled={blocked} onClick={() => download(item)}>Export bundle</Button>}
-                <Versions key={item.version} client={workbench.client} scope={scope} item={item}
-                  signal={signal} run={run} busy={blocked} published={published} />
-              </details>
-            </div>
-            {start && item.kind === 'READER_PROVIDER' &&
-              <Button disabled={blocked} onClick={() => start(item)}>Start pipeline</Button>}
-            {bind && item.kind === 'READER_PROVIDER' && <Button onClick={() => bind(item)}>Bind input</Button>}
-            {start && item.kind === 'PIPELINE' &&
-              <Button disabled={blocked} onClick={() => open('pipeline:' + item.id)}>Open pipeline</Button>}
-            {execute && item.kind === 'PIPELINE' &&
-              <Button type="primary" disabled={blocked} onClick={() => execute(item)}>Run version {item.version}</Button>}
-          </article>)}
-        </div>
-      </details>)}
-      <div className="toolbar">
-        <Button disabled={locked || !history.length} onClick={() => setHistory(history.slice(0, -1))}>Previous</Button>
-        <Button disabled={locked || !currentData.next} onClick={() => {
-          if (currentData.next) setHistory([...history, currentData.next])
-        }}>Next</Button>
-      </div>
-    </>}
-  </div>
+    <Outcome entries={entries} empty="No connections yet. Add one for the folder, database or web address your pipelines use." />
+    {!!data?.total && (layout === 'cards' ? <div className="cards large">{data.entries.map(item => <article key={item.id} className="card">
+      <div className="cardTop"><span className="glyph"><DatabaseOutlined /></span><span className="badge">{item.connector}</span></div>
+      <h2>{item.name}</h2>
+      <p>{item.description || 'No description.'}</p>
+      <dl className="pairs"><dt>Endpoint</dt><dd><code>{item.endpoint?.location}</code></dd>
+        <dt>Credential reference</dt><dd>{item.endpoint?.credential ?? 'None'}</dd></dl>
+      <div className="cardActions">{actions(item)}</div>
+    </article>)}</div> : <div className="card tableWrap listing"><table>
+      <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Endpoint</th><th scope="col">Credential reference</th><th scope="col">Actions</th></tr></thead>
+      <tbody>{data.entries.map(item => <tr key={item.id}><td><strong>{item.name}</strong><small>{item.description}</small></td><td>{item.connector}</td>
+        <td><code>{item.endpoint?.location}</code></td><td>{item.endpoint?.credential ?? 'None'}</td><td><div className="row">{actions(item)}</div></td></tr>)}</tbody>
+    </table></div>)}
+    <Pager entries={entries} blocked={blocked} />
+    <p className="note"><InfoCircleOutlined /> Connection definitions contain endpoint metadata and credential references. Data records and processing rules belong to their own scopes.</p>
+  </>
+}
+
+export function DefinitionsPage({ blocked, inspect, ...source }: Common) {
+  const entries = useEntries(source, 'definitions')
+  return <>
+    <PageHeading title="Definition library" about="definitions" description="Define once. Pin a version. Reuse it across sources and pipelines." />
+    <div className="filterBar">
+      <Choices label="Show" value={entries.kind} change={entries.filter} disabled={blocked} items={[['', 'All definitions'], ['PIPELINE', 'Pipelines'],
+        ['VIEW', 'SQL views'], ['READER_PROVIDER', 'Readers'], ['WRITER_PROVIDER', 'Writers'], ['CONNECTION', 'Connections']]} />
+      <SearchField label="Search definitions" value={entries.q} change={entries.search} disabled={blocked} />
+    </div>
+    <Outcome entries={entries} empty="No saved definitions of this kind yet." />
+    <div className="cards large">{entries.data?.entries.map(item => <article key={item.id} className="card pick">
+      <div className="cardTop"><span className={'glyph ' + item.kind}>{iconFor(item.kind)}</span><span className="badge">v{item.version}</span></div>
+      <h2><button type="button" disabled={blocked} onClick={() => inspect(item)}>{item.name}</button></h2>
+      <p>{item.description || 'No description.'}</p>
+      <small className="cardFoot">{kinds[item.kind] ?? item.kind}</small>
+    </article>)}</div>
+    <Pager entries={entries} blocked={blocked} />
+  </>
+}
+
+type PipelinesProps = Common & {
+  context: Context, active?: string, drafts: Draft[]
+  create?: () => void, open?: (subject: string) => void, resume?: (draft: Draft) => void
+  execute?: (entry: Entry) => void, download?: (entry: Entry) => void
+  /** The import panel, for people who can publish. */
+  exchange?: (close: () => void) => React.ReactNode
+}
+
+export function PipelinesPage({ context, active, drafts, blocked, inspect, create, open, resume, execute, download, exchange, ...source }: PipelinesProps) {
+  const entries = useEntries(source, 'pipelines', 'PIPELINE')
+  const [importing, setImporting] = useState(false)
+  const { data } = entries
+  const current = drafts.find(d => d.subject === active)
+  return <>
+    <PageHeading title="Pipelines" about="pipelines" description={'Saved in namespace ' + context.namespace.name + '.' +
+      (current ? ' ' + context.workspace.name + ' has “' + current.design.name + '” open in the Workbench.' : '')}>
+      {exchange && <Button icon={<UploadOutlined />} disabled={blocked} aria-expanded={importing} onClick={() => setImporting(!importing)}>Import bundle</Button>}{exchange && <HelpTip about="importing" />}
+      {create && <Button type="primary" icon={<PlusOutlined />} disabled={blocked} onClick={create}>New pipeline</Button>}{create && <HelpTip about="newPipeline" />}
+    </PageHeading>
+    {importing && exchange?.(() => setImporting(false))}
+    <div className="filterBar"><span className="hint" role="status">{data ? data.total + (data.total === 1 ? ' saved pipeline' : ' saved pipelines') : ''}</span>
+      <SearchField label="Search pipelines" value={entries.q} change={entries.search} disabled={blocked} /></div>
+    <Outcome entries={entries} empty="No saved pipelines yet. Start one from a reader in the Catalogue." />
+    {!!data?.total && <div className="card tableWrap listing pipelines"><table>
+      <thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Actions <HelpTip about="actions" /></th></tr></thead>
+      <tbody>{data.entries.map(item => <tr key={item.id}>
+        <td><strong>{item.name}</strong> {active === 'pipeline:' + item.id && <span className="badge blue">Open in Workbench</span>}<small>{item.description}</small></td>
+        <td><span className="badge">v{item.version}</span></td>
+        <td><div className="row">
+          <Button icon={<EyeOutlined />} disabled={blocked} aria-label={'View ' + item.name} onClick={() => inspect(item)}>View</Button>
+          {open && <Button type="primary" icon={<CodeOutlined />} disabled={blocked} aria-label={'Open ' + item.name}
+            onClick={() => open('pipeline:' + item.id)}>Open</Button>}
+          {execute && <Button icon={<PlayCircleOutlined />} disabled={blocked} aria-label={'Run saved version ' + item.version + ' of ' + item.name}
+            onClick={() => execute(item)}>Run saved version</Button>}
+          {download && <Button type="text" icon={<ExportOutlined />} disabled={blocked} aria-label={'Export bundle for ' + item.name}
+            onClick={() => download(item)}>Export bundle</Button>}
+        </div></td></tr>)}</tbody>
+    </table></div>}
+    <Pager entries={entries} blocked={blocked} />
+    {resume && !!drafts.length && <section className="card tableWrap listing pipelines" aria-labelledby="drafts-title">
+      <div className="cardHead"><h2 id="drafts-title">In this workspace</h2></div>
+      <table><thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
+        <tbody>{drafts.map(d => <tr key={d.subject}><td><strong>{d.design.name}</strong><small>{d.design.description}</small></td>
+          <td>{d.dirty ? <span className="badge amber">Draft</span> : <span className="badge">v{d.baseVersion}</span>}</td>
+          <td><Button disabled={blocked} aria-label={'Continue ' + d.design.name} onClick={() => resume(d)}>Continue</Button></td></tr>)}</tbody></table>
+    </section>}
+  </>
 }

@@ -1,6 +1,17 @@
 import { Button } from 'antd'
-import { useRef, useState } from 'react'
-import type { Recipe, Selection } from '../api/configuration'
+import {
+  ArrowDownOutlined, ArrowUpOutlined, CodeOutlined, DeleteOutlined, FileTextOutlined, FullscreenExitOutlined, FullscreenOutlined,
+  MergeCellsOutlined, PlusOutlined, SafetyCertificateOutlined, SlidersOutlined, UploadOutlined,
+} from './icons'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { types, type Outline, type Page, type Recipe, type Selection } from '../api/configuration'
+import { ConnectionPicker, withConnection, type ConnectionTarget } from './Connections'
+import { Dialog, Tabs } from './Controls'
+import { HelpTip } from './HelpTip'
+import { stageNames } from './Processing'
+import { adopt, ReaderVersion } from './Readers'
+import { StageFormEditor } from './StageForm'
+import { StageParameters } from './StageParameters'
 import type { Workbench } from '../store/api/workbench'
 
 type Stage = Recipe['stages'][number]
@@ -15,6 +26,16 @@ export type EditorTools = {
   select: (index: number) => void
   enlarged: boolean
   enlarge: (value: boolean) => void
+  /** Writes held form edits, applies the draft and returns the applied definition. A failure keeps every edit. */
+  settle: () => Promise<Recipe>
+  compose: () => Promise<unknown>
+  hold: (work: ((current: Recipe) => Promise<Recipe>) | undefined) => void
+  held: () => boolean
+  changed: boolean
+  epoch: number
+  refresh: number
+  connections: Page['entries']
+  connect: (target: ConnectionTarget, format: string | undefined, existing?: Page['entries'][number]) => void
 }
 
 function Fields({ source, update }: { source: Binding, update: (value: Binding) => void }) {
@@ -22,15 +43,13 @@ function Fields({ source, update }: { source: Binding, update: (value: Binding) 
     update({ ...source, fields: source.fields.map((f, i) => i === index ? { ...f, ...value } : f) })
   }
   return <>
-    <p><strong>{source.alias}</strong> · {source.source?.format ?? 'CSV'} · v{source.version}</p>
-    <code>{source.providerId}</code>
     {source.fields.map((field, index) => <div key={index} className="fieldRow">
       <label>Field {index + 1}<input value={field.name} onChange={e => patch(index, { name: e.target.value })} /></label>
       <label>Type<select value={field.type} onChange={e => patch(index, { type: e.target.value as Field['type'] })}>
-        {['STRING', 'INT32', 'DOUBLE', 'BOOLEAN', 'DATE', 'TIME', 'LOCAL_DATETIME'].map(t => <option key={t}>{t}</option>)}
+        {types.map(t => <option key={t}>{t}</option>)}
       </select></label>
-      <label>Null allowed<input type="checkbox" checked={field.nullable}
-        onChange={e => patch(index, { nullable: e.target.checked })} /></label>
+      <label className="inline"><input type="checkbox" checked={field.nullable}
+        onChange={e => patch(index, { nullable: e.target.checked })} />Null allowed</label>
       <Button disabled={source.fields.length === 1} onClick={() =>
         update({ ...source, fields: source.fields.filter((_, i) => i !== index) })}>Remove field</Button>
     </div>)}
@@ -39,13 +58,13 @@ function Fields({ source, update }: { source: Binding, update: (value: Binding) 
   </>
 }
 
-function SqlEditor({ value, change, sources, bindings }: {
-  value: string, change: (text: string) => void, sources: string[], bindings: Binding[]
+function SqlEditor({ value, change, datasets }: {
+  value: string, change: (text: string) => void, datasets: Outline['datasets']
 }) {
   const editor = useRef<HTMLTextAreaElement>(null)
   const overlay = useRef<HTMLPreElement>(null)
   const gutter = useRef<HTMLPreElement>(null)
-  const tokens = value.split(/('[^']*'|"[^"]*"|\b(?:select|from|as|where|order|group|by|and|or|case|when|then|else|end|join|left|right|inner|outer|on|is|null|not|desc|asc|having|limit|with|union|all)\b)/ig)
+  const tokens = value.split(/('[^']*'|"[^"]*"|\b(?:select|from|as|where|order|group|by|and|or|case|when|then|else|end|join|left|right|inner|outer|on|is|null|not|desc|asc|having|limit|with|union|all)\b|\?)/ig)
   function insert(text: string) {
     const el = editor.current
     if (!el) return
@@ -57,41 +76,76 @@ function SqlEditor({ value, change, sources, bindings }: {
     <div className="sqlBox">
       <pre aria-hidden="true" ref={gutter}>{value.split('\n').map((_, i) => i + 1).join('\n')}</pre>
       <pre aria-hidden="true" ref={overlay}>{tokens.map((t, i) => i % 2 ?
-        <span key={i} className={/^['"]/.test(t) ? 'literal' : 'keyword'}>{t}</span> : t)}{'\n'}</pre>
+        <span key={i} className={t === '?' ? 'parameter' : /^['"]/.test(t) ? 'literal' : 'keyword'}>{t}</span> : t)}{'\n'}</pre>
       <textarea aria-label="Stage SQL" spellCheck={false} wrap="off" ref={editor} value={value}
         onChange={e => change(e.target.value)} onScroll={e => {
           if (overlay.current) { overlay.current.scrollTop = e.currentTarget.scrollTop; overlay.current.scrollLeft = e.currentTarget.scrollLeft }
           if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop
         }} />
     </div>
+    <div className="editorStatus"><span><CodeOutlined /> Portable SQL</span><span>Ctrl + Enter to preview · Tab to leave · {value.split('\n').length} {value.includes('\n') ? 'lines' : 'line'}</span></div>
     <details><summary>Insert query or field</summary>
-      {sources.map(alias => <div className="toolbar" key={alias}>
+      {datasets.map(({ alias, fields }) => <div className="row" key={alias}>
         <Button onClick={() => insert('SELECT * FROM "' + alias + '"')}>{alias} · query</Button>
-        {bindings.find(b => b.alias === alias)?.fields.map((f, i) =>
+        {fields.map((f, i) =>
           <Button key={i} onClick={() => insert('"' + alias + '"."' + f.name.replaceAll('"', '""') + '"')}>{f.name}</Button>)}
       </div>)}
     </details>
   </>
 }
 
-export function StageEditor({ value, update, tools, busy }: {
+const relationships = [['ONE_TO_ONE', 'Each key once on both sides'], ['ONE_TO_MANY', 'Each key once on the left'],
+  ['MANY_TO_ONE', 'Each key once on the right']] as const
+
+const stageKinds: Record<Stage['kind'], { label: string, text: string, icon: React.ReactNode }> = {
+  SQL: { label: stageNames.SQL, text: 'Write a statement over the results so far.', icon: <CodeOutlined /> },
+  TRANSFORMATION: { label: stageNames.TRANSFORMATION, text: 'Choose, rename and clean fields.', icon: <SlidersOutlined /> },
+  JOIN: { label: stageNames.JOIN, text: 'Match two inputs on their keys.', icon: <MergeCellsOutlined /> },
+  VALIDATION: { label: stageNames.VALIDATION, text: 'Keep the records that pass your rules.', icon: <SafetyCertificateOutlined /> },
+  OUTPUT: { label: stageNames.OUTPUT, text: 'Write the final result.', icon: <UploadOutlined /> },
+}
+const insertable = ['SQL', 'TRANSFORMATION', 'JOIN', 'VALIDATION'] as const
+
+type Props = {
   value: Recipe, update: (recipe: Recipe) => void, tools: EditorTools, busy: boolean
-}) {
+  /** Around the editor: what was previewed, what is not applied yet, and the last result. */
+  strip?: React.ReactNode, footer?: React.ReactNode, results?: React.ReactNode
+  configure?: () => void, format?: React.ReactNode
+}
+
+export function StageEditor({ value, update, tools, busy, strip, footer, results, configure, format }: Props) {
   const { bindings, stages } = value
-  const { client, scope, signal, run, select, selected, enlarge, enlarged } = tools
-  const [kind, setKind] = useState<Stage['kind']>('SQL')
+  const { client, scope, signal, run, settle, select, selected, enlarge, enlarged } = tools
   const [proposal, propose] = useState<{ base: Recipe, next: Recipe }>()
   const [name, setName] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [settingsOpen, openSettings] = useState(false)
+  const [sourceTab, setSourceTab] = useState<'input' | 'fields'>('input')
+  const flow = useRef<HTMLDivElement>(null)
   const index = selected >= stages.length || selected < -bindings.length ? -1 : selected
   const step = stages[index]
+  // A long pipeline scrolls sideways. Keep the selected stage in view.
+  useEffect(() => {
+    const strip = flow.current
+    const item = strip?.querySelector<HTMLElement>('[aria-pressed=true]')
+    if (!strip || !item) return
+    const left = item.offsetLeft - strip.offsetLeft
+    if (left < strip.scrollLeft || left + item.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left - 24
+  }, [index, stages.length])
   const source = bindings[-index - 1]
   const aliases = [...bindings.map(b => b.alias), ...stages.map(s => s.name)]
   const earlier = aliases.slice(0, bindings.length + Math.max(0, index))
-  const anchor = source?.alias ?? step?.name
-  const position = Math.max(0, index + 1)
-  const second = earlier.find(a => a !== anchor)
   const fixed = !step || step.kind === 'OUTPUT'
+  // The output stays last, so a stage added there goes in front of it.
+  const anchor = source?.alias ?? (step?.kind === 'OUTPUT' ? step.inputs[0] : step?.name)
+  const position = step?.kind === 'OUTPUT' ? index : Math.max(0, index + 1)
+  const second = aliases.slice(0, bindings.length + position).find(a => a !== anchor)
   const pinned = !!step?.viewId
+  const full = stages.length >= 24
+  function go(i: number) {
+    if (tools.changed) void run(async () => { await settle(); choose(i) })
+    else choose(i)
+  }
   function choose(i: number) {
     propose(undefined)
     setName('')
@@ -100,44 +154,46 @@ export function StageEditor({ value, update, tools, busy }: {
   function patch(fields: Partial<Stage>) {
     update({ ...value, stages: stages.map((s, i) => index === i ? { ...s, ...fields } : s) })
   }
-  async function redirect(s: Stage, from: string, to: string) {
+  async function redirect(base: Recipe, s: Stage, from: string, to: string) {
     if (!s.inputs.includes(from)) return s
-    const { after } = await client.rewire(scope, value, s.name, from, to, signal)
+    const { after } = await client.rewire(scope, base, s.name, from, to, signal)
     return { ...s, statement: after, inputs: s.inputs.map(input => input === from ? to : input) }
   }
-  function add() {
+  function add(kind: Stage['kind']) {
+    setAdding(false)
     if (!anchor || (kind === 'JOIN' && !second)) return
     void run(async () => {
+      const base = await settle()
       let number = 1
       while (aliases.includes('Step' + number)) number++
       const result = 'Step' + number
-      const next = [...stages]
+      const inputs = kind === 'JOIN' && second ? [anchor, second] : [anchor]
+      const { statement } = await client.compose(scope, { recipe: base, position, kind, inputs }, signal)
+      const next = [...base.stages]
       const successor = next[position]
-      if (successor) next[position] = await redirect(successor, anchor, result)
-      const table = '"' + anchor + '"'
-      const join = kind === 'JOIN' && second
-      next.splice(position, 0, { kind, rejectInvalid: false, name: result, inputs: join ? [anchor, second] : [anchor],
-        statement: join ? 'SELECT a.* FROM ' + table + ' a JOIN "' + second + '" b ON a.id = b.id' :
-          'SELECT * FROM ' + table + (kind === 'VALIDATION' ? ' WHERE 1 = 1' : '') })
-      update({ ...value, stages: next })
+      if (successor) next[position] = await redirect(base, successor, anchor, result)
+      next.splice(position, 0, { kind, rejectInvalid: false, name: result, inputs, statement })
+      update({ ...base, stages: next })
       choose(position)
     })
   }
   function move(offset: number) {
-    const next = [...stages]
-    if (!step) return
-    next.splice(index, 1)
-    next.splice(index + offset, 0, step)
-    update({ ...value, stages: next })
-    choose(index + offset)
+    void run(async () => {
+      const base = await settle()
+      const next = [...base.stages]
+      next.splice(index + offset, 0, ...next.splice(index, 1))
+      update({ ...base, stages: next })
+      choose(index + offset)
+    })
   }
   function remove() {
     const input = step?.inputs[0]
     if (!step || !input || !window.confirm('Remove ' + step.name + ' and reconnect its consumers to ' + input + '?')) return
     void run(async () => {
+      const base = await settle()
       const next: Stage[] = []
-      for (const s of stages) if (s !== step) next.push(await redirect(s, step.name, input))
-      const proposed = { ...value, stages: next }
+      for (const [i, s] of base.stages.entries()) if (i !== index) next.push(await redirect(base, s, step.name, input))
+      const proposed = { ...base, stages: next }
       await client.check(scope, proposed, signal)
       update(proposed)
       choose(index - 1)
@@ -147,62 +203,134 @@ export function StageEditor({ value, update, tools, busy }: {
   const later = stages[index + 1]
   const up = !fixed && prior && !step.inputs.includes(prior.name)
   const down = !fixed && later && later.kind !== 'OUTPUT' && !later.inputs.includes(step.name)
+  function connection(target: ConnectionTarget) {
+    const output = target === 'output'
+    const binding = output ? undefined : bindings[target.binding]
+    const format = output ? value.output?.format : binding?.source?.format
+    return <ConnectionPicker name={output ? 'output' : binding?.alias ?? ''} format={format} usage={output ? 'WRITE' : 'READ'}
+      value={output ? value.outputConnection : binding?.connection} entries={tools.connections} busy={busy}
+      change={pin => update(withConnection(value, target, pin))} create={() => tools.connect(target, format)}
+      edit={entry => tools.connect(target, format, entry)} />
+  }
   const pending = proposal && JSON.stringify(proposal.base) === JSON.stringify(value) ? proposal.next : undefined
-  return <fieldset className="stageEditor" disabled={busy}>
-    <legend>Pipeline stages</legend>
-    <div className="flow" aria-label="Stage order" role="group">
-      {bindings.map((b, i) => <button key={'b' + i} type="button" aria-pressed={index === -i - 1}
-        onClick={() => choose(-i - 1)}><small>SOURCE · v{b.version}</small>{b.alias}</button>)}
-      {stages.map((s, i) => <button key={i} type="button" aria-pressed={index === i}
-        onClick={() => choose(i)}><small>{i + 1} · {s.kind}</small>{s.name}</button>)}
-    </div>
-    <div className="toolbar">
-      <Button disabled={busy} onClick={() => enlarge(!enlarged)}>{enlarged ? 'Restore panels' : 'Enlarge editor'}</Button>
-      {!fixed && <>
-        <Button disabled={busy || !up} onClick={() => move(-1)}>Move earlier</Button>
-        <Button disabled={busy || !down} onClick={() => move(1)}>Move later</Button>
-        <Button disabled={busy} onClick={remove}>Remove stage</Button>
-      </>}
-    </div>
-    {!fixed && (!up || !down) && <p>Moves must keep sources first, output last and inputs before their consumers.</p>}
-    {source && <Fields source={source} update={b => update({ ...value, bindings: bindings.map(v => v === source ? b : v) })} />}
-    {step && <>
-      <div className="toolbar">
-        <label>Result alias<input value={name || step.name} onChange={e => { propose(undefined); setName(e.target.value) }} /></label>
-        <Button disabled={busy || !name || name === step.name || pinned} onClick={() => run(async () => {
-          const next = await client.rename(scope, value, step.name, name, signal)
-          propose({ base: value, next })
-        })}>Review rename</Button>
-      </div>
-      {pending && <div className="proposal">
-        <h3>Rename {step.name} to {name}</h3>
-        {pending.stages.map((s, i) => s.statement !== stages[i]?.statement && <div key={i}>
-          <strong>{s.name}</strong><pre>{stages[i]?.statement}</pre><pre>{s.statement}</pre>
-        </div>)}
-        <Button disabled={busy} onClick={() => { update(pending); choose(index) }}>Accept rename</Button>
-        <Button disabled={busy} onClick={() => choose(index)}>Keep original</Button>
-      </div>}
-      {pinned && <p>Pinned view v{step.viewVersion} · {step.viewId}</p>}
-      <fieldset disabled={pinned}>
-        <legend>Declared inputs</legend>
-        <div className="toolbar">{earlier.map((input, i) => <label className="inline" key={i}>
-          <input type="checkbox" checked={step.inputs.includes(input)} onChange={e =>
-            patch({ inputs: e.target.checked ? [...step.inputs, input] : step.inputs.filter(v => v !== input) })} />{input}
-        </label>)}</div>
-        {step.kind === 'VALIDATION' && <label className="inline">
-          <input type="checkbox" checked={!!step.rejectInvalid} onChange={e => patch({ rejectInvalid: e.target.checked })} />
-          Reject invalid rows and continue</label>}
-        {step.kind === 'JOIN' && <p>Use two inputs. Set the join type and key pairs in the ON clause. Give duplicate fields unique aliases.</p>}
-        {step.kind === 'OUTPUT' && <p>Choose the final columns and their order in SELECT. Destination · {value.output?.format ?? 'CSV'}.</p>}
-        <SqlEditor value={step.statement} sources={step.inputs} bindings={bindings} change={statement => patch({ statement })} />
+  const result = source?.alias ?? step?.name ?? ''
+  const consumers = stages.filter(s => s.inputs.includes(result)).map(s => s.name)
+  const label = step ? stageKinds[step.kind].label : 'Source'
+  const actions = <div className="editorTools">
+    <Button type="text" size="small" className="settingsButton" icon={<SlidersOutlined />} aria-expanded={settingsOpen}
+      onClick={() => openSettings(!settingsOpen)}>Stage settings</Button>
+    <button type="button" className="iconButton" aria-label={enlarged ? 'Restore layout' : 'Expand editor'} aria-pressed={enlarged}
+      title={enlarged ? 'Restore layout' : 'Expand editor'} onClick={() => enlarge(!enlarged)}>
+      {enlarged ? <FullscreenExitOutlined /> : <FullscreenOutlined />}</button>
+  </div>
+  return <>
+    <section className="card stages" aria-labelledby="stages-title">
+      <div className="stagesHead"><h2 id="stages-title">Pipeline stages</h2>
+        {configure && <Button icon={<SlidersOutlined />} disabled={busy} onClick={configure}>Configure pipeline</Button>}
+        <Button icon={<PlusOutlined />} disabled={busy || full} onClick={() => setAdding(true)}>Add stage</Button><HelpTip about="stage" /></div>
+      <fieldset disabled={busy}>
+        <div className="flow" ref={flow} aria-label="Stage order" role="group">
+          {bindings.map((b, i) => <Fragment key={'b' + i}>{i > 0 && <span className="stageGap" aria-hidden="true" />}
+            <button type="button" aria-pressed={index === -i - 1} onClick={() => go(-i - 1)}>
+              <small><FileTextOutlined /> Source · v{b.version}</small><strong>{b.alias}</strong></button></Fragment>)}
+          {stages.map((s, i) => <Fragment key={i}><span className="stageLink" aria-hidden="true" />
+            <button type="button" aria-pressed={index === i} onClick={() => go(i)}>
+              <small>{stageKinds[s.kind].icon} {stageKinds[s.kind].label}</small><strong>{s.name}</strong></button></Fragment>)}
+        </div>
+        <div className="stageSummary">
+          <select aria-label="Go to stage" value={index} onChange={e => go(Number(e.target.value))}>
+            {bindings.map((b, i) => <option key={'b' + i} value={-i - 1}>{i + 1}. {b.alias}</option>)}
+            {stages.map((s, i) => <option key={i} value={i}>{bindings.length + i + 1}. {s.name}</option>)}
+          </select>
+          <span>Reads <b>{step ? step.inputs.join(' + ') || 'nothing yet' : 'its reader'}</b> → {result}</span>
+          <details><summary>Dependencies</summary>Used by {consumers.join(', ') || (step?.kind === 'OUTPUT' ? 'the destination' : 'no later stage')}</details>
+        </div>
       </fieldset>
-    </>}
-    {step?.kind !== 'OUTPUT' && <div className="toolbar addStage">
-      <label>Stage to insert<select value={kind} onChange={e => setKind(e.target.value as Stage['kind'])}>
-        {['SQL', 'TRANSFORMATION', 'JOIN', 'VALIDATION'].map(k => <option key={k}>{k}</option>)}
-      </select></label>
-      <Button disabled={busy || stages.length >= 24 || (kind === 'JOIN' && !second)} onClick={add}>Add after selection</Button>
-      {kind === 'JOIN' && !second && <span>Bind another reader to join two inputs.</span>}
-    </div>}
-  </fieldset>
+    </section>
+    <div className="editorLayout">
+      <div className="stageWork">
+        <section className="card editor" aria-label="Stage editor">
+          {strip}
+          <fieldset className="stageEditor" disabled={busy}>
+            {pending && <div className="proposal">
+              <h3>Rename {step?.name} to {name}</h3>
+              {pending.stages.map((s, i) => s.statement !== stages[i]?.statement && <div key={i}>
+                <strong>{s.name}</strong><pre>{stages[i]?.statement}</pre><pre>{s.statement}</pre>
+              </div>)}
+              <div className="row"><Button type="primary" disabled={busy} onClick={() => { update(pending); choose(index) }}>Accept rename</Button>
+                <Button disabled={busy} onClick={() => choose(index)}>Keep original</Button></div>
+            </div>}
+            {source && <>
+              <div className="editorBar"><Tabs label="Stage editor" value={sourceTab} change={setSourceTab}
+                items={[{ key: 'input', label: 'Input' }, { key: 'fields', label: 'Fields', count: source.fields.length }]} />{actions}</div>
+              <div className="editorBody" role="tabpanel" aria-label={sourceTab === 'input' ? 'Input' : 'Fields'}>
+                {sourceTab === 'input' ? <>
+                  {connection({ binding: -index - 1 })}
+                  <ReaderVersion client={client} scope={scope} signal={signal} run={run} busy={busy} refresh={tools.refresh}
+                    key={source.providerId} id={source.providerId} version={source.version}
+                    use={(version, format) => update(adopt(value, -index - 1, version, format))} />
+                  <p>Input: <strong>{source.source?.format ?? 'CSV'} reader · v{source.version}</strong> → Result: <strong>{source.alias}</strong></p>
+                  <p className="hint">Reader <code>{source.providerId}</code></p>
+                </> : <Fields source={source} update={b => update({ ...value, bindings: bindings.map(v => v === source ? b : v) })} />}
+              </div>
+            </>}
+            {step && <fieldset disabled={pinned}>
+              <StageFormEditor key={index} recipe={value} index={index} tools={tools} actions={actions}
+                settings={step.kind === 'JOIN' ? <label>Expected relationship<select value={step.relationship ?? ''} onChange={e =>
+                  patch({ relationship: relationships.find(r => r[0] === e.target.value)?.[0] })}>
+                  <option value="">Any number of matches</option>
+                  {relationships.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select></label> : step.kind === 'VALIDATION' ? <label className="inline">
+                  <input type="checkbox" checked={!!step.rejectInvalid} onChange={e => patch({ rejectInvalid: e.target.checked })} />
+                  Reject invalid rows and continue</label> : step.kind === 'OUTPUT' ? <>{format}{connection('output')}</> : undefined}
+                sql={(datasets, typing) => ({
+                  count: step.parameters?.length ?? 0,
+                  inputs: <div className="row" role="group" aria-label="Declared inputs"><span className="hint">Declared inputs</span>{earlier.map((input, i) =>
+                    <label className="inline" key={i}><input type="checkbox" checked={step.inputs.includes(input)} onChange={e =>
+                      patch({ inputs: e.target.checked ? [...step.inputs, input] : step.inputs.filter(v => v !== input) })} />{input}</label>)}</div>,
+                  editor: <SqlEditor value={step.statement} datasets={datasets} change={statement => { typing(); patch({ statement }) }} />,
+                  parameters: <StageParameters value={step.parameters ?? []} change={parameters => patch({ parameters })} />,
+                })} />
+            </fieldset>}
+          </fieldset>
+          {footer}
+        </section>
+        {results}
+      </div>
+      <aside className={'card inspector' + (settingsOpen ? ' open' : '')} aria-labelledby="settings-title">
+        <div className="cardHead"><div className="titled"><h2 id="settings-title">Stage settings</h2><HelpTip about="inspector" /></div>
+          {(source || pinned) && <span className="badge" title="Stage version">v{source?.version ?? step?.viewVersion}</span>}</div>
+        <fieldset disabled={busy} className="inspectorBody">
+          <div className="row"><span className="badge">{label}</span>
+            <small>Stage {step ? bindings.length + index + 1 : -index} of {bindings.length + stages.length}</small></div>
+          <h3>This stage</h3>
+          <label>Result alias<input disabled={!step || pinned} value={step ? name || step.name : result}
+            onChange={e => { propose(undefined); setName(e.target.value) }} /></label>
+          <p className="hint">{step?.kind === 'OUTPUT' ? 'Output writes the final result, so no later stage reads it by alias.'
+            : <>Later stages read this result as <code>{result}</code>. Used by {consumers.join(', ') || 'no later stage'}.</>}</p>
+          {step && <Button disabled={busy || !name || name === step.name || pinned} onClick={() => run(async () => {
+            const base = await settle()
+            propose({ base, next: await client.rename(scope, base, step.name, name, signal) })
+          })}>Review rename</Button>}
+          {pinned && <p className="hint">Pinned view <code>{step.viewId}</code></p>}
+          {!fixed && <>
+            <h3 className="groupLabel">Position in pipeline</h3>
+            <div className="row stretch"><Button icon={<ArrowUpOutlined />} disabled={busy || !up} onClick={() => move(-1)}>Move earlier</Button>
+              <Button icon={<ArrowDownOutlined />} disabled={busy || !down} onClick={() => move(1)}>Move later</Button></div>
+            {(!up || !down) && <p className="hint">Sources stay first, the output last, and inputs before the stages that read them.</p>}
+            <Button type="text" icon={<DeleteOutlined />} disabled={busy} onClick={remove}>Remove stage</Button>
+          </>}
+        </fieldset>
+        <div className="inspectorNote"><div className="titled"><h3>Pipeline preview settings</h3><HelpTip about="limits" /></div>
+          <dl className="pairs"><dt>Source limit</dt><dd>5 records per input</dd>
+            <dt>Invalid records</dt><dd>{stages.some(s => s.rejectInvalid) ? 'Reject and continue' : 'Fail operation'}</dd></dl></div>
+      </aside>
+    </div>
+    <Dialog title="Add stage" subtitle={anchor && 'Reads ' + anchor + (step?.kind === 'OUTPUT' ? ' and feeds the output.' : ' and goes after it.')}
+      open={adding} close={() => setAdding(false)} footer={<Button onClick={() => setAdding(false)}>Cancel</Button>}>
+      <div className="stageTypes">{insertable.map(kind => <button key={kind} type="button" disabled={kind === 'JOIN' && !second} onClick={() => add(kind)}>
+        {stageKinds[kind].icon}<span><strong>{stageKinds[kind].label}</strong><small>{kind === 'JOIN' && !second
+          ? 'Bind another reader to join two inputs.' : stageKinds[kind].text}</small></span></button>)}</div>
+    </Dialog>
+  </>
 }

@@ -1,72 +1,27 @@
-import { Origins } from './Processing'
 import { Button } from 'antd'
+import { CodeOutlined, InfoCircleOutlined, ReloadOutlined, RightOutlined, WarningOutlined } from './icons'
 import { useEffect, useState } from 'react'
-import type { Run, Sample } from '../api/configuration'
+import type { Run } from '../api/configuration'
 import type { Workbench } from '../store/api/workbench'
+import { Dialog, PageHeading } from './Controls'
+import { engineName } from './Results'
 
-export function downloadFile(name: string, content: string, mime: string) {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([content], { type: mime + ';charset=utf-8' }))
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+const outcomes = {
+  QUEUED: ['Queued', 'blue'], RUNNING: ['Running', 'blue'], COMPLETED: ['Completed', 'green'], FAILED: ['Failed', 'red'],
+  CANCELLED: ['Cancelled', 'amber'], ABANDONED: ['Abandoned', 'red'],
+} as const
+const destinations = { NOT_STARTED: 'Not started', COMMITTED: 'Committed', UNKNOWN: 'Unknown' } as const
+
+function Status({ run }: { run: Run }) {
+  const [label, colour] = outcomes[run.status]
+  return <span className={'badge ' + colour}>{label}</span>
 }
 
-export function SampleTable({ sample, name }: { sample: Sample, name: string }) {
-  const [order, sort] = useState<{ index: number, ascending: boolean }>()
-  const [selected, select] = useState<number>()
-  const rows = sample.rows.map((row, index) => ({ row, index }))
-  if (order) {
-    const type = sample.lineage?.[order.index]?.type
-    rows.sort((a, b) => {
-      const left = a.row[order.index]
-      const right = b.row[order.index]
-      const result = left == null ? right == null ? 0 : -1 : right == null ? 1 :
-        type === 'DOUBLE' || type === 'INT32' ? Number(left) - Number(right) : left.localeCompare(right)
-      return order.ascending ? result : -result
-    })
-  }
-  const detail = selected === undefined ? undefined : sample.rows[selected]
-  const content = sample.prepared ?? sample.csv
-  const format = sample.format ?? 'CSV'
-  const ext = format.toLowerCase()
-  return <>
-    <h3>{name} · Preview</h3>
-    <p>Destination unchanged. {sample.limitReached && 'A capped sample can omit matches and change totals.'}</p>
-    <p role="status">{sample.rows.length} rows · {sample.limitReached ? 'Preview limit reached' : 'End of sample'}
-      {' · '}{sample.engine === 'duckdb' ? 'DuckDB' : 'SQLite'} {sample.engineVersion}</p>
-    <div className="sample" role="region" aria-label="Preview rows" tabIndex={0}>
-      <table>
-        <thead><tr>{sample.columns.map((column, i) => <th key={column} scope="col"
-          aria-sort={order?.index === i ? order.ascending ? 'ascending' : 'descending' : 'none'}>
-          <button onClick={() => sort({ index: i, ascending: order?.index !== i || !order.ascending })}>
-            {column}{order?.index === i ? order.ascending ? ' ↑' : ' ↓' : ''}
-          </button></th>)}</tr></thead>
-        <tbody>{rows.map(({ row, index }) => <tr key={index} onClick={() => select(index)}>
-          {row.map((cell, j) => <td key={j}>{j === 0 ?
-            <button aria-label={'Inspect row ' + (index + 1)} aria-pressed={selected === index}
-              onClick={() => select(index)}>{cell ?? 'NULL'}{cell === '' && '(empty)'}</button> :
-            cell === null ? <em>NULL</em> : cell}</td>)}
-        </tr>)}</tbody>
-      </table>
-    </div>
-    {detail && <div className="rowDetail">
-      <h3>Row {(selected ?? 0) + 1}</h3>
-      <dl>{sample.columns.map((column, i) => <div key={column}>
-        <dt>{column}</dt><dd>{detail[i] === '' ? '(empty)' : detail[i] ?? 'NULL'}</dd>
-        <dd>{sample.lineage?.[i]?.origins.map(o => o.alias + ' v' + o.version + ' / ' + o.column).join(', ')}</dd>
-      </div>)}</dl>
-      <Button onClick={() => select(undefined)}>Close row details</Button>
-    </div>}
-    {!!sample.lineage?.length && <details>
-      <summary>Field origins and stage counts</summary>
-      <Origins columns={sample.lineage} />
-      {Object.entries(sample.stageRows ?? {}).map(([key, value]) => <p key={key}>{key} · {value} rows</p>)}
-    </details>}
-    <p>{sample.skipped ?? 0} skipped · {format}</p>
-    {content != null && <Button onClick={() => downloadFile('preview.' + ext, content,
-      ext === 'csv' ? 'text/csv' : 'application/' + ext)}>Download preview {format}</Button>}
-  </>
+function written(run: Run) {
+  if (run.destination !== 'COMMITTED') return undefined
+  if (run.outputName) return run.outputName
+  return ['H2', 'SQLITE'].includes(run.outputFormat ?? '') ? undefined
+    : (run.replaces ? 'output' : run.id) + '.' + (run.outputFormat ?? 'CSV').toLowerCase()
 }
 
 interface Props {
@@ -75,14 +30,16 @@ interface Props {
   ns: string
   executable: boolean
   refresh: number
+  workbench: () => void
 }
 
-export function RunHistory({ client, org, ns, executable, refresh }: Props) {
+export function RunHistory({ client, org, ns, executable, refresh, workbench }: Props) {
   const [items, setItems] = useState<Run[]>([])
   const [error, setError] = useState('')
   const [cursors, setCursors] = useState<string[]>([])
   const before = cursors.at(-1)
   const [revision, reload] = useState(0)
+  const [opened, open] = useState<string>()
   const [lifetime] = useState(() => new AbortController())
   useEffect(() => () => lifetime.abort(), [lifetime])
   useEffect(() => {
@@ -124,43 +81,57 @@ export function RunHistory({ client, org, ns, executable, refresh }: Props) {
       if (!lifetime.signal.aborted) setError('Cancellation was not confirmed. Refresh history to check the outcome.')
     }
   }
+  const total = (...statuses: Run['status'][]) => items.filter(item => statuses.includes(item.status)).length
+  const cancelling = (item: Run) => !item.endedAt && executable && <Button disabled={item.cancelRequested} onClick={() => cancel(item.id)}>
+    {item.cancelRequested ? 'Cancellation requested' : 'Cancel run'}</Button>
+  const detail = items.find(item => item.id === opened)
+  const kind = (item: Run) => item.mode === 'PREVIEW' ? 'Preview' : 'Execution'
+  const when = (item: Run) => new Date(item.startedAt ?? item.submittedAt).toLocaleString()
 
-  return <div className="runs">
-    <div className="toolbar">
-      <h2>Run history</h2>
-      <Button onClick={() => { setCursors([]); reload(n => n + 1) }}>Refresh history</Button>
-    </div>
-    {error && <p role="alert">{error}</p>}
-    {!items.length && !error && <p>No runs to display in this namespace.</p>}
-    {!!items.length && <p>On this page · {Array.from(new Set(items.map(item => item.status))).map(status =>
-      status.toLowerCase() + ' ' + items.filter(item => item.status === status).length).join(' · ')}</p>}
-    {items.map(item => <article key={item.id}>
-      <div>
-        <strong>{item.mode === 'PREVIEW' ? 'Preview' : 'Execution · v' + item.pipelineVersion} · {item.status}</strong>
-        <p>{new Date(item.startedAt ?? item.submittedAt).toLocaleString()} · {item.actor} · {item.engine} {item.engineVersion}</p>
-        <div>{item.recordsRead} read · {item.recordsWritten} prepared · {item.rejected} rejected</div>
-        <div>{item.skipped ?? 0} skipped · {item.outputFormat} {item.phase}</div>
-        {item.mode === 'EXECUTION' && <div>Destination · <strong>{item.destination}</strong>
-          {item.destination === 'COMMITTED' && !['H2', 'SQLITE'].includes(item.outputFormat ?? '') &&
-            <code> {item.replaces ? 'output' : item.id}.{(item.outputFormat ?? 'CSV').toLowerCase()}</code>}
-          {item.destination === 'UNKNOWN' && ' · Check the destination before repeating this run.'}</div>}
-        {item.issue && <p>{item.issue}</p>}
-        <details><summary>Run details</summary>
-          <p>Run {item.id}</p>
-          {item.pipelineId && <p>Pipeline {item.pipelineId} · v{item.pipelineVersion}</p>}
-          <p>Reader {item.readerId} · v{item.readerVersion}</p>
-        </details>
-      </div>
-      {!item.endedAt && executable && <Button disabled={item.cancelRequested} onClick={() => cancel(item.id)}>
-        {item.cancelRequested ? 'Cancellation requested' : 'Cancel run'}
-      </Button>}
-    </article>)}
-    {(before || items.length === 25) && <div className="toolbar">
+  return <>
+    <PageHeading title="Run history" about="runs" description="Inspect outcomes, record counts and the definitions used for each run.">
+      <Button icon={<ReloadOutlined />} onClick={() => { setCursors([]); reload(n => n + 1) }}>Refresh history</Button>
+      <Button icon={<CodeOutlined />} onClick={workbench}>Open Workbench</Button>
+    </PageHeading>
+    {error && <div className="failure" role="alert">{error}</div>}
+    <dl className="stats">{([['Runs on this page', items.length], ['Queued or running', total('QUEUED', 'RUNNING')], ['Completed', total('COMPLETED')],
+      ['Failed or abandoned', total('FAILED', 'ABANDONED')], ['Cancelled', total('CANCELLED')]] as const).map(([label, value]) =>
+      <div key={label} className="card"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    {!items.length && !error && <p className="notice"><InfoCircleOutlined /><span>No runs in this namespace yet. Previews and executions appear here.</span></p>}
+    {!!items.length && <div className="card tableWrap listing runs"><table>
+      <thead><tr><th scope="col">Operation</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Engine</th><th scope="col">Result rows</th>
+        <th scope="col">Started</th><th scope="col">Submitted by</th><th scope="col">Destination</th><th scope="col"><span className="unseen">Actions</span></th></tr></thead>
+      <tbody>{items.map(item => <tr key={item.id}>
+        <td><strong>{item.pipelineVersion ? 'Pipeline v' + item.pipelineVersion : 'Workspace draft'}</strong><small><code>{item.id.slice(0, 8)}</code></small></td>
+        <td>{kind(item)}</td><td><Status run={item} /></td><td>{engineName(item.engine)}</td><td>{item.recordsWritten}</td>
+        <td>{when(item)}</td><td>{item.actor}</td><td>{destinations[item.destination]}</td>
+        <td><div className="row">{cancelling(item)}<button type="button" className="iconButton" aria-label={'Inspect run ' + item.id.slice(0, 8)}
+          onClick={() => open(item.id)}><RightOutlined /></button></div></td></tr>)}</tbody>
+    </table></div>}
+    {(before || items.length === 25) && <div className="row pager">
       <Button disabled={!before} onClick={() => setCursors(cursors.slice(0, -1))}>Newer runs</Button>
       <Button disabled={items.length < 25} onClick={() => {
         const last = items.at(-1)
         if (last) setCursors([...cursors, last.id])
       }}>Older runs</Button>
     </div>}
-  </div>
+    <Dialog wide open={!!detail} close={() => open(undefined)} title={detail ? kind(detail) + (detail.pipelineVersion ? ' of pipeline v' + detail.pipelineVersion : '') : ''}
+      subtitle={detail && when(detail) + ' · submitted by ' + detail.actor}
+      footer={detail && <>{cancelling(detail)}<Button onClick={() => open(undefined)}>Close</Button></>}>
+      {detail && <>
+        <div className="row"><Status run={detail} /><span className="badge">{kind(detail)}</span><span className="badge blue">{engineName(detail.engine)} {detail.engineVersion}</span></div>
+        <dl className="stats small">{([['Records read', detail.recordsRead], ['Records prepared', detail.recordsWritten], ['Rejected', detail.rejected],
+          ['Skipped', detail.skipped ?? 0]] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {detail.issue && <p className="failure">{detail.issue}</p>}
+        <dl className="pairs"><dt>Destination outcome</dt><dd>{destinations[detail.destination]}</dd>
+          {written(detail) && <><dt>Output</dt><dd><code>{written(detail)}</code></dd></>}
+          <dt>Output format</dt><dd>{detail.outputFormat ?? 'CSV'}</dd>
+          {detail.phase && <><dt>Last phase</dt><dd>{detail.phase}</dd></>}
+          <dt>Run</dt><dd><code>{detail.id}</code></dd>
+          {detail.pipelineId && <><dt>Pipeline</dt><dd><code>{detail.pipelineId}</code> · v{detail.pipelineVersion}</dd></>}
+          <dt>Reader</dt><dd><code>{detail.readerId}</code> · v{detail.readerVersion}</dd></dl>
+        {detail.destination === 'UNKNOWN' && <p className="notice amber"><WarningOutlined /><span>Check the destination before repeating this run.</span></p>}
+      </>}
+    </Dialog>
+  </>
 }

@@ -20,6 +20,9 @@ const current = {
 }
 const changed: Draft = { revision: 2, subject: 'new:' + crypto.randomUUID(), baseVersion: 0, dirty: true,
   design: { name: 'Report', description: '' } }
+/** What Java sends when it has nothing to explain about a sample. */
+const unexplained = { sources: [], origins: [], issues: [], joins: [] }
+const cancelled: string[] = []
 const record = { id: crypto.randomUUID(), mode: 'EXECUTION', readerId: ws, readerVersion: 1, actor: 'u1',
   status: 'COMPLETED', cancelRequested: false, destination: 'COMMITTED', engine: 'SQLite',
   recordsRead: 12, recordsWritten: 12, rejected: 0, submittedAt: '2026-01-01T00:00:00Z' }
@@ -63,19 +66,30 @@ const server = createServer((req, res) => {
       res.end()
       return
     }
-    const event = JSON.stringify({ progress: { phase: 'stage-Report', read: 2, written: 0 } })
+    const event = JSON.stringify({ progress: { phase: 'stage-Report', stage: 'Report', completed: 1, total: 2, read: 2, written: 0 } })
     res.write('data: ' + event.slice(0, 10))
     res.write(event.slice(10) + '\r\n\r\n')
     if (req.url.includes('/workspaces/' + org)) res.end()
     else if (req.url.includes('/workspaces/' + ns)) res.end('data: ' + JSON.stringify({
       problem: { status: 412, code: 'stale-revision', title: 'Reload the draft', correlationId },
     }) + '\n\n')
-    else res.end('data: ' + JSON.stringify({ preview: { id: record.id, sample: {
+    else if (req.url.includes('/workspaces/' + correlationId)) res.end('data: ' + JSON.stringify({ problem: { status: 422,
+      code: 'invalid-sample', title: 'A key repeats in Desks. (Desks)', correlationId, issues: [
+        { code: 'invalid-sample', location: 'Desks', message: 'A key repeats in Desks.' }] } }) + '\n\n')
+    else res.end('data: ' + JSON.stringify({ preview: { id: record.id, sample: { ...unexplained,
       columns: ['amount'], rows: [['12']], limit: 5, limitReached: false, engineVersion: '3',
     } } }) + '\n\n')
   } else if (req.url?.endsWith('/previews')) {
-    res.end(JSON.stringify({ id: record.id, sample: { columns: ['id'], rows: [[null]], limit: 5,
+    res.end(JSON.stringify({ id: record.id, sample: { ...unexplained, columns: ['id'], rows: [[null]], limit: 5,
       limitReached: false, csv: 'id\n\\N\n', engineVersion: '3' } }))
+  } else if (req.url?.includes('/previews/')) {
+    cancelled.push(req.url)
+    if (req.url.includes(record.id)) res.writeHead(204)
+    else {
+      res.writeHead(404)
+      res.write(JSON.stringify({ title: 'This preview is not running here', code: 'not-found', correlationId }))
+    }
+    res.end()
   } else if (req.url?.endsWith('/runs')) {
     res.end(JSON.stringify([record]))
   } else if (req.url?.includes('/runs/') || req.url?.endsWith('/executions')) {
@@ -184,15 +198,21 @@ test('stage streams handle fragmented progress, stale revisions, incomplete repl
   const controller = new AbortController()
   const events: string[] = []
   const preview = (workspace: string, cancel = false) =>
-    client.previewEvents({ org, ns, ws: workspace }, changed, controller.signal, 'id\n1', 'Report', event => {
-      events.push(event.phase)
+    client.previewEvents({ org, ns, ws: workspace }, changed, controller.signal, { id: record.id, sample: 'id\n1', target: 'Report' }, event => {
+      events.push(event.stage + ' ' + (event.completed + 1) + '/' + event.total)
       if (cancel) controller.abort()
     })
   expect((await preview(ws)).rows).toEqual([['12']])
-  expect(events).toEqual(['stage-Report'])
+  expect(events).toEqual(['Report 2/2'])
   await expect(preview(ns)).rejects.toMatchObject({ status: 412 })
+  await expect(preview(correlationId)).rejects.toMatchObject({ status: 422, message: 'A key repeats in Desks. (Desks)',
+    issues: [{ severity: 'ERROR', stage: 'Desks', message: 'A key repeats in Desks.' }] })
   await expect(preview(org)).rejects.toThrow('Incomplete preview')
   await expect(preview(ws, true)).rejects.toMatchObject({ name: 'AbortError' })
+  const { signal } = new AbortController()
+  await client.cancelPreview({ org, ns, ws }, record.id, signal)
+  await expect(client.cancelPreview({ org, ns, ws }, ws, signal)).rejects.toMatchObject({ status: 404 })
+  expect(cancelled[0]).toBe('/api/v1/orgs/' + org + '/namespaces/' + ns + '/workspaces/' + ws + '/previews/' + record.id + '/cancel')
 })
 
 test('preview, execution and fragmented authenticated progress use validated payloads', async () => {

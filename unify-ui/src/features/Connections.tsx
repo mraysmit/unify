@@ -1,0 +1,165 @@
+import { Button } from 'antd'
+import { InfoCircleOutlined, LinkOutlined, PlusOutlined, SafetyCertificateOutlined } from './icons'
+import { useState } from 'react'
+import { connectors, type Endpoint, type ConnectionPin, type ConnectionSettings, type Page, type Recipe, type Selection, type Version } from '../api/configuration'
+import type { Workbench } from '../store/api/workbench'
+import { EditorPage } from './Controls'
+import { HelpTip } from './HelpTip'
+
+type Entry = Page['entries'][number]
+type Direction = 'READ' | 'WRITE'
+/** Where a saved connection returns to. Without a target it only updates the library. */
+export type ConnectionTarget = { binding: number } | 'output'
+export type ConnectionTask = { connector: string, usage: string, existing?: Version, target?: ConnectionTarget }
+
+const files = ['CSV', 'JSON', 'XML']
+export const connectorFor = (format = 'CSV') => files.includes(format) ? 'FILE' : format
+const labels: Record<string, string> = { FILE: 'Files (CSV, JSON or XML)', H2: 'H2 database', SQLITE: 'SQLite database', HTTP_JSON: 'HTTP JSON' }
+const locations: Record<string, readonly [string, string]> = {
+  FILE: ['Base directory', 'A folder in this namespace\'s data directory, such as feeds/daily. Enter . for the directory itself.'],
+  H2: ['JDBC URL', 'Starts with jdbc:h2: and names a database in this namespace\'s data directory, such as jdbc:h2:file:ledger.'],
+  SQLITE: ['JDBC URL', 'Starts with jdbc:sqlite: and names a database in this namespace\'s data directory, such as jdbc:sqlite:ledger.db.'],
+  HTTP_JSON: ['Base URL', 'Starts with https://, such as https://rates.example.com/v1. Each source adds its own path and query.'],
+}
+export const uses: Record<string, string> = { READ: 'Reading', WRITE: 'Writing', BOTH: 'Reading and writing' }
+
+export function chosen(recipe: Recipe, target: ConnectionTarget) {
+  return target === 'output' ? recipe.outputConnection : recipe.bindings[target.binding]?.connection
+}
+
+export function withConnection(recipe: Recipe, target: ConnectionTarget, pin: ConnectionPin | undefined): Recipe {
+  if (target === 'output') return { ...recipe, outputConnection: pin }
+  return { ...recipe, bindings: recipe.bindings.map((b, i) => i === target.binding ? { ...b, connection: pin } : b) }
+}
+
+export function compatible(entries: Entry[], format: string | undefined, usage: Direction) {
+  return entries.filter(c => c.connector === connectorFor(format) && (c.endpoint?.usage === 'BOTH' || c.endpoint?.usage === usage))
+}
+
+const keyOf = (pin: ConnectionPin) => pin.id + '/' + pin.version
+
+interface PickerProps {
+  name: string
+  format?: string
+  usage: Direction
+  value?: ConnectionPin | null
+  entries: Entry[]
+  busy: boolean
+  change: (pin: ConnectionPin | undefined) => void
+  create: () => void
+  edit: (entry: Entry) => void
+}
+
+export function ConnectionPicker({ name, format, usage, value, entries, busy, change, create, edit }: PickerProps) {
+  const choices = compatible(entries, format, usage).map(c => ({ id: c.id, version: c.version, name: c.name }))
+  const known = value && entries.find(c => c.id === value.id)
+  const listed = value && choices.some(c => keyOf(c) === keyOf(value))
+  const kind = connectorFor(format)
+  const extension = '.' + (format ?? 'CSV').toLowerCase()
+  const [label, hint] = kind === 'HTTP_JSON' ? ['Path and query', 'Added to the base URL, such as rates?date=2026-12-01. Leave blank for the base URL alone.']
+    : kind !== 'FILE' ? ['Table', usage === 'WRITE' ? 'An existing table. New rows are added to it.' : 'An existing table with a column for each field.']
+      : ['File name', 'Below the base directory, such as daily/holdings' + extension + '.' +
+        (usage === 'WRITE' ? ' Leave blank to name each file after its run.' : '')]
+  const help = 'resource-' + name
+  return <div className="connection">
+    <div className="row">
+      <label>Connection for {name}<select disabled={busy} value={value ? keyOf(value) : ''} onChange={e => {
+        const next = choices.find(c => keyOf(c) === e.target.value)
+        change(next && { id: next.id, version: next.version, resource: value?.resource })
+      }}>
+        <option value="">Deployment default</option>
+        {value && !listed && <option value={keyOf(value)}>{known?.name ?? 'Unavailable connection'} · v{value.version}</option>}
+        {choices.map(c => <option key={keyOf(c)} value={keyOf(c)}>{c.name} · v{c.version}</option>)}
+      </select></label>
+      <Button icon={<PlusOutlined />} disabled={busy} onClick={create}>New connection for {name}</Button>
+      {known && <Button disabled={busy} onClick={() => edit(known)}>Edit connection for {name}</Button>}
+    </div>
+    {value && known && known.version > value.version &&
+      <p className="hint">Version {known.version} is available. This pipeline keeps v{value.version} until you select another.</p>}
+    {value && <>
+      <label>{label} for {name}<input disabled={busy} maxLength={1000} spellCheck={false} autoComplete="off" aria-describedby={help}
+        value={value.resource ?? ''} onChange={e => change({ ...value, resource: e.target.value || undefined })} /></label>
+      <p id={help} className="hint">{hint}</p>
+    </>}
+  </div>
+}
+
+interface EditorProps {
+  client: Workbench['client']
+  scope: Selection
+  signal: AbortSignal
+  busy: boolean
+  run: (work: () => Promise<void>) => Promise<void>
+  report: (message: string, failed?: boolean) => void
+  task: ConnectionTask
+  saved: (version: Version) => void
+  close: () => void
+  /** Whose configuration is being edited. */
+  place?: string
+}
+
+export function ConnectionEditor({ client, scope, signal, busy, run, report, task, saved, close, place }: EditorProps) {
+  const { existing, target } = task
+  const [value, setValue] = useState<ConnectionSettings>({
+    name: existing?.name ?? '', description: existing?.description ?? '',
+    endpoint: existing?.endpoint ?? { connector: existing?.connector ?? task.connector, usage: task.usage, location: '' },
+  })
+  const { endpoint } = value
+  function edit(patch: Partial<ConnectionSettings>) {
+    report('')
+    setValue({ ...value, ...patch })
+  }
+  const point = (patch: Partial<Endpoint>) => edit({ endpoint: { ...endpoint, ...patch } })
+  const milliseconds = (text: string) => text === '' ? undefined : Number(text)
+  function check(mode: 'validate' | 'test' | 'get') {
+    void run(async () => {
+      const result = await client.checkConnection(scope, value, mode, signal)
+      report(result.detail, !result.successful)
+    })
+  }
+  const http = endpoint.connector === 'HTTP_JSON'
+  const secured = http || endpoint.connector === 'H2'
+  const [location, example] = locations[endpoint.connector] ?? ['Location', '']
+  return <EditorPage title="Configure connection" about="connection" saveHelp="saveConnection" subtitle={place} busy={busy} save="Save connection" close={close}
+    back={target ? 'Back to Workbench' : 'Back to Connections'}
+    badge={<span className="badge">{existing ? existing.name + ' · v' + existing.version : 'New'}</span>}
+    submit={() => run(async () => saved(await client.saveConnection(scope, value, signal, existing)))}>
+    <div className="fields">
+      <label>Connection name<input required maxLength={100} disabled={busy || !!existing} value={value.name}
+        onChange={e => edit({ name: e.target.value })} /></label>
+      <label>Connector<select disabled={busy || !!existing || !!target} value={endpoint.connector} onChange={e =>
+        edit({ endpoint: { connector: e.target.value, usage: e.target.value === 'HTTP_JSON' ? 'READ' : endpoint.usage, location: '' } })}>
+        {connectors.map(c => <option key={c} value={c}>{labels[c]}</option>)}
+      </select></label>
+      <label>Used for<select disabled={busy || http} value={endpoint.usage} onChange={e => point({ usage: e.target.value })}>
+        {Object.entries(uses).filter(([key]) => target === undefined || key === 'BOTH' || key === task.usage)
+          .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      <div className="described"><label>{location}<input required maxLength={1000} disabled={busy} spellCheck={false} autoComplete="off"
+        aria-describedby="location-help" value={endpoint.location} onChange={e => point({ location: e.target.value })} /></label>
+        <p id="location-help" className="hint">{example} Never enter a password, token or key here.</p></div>
+      <div className="described"><label>Credential reference<input maxLength={200} disabled={busy || !secured} spellCheck={false} autoComplete="off"
+        aria-describedby="credential-help" value={endpoint.credential ?? ''}
+        onChange={e => point({ credential: e.target.value || undefined })} /></label>
+        <p id="credential-help" className="hint">{secured ? 'Names a secret held on the server for this namespace, such as workspace/rates-reader. Leave blank if the endpoint needs none.'
+          : 'Files and SQLite databases need no credential.'}</p></div>
+      <label>Connection description<textarea rows={2} maxLength={2000} disabled={busy} value={value.description}
+        onChange={e => edit({ description: e.target.value })} /></label>
+      {http && <>
+        <label>Connect timeout (ms)<input type="number" min={1} max={30000} placeholder="10000" disabled={busy}
+          value={endpoint.connectTimeoutMs ?? ''} onChange={e => point({ connectTimeoutMs: milliseconds(e.target.value) })} /></label>
+        <label>Read timeout (ms)<input type="number" min={1} max={60000} placeholder="30000" disabled={busy}
+          value={endpoint.readTimeoutMs ?? ''} onChange={e => point({ readTimeoutMs: milliseconds(e.target.value) })} /></label>
+      </>}
+    </div>
+    <p className="notice"><InfoCircleOutlined /><span>A connection says where an endpoint is. Each pipeline chooses the file, table or path to use there.
+      {target && ' Your pipeline edits are kept while you work here.'} Validate settings checks required fields and syntax without contacting
+      anything. Test connection contacts the endpoint without reading records.{http && ' Test with GET request sends one request.'} A
+      test is optional and is not stored.</span></p>
+    <div className="row">
+      <Button icon={<SafetyCertificateOutlined />} disabled={busy} onClick={() => check('validate')}>Validate settings</Button><HelpTip about="validate" />
+      <Button icon={<LinkOutlined />} disabled={busy} onClick={() => check('test')}>{http ? 'Test connection (handshake)' : 'Test connection'}</Button>
+      {http && <Button disabled={busy} onClick={() => check('get')}>Test with GET request</Button>}
+    </div>
+  </EditorPage>
+}

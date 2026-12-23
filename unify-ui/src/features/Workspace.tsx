@@ -1,17 +1,35 @@
 import { Button } from 'antd'
-import { LogoutOutlined } from '@ant-design/icons'
-import { useEffect, useRef, useState } from 'react'
-import { formats, RequestFailure, type Context, type Draft, type Inspection, type Page, type Progress, type Sample, type Submission } from '../api/configuration'
+import {
+  CheckCircleOutlined, CheckOutlined, HistoryOutlined, PlayCircleOutlined, ReloadOutlined, SafetyCertificateOutlined, SaveOutlined, SendOutlined,
+  WarningOutlined,
+} from './icons'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import {
+  PreviewFailure, RequestFailure, type Context, type Draft, type Inspection, type Page, type Progress, type Recipe, type Submission, type Version,
+} from '../api/configuration'
 import { endSession } from '../state/session'
 import { keyOf, selection, useWorkspace } from '../state/workspace'
 import type { Workbench } from '../store/api/workbench'
-import { BundleExchange, utf8 } from './BundleExchange'
-import { downloadFile, SampleTable, RunHistory } from './Runs'
-import { exampleRecipe, Processing, processing } from './Processing'
-import { Administration } from './Administration'
+import { StructurePage } from './Administration'
 import { BindingSamples } from './BindingSamples'
+import { BundleExchange, utf8 } from './BundleExchange'
+import { CataloguePage, ConnectionsPage, DefinitionsPage, PipelinesPage } from './Catalogue'
+import { chosen, ConnectionEditor, connectorFor, withConnection, type ConnectionTarget, type ConnectionTask } from './Connections'
+import { Dialog, PageHeading } from './Controls'
+import { DataBrowser } from './DataBrowser'
+import { Frame, pages } from './Frame'
+import { HelpTip } from './HelpTip'
+import { LeaveDialog } from './LeaveDialog'
+import { Lesson } from './Lesson'
+import { panelKey, type Entry } from './Listing'
 import { Navigator } from './Navigator'
-import { Catalogue } from './Catalogue'
+import { exampleRecipe, Origins, OutputFormat, PipelineSettings, processing } from './Processing'
+import { ReaderEditor, ReaderVersion } from './Readers'
+import { downloadFile, previewStatus, Results, type PreviewOutcome, type ResultTab } from './Results'
+import { RunHistory } from './Runs'
+import { StageEditor } from './StageEditor'
+import { DefinitionWindow } from './Versions'
 
 type Props = { workbench: Workbench }
 
@@ -19,17 +37,22 @@ export function Workspace({ workbench }: Props) {
   const { currentData, error, refetch } = workbench.api.useContextsQuery()
   const selected = useWorkspace(state => state.selected)
   const context = currentData?.find(c => keyOf(c) === selected) ?? currentData?.[0]
-  if (error) return <section><p role="alert">Unable to load workspaces.</p>
-    <Button onClick={refetch}>Retry</Button>
-    <Button onClick={() => endSession()}>Sign out of Unify</Button></section>
-  if (!context || !currentData) return <p role="status">Opening workspace…</p>
+  const switched = useRef(false)
+  if (error) return <main className="signIn"><section className="card"><h1>Workbench unavailable</h1>
+    <p role="alert">Unable to load workspaces.</p>
+    <div className="row"><Button type="primary" onClick={refetch}>Retry</Button><Button onClick={() => endSession()}>Sign out</Button></div></section></main>
+  if (!context || !currentData) return <p className="opening" role="status">Opening workspace…</p>
   return <ScopedWorkspace key={keyOf(context)} workbench={workbench} context={context}
-    contexts={currentData} reload={refetch} />
+    contexts={currentData} reload={refetch} switched={switched} />
 }
 
-type ScopedProps = Props & { context: Context, contexts: Context[], reload: () => void }
+type ScopedProps = Props & {
+  context: Context, contexts: Context[], reload: () => void
+  /** Another context was chosen. The page is rebuilt for it, so focus has to be put back on the context button. */
+  switched: React.MutableRefObject<boolean>
+}
 
-function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) {
+function ScopedWorkspace({ workbench, context, contexts, reload, switched }: ScopedProps) {
   const scope = selection(context)
   const key = keyOf(context)
   const { preferences, remember, select } = useWorkspace()
@@ -48,28 +71,57 @@ function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) 
   const [definition, setDefinition] = useState('')
   const [inspection, setInspection] = useState<Inspection>()
   const [sample, setSample] = useState('')
-  const accepted = useRef<{ text: string, result: Sample, name: string } | undefined>(undefined)
   const panels = useWorkspace(state => state.panels[key])
   const panel = useWorkspace(state => state.panel)
   const stage = panels?.stage ?? -1
-  const width = panels?.width ?? 32
+  const width = useWorkspace(state => state.panels[panelKey(scope, 'workbench')]?.width) ?? 226
   const resume = useRef(panels?.subject)
   const [enlarged, enlarge] = useState(false)
   const [note, setNote] = useState('')
   const [progress, setProgress] = useState<Progress>()
-  const [resultName, setResultName] = useState('')
-  const cancel = useRef<AbortController>()
-  const [preview, setPreview] = useState<Sample>()
+  const running = useRef<{ id: string, controller: AbortController }>()
+  const [preview, setPreview] = useState<PreviewOutcome>()
+  /** An edit keeps the last result on the page, but it no longer describes the pipeline. */
+  const outdate = useCallback(() => setPreview(last => last && { ...last, earlier: true }), [])
+  /** Java has now accepted the records, so an earlier refusal no longer applies. */
+  const accept = () => setPreview(last => last?.sample ? last : undefined)
   const pending = useRef(new Map<string, Submission>())
   const [runs, setRuns] = useState(0)
   const executable = granted.includes('EXECUTE')
   const [changed, setChanged] = useState(false)
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [conflict, setConflict] = useState(false)
-  const [form, setForm] = useState<'reader' | 'workspace' | 'namespace'>()
+  const [reading, setReading] = useState<{ existing?: Page['entries'][number] }>()
   const [refresh, setRefresh] = useState(0)
+  const [connections, setConnections] = useState<Page['entries']>([])
+  const [connecting, setConnecting] = useState<ConnectionTask>()
+  const opener = useRef<HTMLElement | null>(null)
+  const origin = useRef<HTMLElement | null>(null)
+  const [leaving, setLeaving] = useState<{ go: () => void | Promise<void> }>()
+  const [epoch, setEpoch] = useState(0)
+  const started = useRef<string | undefined>(undefined)
+  const composing = useRef<((current: Recipe) => Promise<Recipe>) | undefined>(undefined)
+  const hold = useCallback((work: ((current: Recipe) => Promise<Recipe>) | undefined) => {
+    composing.current = work
+    if (!work) return
+    setChanged(true)
+    setInspection(undefined)
+    outdate()
+  }, [outdate])
+  const paged = !!connecting || !!reading
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const [, page = 'workbench', part] = pathname.split('/')
+  const go = useCallback((path: string) => { void navigate('/' + path) }, [navigate])
+  const [panelled, openWindow] = useState<'search' | 'help' | 'lesson' | 'save'>()
+  const [inspecting, inspect] = useState<Entry>()
+  const [tab, setTab] = useState<ResultTab>('results')
 
   useEffect(() => () => lifetime.abort(), [lifetime])
+  useEffect(() => {
+    if (switched.current) document.querySelector<HTMLElement>('.scopeSwitch')?.focus()
+    switched.current = false
+  }, [switched])
   useEffect(() => {
     if (status === 401 || status === 403) endSession(status)
   }, [status])
@@ -93,24 +145,69 @@ function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) 
     return () => controller.abort()
   }, [editable, context, client, refresh])
 
+  useEffect(() => {
+    if (!editable) return
+    const controller = new AbortController()
+    client.connections(selection(context), controller.signal).then(items => {
+      if (!controller.signal.aborted) setConnections(items)
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailure('Unable to load connections. Existing choices are kept.')
+    })
+    return () => controller.abort()
+  }, [editable, context, client, refresh])
+  // A control loses focus while a request disables it or an editor covers it. Focus returns to the control that opened the
+  // editor, then to the one that sent the request. If neither is on the page now, the page heading takes it.
+  const busied = useRef(false)
+  useEffect(() => {
+    if (busy) { busied.current = true; return }
+    const lost = () => {
+      const active = document.activeElement
+      return !active || active === document.body || !active.checkVisibility()
+    }
+    if (!paged && opener.current) {
+      if (opener.current.isConnected) opener.current.focus()
+      opener.current = null
+    }
+    if (busied.current && lost() && origin.current?.isConnected) origin.current.focus()
+    origin.current = null
+    busied.current = false
+    if (lost()) [...document.querySelectorAll<HTMLElement>('main h1')].find(h => h.checkVisibility())?.focus()
+  }, [paged, busy, pathname])
+  // A confirmation stays long enough to read. A failure stays until the next action.
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 8000)
+    return () => clearTimeout(timer)
+  }, [message])
+
   async function run(action: () => Promise<void>) {
+    origin.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null
     setBusy(true)
     setFailure('')
     setMessage('')
     try { await action() } catch (error) {
       if (signal.aborted) return
+      if (error instanceof PreviewFailure) {
+        // The results card explains the failure beside the stage that caused it.
+        setPreview({ id: crypto.randomUUID(), name: '', issues: error.issues, earlier: false })
+        setTab('issues')
+        if (!atWorkbench) go('workbench')
+        return
+      }
       setFailure(error instanceof RequestFailure ? error.message : 'Unable to complete the request. Try again.')
-      if (error instanceof RequestFailure && [409, 412].includes(error.status)) setConflict(true)
+      // A refused name in another editor is not a conflict with the open draft.
+      if (!paged && error instanceof RequestFailure && [409, 412].includes(error.status)) setConflict(true)
     } finally { setBusy(false) }
   }
 
   function show(draft: Draft | undefined, preserveSample = false) {
-    accepted.current = undefined
+    composing.current = undefined
+    started.current = undefined
+    setEpoch(n => n + 1)
     resume.current = undefined
     panel(key, { subject: draft?.subject, stage: preserveSample ? stage : -1 })
     if (!preserveSample) { setNote(''); enlarge(false) }
-    if (!preserveSample) setSample('')
-    setPreview(undefined)
+    if (!preserveSample) { setSample(''); setTab('results'); setPreview(undefined) }
     setDefinition(draft?.design.recipe ? JSON.stringify(draft.design.recipe, null, 2) : '')
     setInspection(undefined)
     setEdit(draft)
@@ -124,14 +221,100 @@ function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) 
     workbench.cancel()
     select(next)
   }
-  const blocked = busy || changed || !!form
+  function editDefinition(value: string) {
+    setChanged(true)
+    setDefinition(value)
+    setInspection(undefined)
+    outdate()
+  }
+  function editSample(text: string) {
+    setSample(text)
+    outdate()
+  }
+  function connect(task: ConnectionTask, existing?: Page['entries'][number]) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    void run(async () => setConnecting(existing
+      ? { ...task, existing: await client.version(scope, existing.id, existing.version, signal) } : task))
+  }
+  function connected({ id, version, name }: Version) {
+    const target = connecting?.target
+    const recipe = processing(definition)
+    setConnecting(undefined)
+    setRefresh(n => n + 1)
+    if (target && recipe && typeof recipe !== 'string') {
+      editDefinition(JSON.stringify(withConnection(recipe, target, { id, version, resource: chosen(recipe, target)?.resource }), null, 2))
+      setMessage('Saved ' + name + ' · v' + version + ' and selected it. Enter what to use there, apply the draft, then preview again.')
+    } else setMessage('Saved ' + name + ' · v' + version + '. Pipelines keep the versions they already use.')
+  }
+  const blocked = busy || paged
+
+  /** The definition with held form edits written into it by Java. */
+  async function composed() {
+    const value = processing(definition)
+    if (typeof value === 'string') throw new RequestFailure(0, value)
+    if (!value || !composing.current) return value
+    const next = await composing.current(value)
+    composing.current = undefined
+    editDefinition(JSON.stringify(next, null, 2))
+    return next
+  }
+  /** Applies pending edits once Java has checked the plan, and the records too if there are any. A refused apply keeps them. */
+  async function settle(text = '') {
+    if (!edit) throw new RequestFailure(0, 'Open a pipeline first.')
+    if (!changed) return edit
+    if (!edit.design.name.trim()) throw new RequestFailure(0, 'Enter a pipeline name first. Your edits are kept.')
+    const recipe = await composed()
+    const primary = recipe?.bindings[0]
+    const saved = await client.apply(scope, { ...edit, design: { ...edit.design, recipe,
+      readerId: primary?.providerId ?? edit.design.readerId, readerVersion: primary?.version ?? edit.design.readerVersion } },
+    signal, text || undefined)
+    show(saved, true)
+    if (text) accept()
+    setRefresh(n => n + 1)
+    setMessage('Draft saved in this workspace.')
+    return saved
+  }
+  /** A pipeline that was started but not edited has nothing to keep. */
+  function untouched() {
+    return !!edit && !edit.revision && !edit.design.name && !edit.design.description && definition === started.current && !composing.current
+  }
+  async function keep() {
+    if (edit && changed && !untouched()) await settle()
+  }
+  function leave(go: () => void | Promise<void>) {
+    if (edit && changed && !untouched()) {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setLeaving({ go })
+    } else void run(async () => { await go() })
+  }
+  function selectStage(index: number) {
+    panel(key, { stage: index })
+  }
+  /** Opens the source or stage that an issue names, ready to edit. */
+  function locate(name: string) {
+    const stage = typed?.stages.findIndex(s => s.name === name) ?? -1
+    const source = typed?.bindings.findIndex(b => b.alias === name) ?? -1
+    if (busy || stage < 0 && source < 0) return undefined
+    return () => run(async () => {
+      await keep()
+      selectStage(stage < 0 ? -source - 1 : stage)
+      requestAnimationFrame(() => {
+        const editor = document.querySelector('.stageEditor')
+        const field = editor?.querySelector<HTMLElement>(':enabled:is(input, select, textarea)') ?? editor?.querySelector<HTMLElement>('[role=tab]')
+        field?.focus()
+        field?.scrollIntoView({ block: 'center' })
+      })
+    })
+  }
   function choose(next: string) {
     const destination = contexts.find(c => keyOf(c) === next)
     if (!destination) return
     const pref = preferences[next] ?? destination
     void run(async () => {
+      await keep()
       const value = await client.prefer(selection(destination), pref.layout, pref.preferenceRevision, signal)
       remember(next, value.layout, value.revision)
+      switched.current = true
       switchTo(next)
     })
   }
@@ -146,82 +329,117 @@ function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) 
   function start(reader: Page['entries'][number]) {
     show({ subject: 'new:' + crypto.randomUUID(), baseVersion: 0, revision: 0, dirty: false,
       design: { name: '', description: '', readerId: reader.id, readerVersion: reader.version } })
-    if (reader.connector && reader.connector !== 'CSV')
-      setDefinition(JSON.stringify(exampleRecipe(reader.id, reader.version, reader.connector), null, 2))
+    const initial = reader.connector && reader.connector !== 'CSV'
+      ? JSON.stringify(exampleRecipe(reader.id, reader.version, reader.connector), null, 2) : ''
+    setDefinition(initial)
+    started.current = initial
     setChanged(true)
     setMessage('Using ' + reader.name + ' · version ' + reader.version)
+    go('workbench/settings')
   }
 
-  function exampleSample(draft: Draft) {
-    const format = draft.design.recipe?.bindings[0]?.source?.format
+  function exampleSample() {
+    const format = typed?.bindings[0]?.source?.format
     if (format === 'JSON' || format === 'HTTP_JSON') return '[{"id":"001","name":"North"},{"id":"002","name":"South"}]'
     if (format === 'XML') return '<records><row><id>001</id><name>North</name></row><row><id>002</id><name>South</name></row></records>'
     return 'id,name\n001,North\n002,South\n'
   }
 
   function bind(reader: Page['entries'][number]) {
-    const value = processing(definition)
-    if (!value || typeof value === 'string') { setFailure('Choose a typed processing definition first.'); return }
-    const next = exampleRecipe(reader.id, reader.version, reader.connector ?? 'CSV').bindings[0]
-    if (!next) return
-    let i = 2
-    const names = [...value.bindings.map(b => b.alias), ...value.stages.map(s => s.name)]
-    while (names.includes('Source' + i)) i++
-    next.alias = 'Source' + i
-    setDefinition(JSON.stringify({ ...value, bindings: [...value.bindings, next] }, null, 2))
-    panel(key, { stage: -value.bindings.length - 1 })
-    setChanged(true)
-    accepted.current = undefined
-    setInspection(undefined)
-    setPreview(undefined)
-    setSample('')
-    setMessage('Added ' + reader.name + ' as ' + next.alias + '. Check its fields, then supply a sample per alias.')
-  }
-
-  function previewInput(draft: Draft, file?: File, target?: string) {
     void run(async () => {
-      try {
-        const text = file ? await utf8(file, 262144) : sample
-        const controller = new AbortController()
-        cancel.current = controller
-        setProgress({ phase: 'starting', read: 0, written: 0 })
-        const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), text, target, setProgress)
-        const name = target ?? draft.design.recipe?.stages.at(-1)?.name ?? 'Output'
-        accepted.current = { text, result, name }
-        setSample(text)
-        setResultName(name)
-        setPreview(result)
-      } catch (error) {
-        if (cancel.current?.signal.aborted) { setMessage('Preview cancelled.'); return }
-        if (accepted.current) {
-          setResultName(accepted.current.name)
-          setSample(accepted.current.text)
-          setPreview(accepted.current.result)
-          setMessage('Reload failed. Showing the last accepted sample.')
-        }
-        if (!(error instanceof RequestFailure) && file) {
-          setFailure('Check the file encoding and 256 KiB size limit.')
-          return
-        }
-        throw error
-      } finally { cancel.current = undefined; setProgress(undefined); setRuns(n => n + 1) }
+      const value = await composed()
+      if (!value) throw new RequestFailure(0, 'Choose a typed processing definition first.')
+      const next = exampleRecipe(reader.id, reader.version, reader.connector ?? 'CSV').bindings[0]
+      if (!next) return
+      let i = 2
+      const names = [...value.bindings.map(b => b.alias), ...value.stages.map(s => s.name)]
+      while (names.includes('Source' + i)) i++
+      next.alias = 'Source' + i
+      editDefinition(JSON.stringify({ ...value, bindings: [...value.bindings, next] }, null, 2))
+      panel(key, { stage: -value.bindings.length - 1 })
+      setSample('')
+      setTab('sample')
+      setMessage('Added ' + reader.name + ' as ' + next.alias + '. Check its fields, then supply a sample per alias.')
     })
   }
 
-  function create(name: string, connector: string) {
+  /** Previewing and saving both read sample records. Without any, show where to add them. */
+  function needsSample() {
+    if (sample.trim()) return false
+    setTab('sample')
+    setMessage('')
+    setFailure('Add sample records first. Paste them or load a file.')
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.results textarea')?.focus())
+    return true
+  }
+
+  function previewInput(file?: File, target?: string) {
+    if (!file && needsSample()) return
     void run(async () => {
-      if (form === 'reader') {
-        await client.register(scope, { name, kind: 'READER_PROVIDER', description: '', connector,
-          category: connector === 'HTTP_JSON' ? 'HTTP' : ['H2', 'SQLITE'].includes(connector) ? 'Databases' : 'Files' }, signal)
-        setRefresh(n => n + 1)
-        setMessage('Reader registered. Choose it in the catalogue to start a pipeline.')
+      const id = crypto.randomUUID()
+      const controller = new AbortController()
+      let text = sample
+      try {
+        if (file) {
+          text = await utf8(file, 262144).catch(() => { throw new RequestFailure(0, 'Check the file encoding and 256 KiB size limit.') })
+        }
+        const draft = await settle()
+        const name = target ?? draft.design.recipe?.stages.at(-1)?.name ?? 'Output'
+        running.current = { id, controller }
+        setProgress({ phase: 'starting', completed: 0, total: 0, read: 0, written: 0 })
+        const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), { id, sample: text, target }, setProgress)
+        setSample(text)
+        setPreview({ id, name, sample: result, issues: result.issues, earlier: false })
+        setTab('results')
+      } catch (error) {
+        if (controller.signal.aborted) { setMessage('Preview cancelled. The destination is unchanged.'); return }
+        if (file && preview?.sample && !preview.earlier && error instanceof RequestFailure) {
+          setMessage('Reload failed. Showing the last accepted sample.')
+          setFailure(error.message)
+          return
+        }
+        // The issue names records, so the file that has them must be on the page.
+        if (error instanceof PreviewFailure) setSample(text)
+        throw error
+      } finally { running.current = undefined; setProgress(undefined); setRuns(n => n + 1) }
+    })
+  }
+  function cancelPreview() {
+    if (!running.current) return
+    const { id, controller } = running.current
+    // A proxy can keep the stream open after this page leaves it, so Java is told as well. If that request is lost, the
+    // preview still ends at its time limit and writes nothing.
+    client.cancelPreview(scope, id, signal).catch(() => undefined)
+    controller.abort()
+  }
+
+  function create(kind: 'WORKSPACE' | 'NAMESPACE', name: string) {
+    void run(async () => {
+      await client.create(scope.org, { name, kind, description: '' }, signal)
+      select(key)
+      reload()
+      setMessage('Created ' + name + '. Open it from Design workspaces or the context menu.')
+    })
+  }
+  function read(existing?: Page['entries'][number]) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setMessage('')
+    setFailure('')
+    setReading({ existing })
+  }
+  function saveReader(input: { name: string, description: string, category: string, connector: string }) {
+    void run(async () => {
+      const existing = reading?.existing
+      const body = { ...input, kind: 'READER_PROVIDER' }
+      if (existing) {
+        const saved = await client.revise(scope, existing.id, existing.revision, body, signal)
+        setMessage('Saved ' + saved.name + ' · v' + saved.version + '. Pipelines keep the version they already use.')
       } else {
-        await client.create(scope.org, { name, kind: form === 'workspace' ? 'WORKSPACE' : 'NAMESPACE', description: '' }, signal)
-        select(key)
-        reload()
-        setMessage('Created ' + name + '. Select it from the workspace menu.')
+        await client.register(scope, body, signal)
+        setMessage('Reader registered. Choose Start pipeline to use it.')
       }
-      setForm(undefined)
+      setRefresh(n => n + 1)
+      setReading(undefined)
     })
   }
 
@@ -232,6 +450,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) 
     }
     pending.current.set(pin, submission)
     void run(async () => {
+      await keep()
       const accepted = await client.execute(scope, submission, signal)
       pending.current.delete(pin)
       setRuns(n => n + 1)
@@ -239,15 +458,13 @@ function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) 
     })
   }
 
-  function apply(draft: Draft) {
+  function download(item: Entry) {
     void run(async () => {
-      const recipe = processing(definition)
-      if (typeof recipe === 'string') { setFailure(recipe); return }
-      show(await client.apply(scope, { ...draft, design: { ...draft.design, recipe } }, signal, sample || undefined), true)
-      setRefresh(n => n + 1)
-      setMessage('Draft saved in this workspace.')
+      const bundle = await client.bundle(scope, item.id, item.version, signal)
+      downloadFile(item.id + '-v' + item.version + '.json', JSON.stringify(bundle, null, 2), 'application/json')
     })
   }
+
   function reopen(draft: Draft) {
     void run(async () => {
       if (draft.revision > 0) await client.discard(scope, draft, signal)
@@ -256,178 +473,228 @@ function ScopedWorkspace({ workbench, context, contexts, reload }: ScopedProps) 
     })
   }
 
-  const typed = edit?.design.recipe
+  const current = processing(definition)
+  const typed = current && typeof current !== 'string' ? current : undefined
   const target = stage < 0 ? typed?.bindings[-stage - 1]?.alias : typed?.stages[stage]?.name
-  const canPreview = !!(editable && edit?.revision && !blocked && sample.trim())
-  const canSave = canPreview && !!edit?.dirty
-  function saveVersion(draft: Draft) {
+  const canPreview = !!(editable && edit && (edit.revision || changed) && !blocked)
+  const canSave = canPreview && (changed || !!edit?.dirty)
+  const place = 'Namespace ' + context.namespace.name + ' · Editing in ' + context.workspace.name
+  const atWorkbench = page === 'workbench' && !part
+  const saved = edit?.baseVersion && edit.subject.startsWith('pipeline:') ? { id: edit.subject.slice(9), kind: 'PIPELINE', name: edit.design.name,
+    description: edit.design.description, version: edit.baseVersion, revision: 0 } satisfies Entry : undefined
+  const updateRecipe = (value: Recipe) => editDefinition(JSON.stringify(value, null, 2))
+  function saveVersion() {
+    openWindow(undefined)
+    if (needsSample()) return
     void run(async () => {
+      const draft = await settle()
       const saved = await client.save(scope, draft, signal, sample, note || undefined)
+      accept()
       show(saved)
       setRefresh(n => n + 1)
       setMessage('Saved version ' + saved.baseVersion + '.')
     })
   }
-  return <section>
-    <div className="toolbar">
-      <h1>Pipeline workspace</h1>
-      <div>Signed in as <strong>{access.currentData?.displayName}</strong></div>
-      <Button icon={<LogoutOutlined />} onClick={() => endSession()}>Sign out of Unify</Button>
+  const outcome = <>
+    {inspecting ? message && <p className="notice" role="status">{message}</p>
+      : <div role="status" className={message ? 'toast' : undefined}>{message && <><CheckCircleOutlined /><span>{message}</span></>}</div>}
+    {failure && <div className="failure sticky" role="alert">{failure}</div>}
+  </>
+  const source = { workbench, scope, refresh, blocked, inspect }
+  const publisher = granted.includes('PUBLISH')
+  const records = <>
+    {typed && typed.bindings.length > 1 && <BindingSamples recipe={typed} text={sample} disabled={busy}
+      change={editSample} />}
+    <label>{typed?.bindings[0]?.source?.format ?? 'CSV'} sample
+      <textarea className="mono" rows={6} spellCheck={false} disabled={busy} value={sample} placeholder="Paste a UTF-8 sample"
+        onChange={e => editSample(e.target.value)} /></label>
+    <p className="hint">Up to 256 KiB. Preview checks five records per input. Supply CSV for database samples and JSON for HTTP.
+      For multiple inputs, use a JSON object with one string per alias.</p>
+    <div className="row end">
+      <label>Load sample file<input type="file" disabled={blocked} onChange={e => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) previewInput(file)
+      }} /></label>
+      {(typed?.bindings.length ?? 1) === 1 &&
+        <Button disabled={busy} onClick={() => editSample(exampleSample())}>Use example sample</Button>}
     </div>
-    <div className="toolbar scope">
-      <label>Organisation / Namespace / Workspace
-        <select disabled={blocked} value={key} onChange={e => choose(e.target.value)}>
-          {contexts.map(c => <option key={keyOf(c)} value={keyOf(c)}>
-            {c.organisation.name} / {c.namespace.name} / {c.workspace.name}
-          </option>)}
-        </select>
-      </label>
-      {context.manageOrganisation && granted.includes('ADMINISTER_STRUCTURE') && <>
-        <Button disabled={blocked} onClick={() => setForm('namespace')}>New namespace</Button>
-        <Button disabled={blocked} onClick={() => setForm('workspace')}>New workspace</Button>
-      </>}
-      {granted.includes('PUBLISH') &&
-        <Button type="primary" disabled={blocked} onClick={() => setForm('reader')}>Register reader</Button>}
-    </div>
-    <Navigator granted={granted} blocked={busy} draft={edit} scope={scope} client={client}
-      preview={canPreview && edit ? () => previewInput(edit, undefined, target) : undefined}
-      save={canSave ? () => document.getElementById('version-note')?.focus() : undefined}
-      jump={index => { panel(key, { stage: index }); document.getElementById('processing')?.scrollIntoView() }}
-      find={(q, kind) => { panel(key, { search: q, filter: kind }); document.getElementById('catalogue-search')?.focus() }} />
-    {granted.includes('ADMINISTER_STRUCTURE') && <Administration client={client} scope={scope} contexts={contexts}
-      signal={signal} run={run} busy={blocked} reload={reload} />}
-    {form && <form className="toolbar" onSubmit={e => {
-      e.preventDefault()
-      const data = new FormData(e.currentTarget)
-      create(String(data.get('name')), String(data.get('connector')))
-    }}>
-      {form === 'reader' && <label>Reader format<select name="connector" disabled={busy}>
-        {formats.map(format => <option key={format}>{format}</option>)}
-      </select></label>}
-      <label>New {form} name<input name="name" required maxLength={100} /></label>
-      <Button type="primary" htmlType="submit" disabled={busy}>Create {form}</Button>
-      <Button disabled={busy} onClick={() => { setForm(undefined); setFailure('') }}>Cancel</Button>
-    </form>}
-    {granted.includes('PUBLISH') && <BundleExchange client={client} scope={scope} signal={signal}
-      busy={blocked} run={run} imported={count => {
-        setRefresh(n => n + 1)
-        setMessage('Imported ' + count + ' versions.')
-      }} />}
-    <div role="status">{message}</div>
-    {failure && <div role="alert">{failure}</div>}
-    {access.error ? <Button onClick={access.refetch}>Retry permissions</Button> :
-      access.currentData && <div className={'panes' + (enlarged ? ' enlarged' : '')}
-        style={{ '--browser': width + '%' } as React.CSSProperties}>
-        <Catalogue workbench={workbench} scope={scope} layout={layout} setLayout={setLayout}
-          locked={busy || !!form} signal={signal} run={run} active={edit?.subject}
-          bind={edit && !busy && !form && definition ? bind : undefined}
-          published={granted.includes('PUBLISH') ? info => { setRefresh(n => n + 1); setMessage(info) } : undefined}
-          refresh={refresh} blocked={blocked} execute={executable ? execute : undefined} start={editable ? start : undefined}
-          download={granted.includes('INSPECT') ? item => run(async () => {
-            const bundle = await client.bundle(scope, item.id, item.version, signal)
-            downloadFile(item.id + '-v' + item.version + '.json', JSON.stringify(bundle, null, 2), 'application/json')
-          }) : undefined}
-          probe={granted.includes('TEST_CONNECTION') ? (item, mode) => run(async () => {
-            const result = await client.connection(scope, item.id, item.version, mode, signal)
-            if (result.successful) setMessage(result.detail)
-            else setFailure(result.detail)
-          }) : undefined}
-          open={subject => run(async () => show(await client.open(scope, subject, signal)))} />
-        {editable && <div className="editor">
-          <div className="toolbar">
-            <h2>Pipeline drafts</h2>
-            {!enlarged && <label>Browser width · {width}%<input type="range" min="25" max="55" disabled={busy}
-              value={width} onChange={e => panel(key, { width: Number(e.target.value) })} /></label>}
-          </div>
-          <label>Saved in this workspace
-            <select value={edit && drafts.some(d => d.subject === edit.subject) ? edit.subject : ''}
-              disabled={blocked} onChange={e => show(drafts.find(d => d.subject === e.target.value))}>
-              <option value="">Choose a draft</option>
-              {drafts.map(d => <option key={d.subject} value={d.subject}>
-                {d.design.name} {d.dirty ? '· draft' : '· v' + d.baseVersion}
-              </option>)}
-            </select>
-          </label>
-          {!edit ? <p>First, register a reader and ask the deployment operator to connect its live source. Select the reader to start a pipeline with that binding. Apply a draft, preview a sample and save a version. You can also open a saved pipeline.</p> : <>
-            <label>Pipeline name<input required maxLength={100} value={edit.design.name}
-              disabled={busy || edit.baseVersion > 0} onChange={e => {
-                setChanged(true); setEdit({ ...edit, design: { ...edit.design, name: e.target.value } })
-              }} /></label>
-            <label>Description<textarea rows={4} maxLength={2000} disabled={busy} value={edit.design.description}
-              onChange={e => { setChanged(true); setEdit({ ...edit, design: { ...edit.design, description: e.target.value } }) }} /></label>
-            <p>Reader version {edit.design.readerVersion} · {edit.baseVersion ? 'Based on v' + edit.baseVersion : 'New pipeline'}</p>
-            <Processing key={edit.subject} tools={{ client, scope, signal, run, enlarged, enlarge, selected: stage,
-              select: index => { panel(key, { stage: index }); setPreview(undefined) } }} text={definition} design={edit.design} busy={busy} inspection={inspection}
-              change={value => { setChanged(true); accepted.current = undefined; setDefinition(value); setInspection(undefined); setPreview(undefined) }}
-              check={recipe => run(async () => setInspection(await client.check(scope, recipe, signal)))} />
-            <div className="toolbar">
-              {edit.baseVersion > 0 && <Button disabled={blocked} onClick={() => {
-                show({ ...edit, subject: 'new:' + crypto.randomUUID(), baseVersion: 0, revision: 0, dirty: false,
-                  design: { ...edit.design, name: '' } })
-                setChanged(true)
-              }}>Copy pipeline</Button>}
-              <Button type="primary" disabled={!changed || busy} onClick={() => apply(edit)}>Apply draft</Button>
-            </div>
-            {typed && typed.bindings.length > 1 && <BindingSamples recipe={typed} text={sample} disabled={busy}
-              change={next => { setSample(next); setPreview(undefined) }} />}
-            <label>{edit.design.recipe?.bindings[0]?.source?.format ?? 'CSV'} sample
-              <textarea rows={5} spellCheck={false} disabled={busy} value={sample}
-                placeholder="Paste a UTF-8 sample" onChange={e => {
-                  setSample(e.target.value)
-                  setPreview(undefined)
-                }} />
-            </label>
-            <p>Up to 256 KiB. Preview checks five rows per input. Supply CSV for database samples and JSON for HTTP.
-              For multiple inputs, use a JSON object with one string per alias.</p>
-            <label>Load sample file<input type="file" disabled={busy || changed || !edit.revision} onChange={e => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) previewInput(edit, file)
-            }} /></label>
-            <div className="toolbar">
-              {(edit.design.recipe?.bindings.length ?? 1) === 1 &&
-                <Button disabled={busy || changed || !edit.revision} onClick={() => {
-                  setSample(exampleSample(edit))
-                  setPreview(undefined)
-                }}>Use example sample</Button>}
-              <Button disabled={!canPreview} onClick={() => previewInput(edit)}>Preview sample</Button>
-              {target && <Button disabled={!canPreview} onClick={() => previewInput(edit, undefined, target)}>
-                Preview selected stage</Button>}
-              {progress && <>
-                <span role="status">{progress.phase} · {progress.read} read · {progress.written} prepared</span>
-                <Button onClick={() => cancel.current?.abort()}>Cancel preview</Button>
-              </>}
-              <label>Version note<input id="version-note" maxLength={2000} disabled={busy} value={note}
-                onChange={e => setNote(e.target.value)} /></label>
-              <Button disabled={!canSave} type="primary" onClick={() => saveVersion(edit)}>Save version</Button>
-              {changed && <Button disabled={busy} onClick={() => show(drafts.find(d => d.subject === edit.subject))}>
-                Cancel edits</Button>}
-              {edit.revision > 0 && <Button disabled={busy} onClick={() => {
-                if (window.confirm('Discard the workspace draft and open the last saved version?')) reopen(edit)
-              }}>Discard draft</Button>}
-              {conflict && <>
-                <Button disabled={busy} onClick={() => run(async () => show(await client.open(scope, edit.subject, signal)))}>
-                  Reload draft</Button>
-                <Button disabled={busy} onClick={() => {
-                  const recipe = processing(definition)
-                  if (typeof recipe === 'string') { setFailure(recipe); return }
-                  show({ ...edit, subject: 'new:' + crypto.randomUUID(), revision: 0, baseVersion: 0,
-                    design: { ...edit.design, recipe, name: '' } })
-                  setChanged(true)
-                }}>Save as copy</Button>
-              </>}
-            </div>
-            {preview && !changed && <SampleTable key={resultName + runs} sample={preview} name={resultName} />}
-            {changed && <small>Apply or cancel edits before switching workspace.</small>}
+  </>
+  const checkPlan = () => run(async () => {
+    const recipe = await composed()
+    if (recipe) setInspection(await client.check(scope, recipe, signal))
+  })
+  const strip = <div className="previewStrip">
+    <span className="state" role="status">{progress ? 'Preview running' : preview ? previewStatus(preview)
+      : sample.trim() ? 'Sample ready to preview' : 'No sample yet'}</span>
+    <Button size="small" type="text" icon={<WarningOutlined />} onClick={() => {
+      setTab('issues')
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.results [role=tab][aria-selected=true]')?.focus())
+    }}>Issues ({preview?.issues.length ?? 0})</Button>
+    {typed && <Button size="small" icon={<SafetyCertificateOutlined />} disabled={busy} onClick={checkPlan}>Check plan</Button>}{typed && <HelpTip about="check" />}
+    {target && <Button size="small" type="primary" icon={<PlayCircleOutlined />} disabled={!canPreview} onClick={() => previewInput(undefined, target)}>Preview stage</Button>}
+  </div>
+  const footer = <>
+    {inspection && <div className="checked"><p role="status">Plan checked · {inspection.shape}</p><Origins columns={inspection.columns} /></div>}
+    <div className="applyBar"><span className={changed ? 'pending' : undefined}>{changed
+      ? 'Unapplied changes · applied when you preview, save or move on' : <><CheckCircleOutlined /> Changes are applied to the draft</>}</span>
+      <Button type="text" size="small" icon={<ReloadOutlined />} disabled={!changed || busy}
+        onClick={() => show(drafts.find(d => d.subject === edit?.subject) ?? (edit?.revision ? edit : undefined))}>Revert changes</Button>
+      <Button type="primary" size="small" icon={<CheckOutlined />} disabled={!changed || busy} onClick={() => run(async () => { await settle(sample) })}>Apply to draft</Button></div>
+  </>
+  const results = <Results outcome={preview} progress={progress} cancel={cancelPreview} tab={tab} show={setTab} records={records} locate={locate} />
+
+  return <Frame page={page} go={go} contexts={contexts} context={context} locked={blocked || !!leaving} name={access.currentData?.displayName}
+    granted={access.currentData && granted} choose={choose} search={() => openWindow('search')} help={() => openWindow('help')}
+    lesson={() => openWindow('lesson')} signOut={() => leave(() => endSession())}>
+    <Navigator open={panelled === 'search' || panelled === 'help' ? panelled : undefined} show={openWindow} blocked={busy || paged || !!leaving}
+      draft={edit} scope={scope} client={client} go={go}
+      preview={canPreview ? () => { go('workbench'); previewInput(undefined, target) } : undefined}
+      save={canSave ? () => openWindow('save') : undefined}
+      jump={index => { go('workbench'); void run(async () => { await keep(); selectStage(index) }) }}
+      find={(q, kind) => {
+        const to = kind === 'PIPELINE' ? 'pipelines' : kind === 'CONNECTION' ? 'connections' : 'catalogue'
+        panel(panelKey(scope, to), { search: q, filter: '' })
+        go(to)
+      }} />
+    <Lesson client={client} scope={scope} open={panelled === 'lesson'} close={() => openWindow(undefined)} />
+    <LeaveDialog open={!!leaving} name={edit?.design.name ?? ''} stay={() => { opener.current = null; setLeaving(undefined) }}
+      save={() => {
+        const next = leaving?.go
+        setLeaving(undefined)
+        void run(async () => { await settle(); await next?.() })
+      }}
+      discard={() => {
+        const next = leaving?.go
+        setLeaving(undefined)
+        void run(async () => { await next?.() })
+      }} />
+    <Dialog title="Save version" subtitle={edit && edit.design.name + ' · ' + (edit.baseVersion ? 'based on v' + edit.baseVersion : 'first version')}
+      open={panelled === 'save'} close={() => openWindow(undefined)} footer={<>
+        <Button onClick={() => openWindow(undefined)}>Cancel</Button><Button type="primary" onClick={saveVersion}>Save this version</Button></>}>
+      <label>Version note<input id="version-note" maxLength={2000} value={note} onChange={e => setNote(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') saveVersion() }} /></label>
+      <p className="hint">Saving applies your edits and checks the sample again. Saved versions never change.</p>
+    </Dialog>
+    <DefinitionWindow item={inspecting} close={() => { inspect(undefined); setFailure(''); setMessage('') }} outcome={inspecting && outcome}
+      client={client} scope={scope} signal={signal} run={run} busy={busy}
+      published={publisher ? info => { setRefresh(n => n + 1); setMessage(info) } : undefined}
+      revise={publisher && !paged ? item => { inspect(undefined); read(item) } : undefined}
+      connect={editable && !paged ? item => { inspect(undefined); connect({ connector: item.connector ?? 'FILE', usage: item.endpoint?.usage ?? 'READ' }, item) } : undefined}
+      download={granted.includes('INSPECT') ? download : undefined}
+      probe={granted.includes('TEST_CONNECTION') ? (item, mode) => run(async () => {
+        const result = await client.connection(scope, item.id, item.version, mode, signal)
+        if (result.successful) setMessage(result.detail)
+        else setFailure(result.detail)
+      }) : undefined} />
+    {!inspecting && outcome}
+    {access.error && <p className="notice amber"><span>Unable to read your permissions.</span><Button onClick={access.refetch}>Retry permissions</Button></p>}
+    {conflict && <div className="notice amber"><span>Someone saved a newer copy of this draft. Reload it, or keep your edits as a separate pipeline.</span>
+      <Button disabled={busy} onClick={() => run(async () => { if (edit) show(await client.open(scope, edit.subject, signal)) })}>Reload draft</Button>
+      <Button disabled={busy} onClick={() => run(async () => {
+        const recipe = await composed()
+        if (!edit) return
+        show({ ...edit, subject: 'new:' + crypto.randomUUID(), revision: 0, baseVersion: 0, design: { ...edit.design, recipe, name: '' } })
+        setChanged(true)
+        go('workbench/settings')
+      })}>Save as copy</Button></div>}
+    {reading && <ReaderEditor busy={busy} existing={reading.existing} submit={saveReader} place={place}
+      close={() => { setReading(undefined); setFailure(''); setMessage('') }} />}
+    {connecting && <ConnectionEditor client={client} scope={scope} signal={signal} busy={busy} run={run} task={connecting} place={place}
+      report={(text, failed) => { setMessage(failed ? '' : text); setFailure(failed ? text : '') }}
+      saved={connected} close={() => { setConnecting(undefined); setFailure(''); setMessage('') }} />}
+    <div hidden={paged || !atWorkbench}>
+      <PageHeading about="workbench" title={edit ? edit.design.name || 'New pipeline' : 'Workbench'}
+        badge={edit && <span className={changed || edit.dirty ? 'badge amber' : 'badge'}>{(edit.baseVersion ? 'v' + edit.baseVersion : 'New') + (changed || edit.dirty ? ' · draft' : '')}</span>}
+        description={edit ? undefined : 'Build, combine and validate data in one portable pipeline.'}>
+        {edit && <>
+          {saved && <Button icon={<HistoryOutlined />} disabled={blocked} onClick={() => inspect(saved)}>Versions</Button>}{saved && <HelpTip about="versions" />}
+          <Button icon={<SaveOutlined />} disabled={!canSave} onClick={() => openWindow('save')}>Save version</Button><HelpTip about="save" />
+          <span className="divider" aria-hidden="true" />
+          {typed && <select aria-label="Execution engine" value={typed.engine} disabled={busy}
+            onChange={e => updateRecipe({ ...typed, engine: e.target.value === 'duckdb' ? 'duckdb' : 'sqlite' })}>
+            <option value="sqlite">SQLite</option><option value="duckdb">DuckDB</option></select>}{typed && <HelpTip about="engine" />}
+          <Button type="primary" icon={<PlayCircleOutlined />} disabled={!canPreview} onClick={() => previewInput()}>Preview pipeline</Button><HelpTip about="preview" />
+          {executable && saved && <Button icon={<SendOutlined />} disabled={blocked} onClick={() => execute(saved)}>Run saved version</Button>}{executable && saved && <HelpTip about="run" />}
+        </>}
+      </PageHeading>
+      {!edit && <section className="card empty"><h2>{editable ? 'Start or open a pipeline' : 'Nothing to edit'}</h2>
+        <p>{editable ? 'Add a connection to a folder, database or web address, then register a reader. Start a pipeline from the reader, choose its connection, preview a sample and save a version.'
+          : 'Your role can inspect this namespace but not edit pipelines. Open Pipelines or Run history.'}</p>
+        <div className="row">{editable && <Button type="primary" onClick={() => go('catalogue')}>Choose a reader</Button>}
+          <Button onClick={() => go('pipelines')}>Open a pipeline</Button></div></section>}
+      {edit && <div className={'workbench' + (enlarged ? ' enlarged' : '')} style={{ '--browser': width + 'px' } as React.CSSProperties}>
+        {!enlarged && <DataBrowser {...source} recipe={typed} selected={stage} bind={typed && !busy ? bind : undefined}
+          select={index => run(async () => { await keep(); selectStage(index) })} />}
+        <div className="workArea">
+          {typed ? <StageEditor key={edit.subject} value={typed} busy={busy} update={updateRecipe} strip={strip} footer={footer} results={results}
+            configure={() => go('workbench/settings')} format={<OutputFormat recipe={typed} busy={busy} update={updateRecipe} />}
+            tools={{ client, scope, signal, run, enlarged, enlarge, selected: stage, select: selectStage, connections, changed, epoch, refresh, hold,
+              held: () => !!composing.current, compose: composed,
+              settle: async () => {
+                const recipe = untouched() ? typed : (await settle()).design.recipe
+                if (!recipe) throw new RequestFailure(0, 'Choose a typed processing definition first.')
+                return recipe
+              },
+              connect: (target: ConnectionTarget, format, existing) => connect({ target, connector: connectorFor(format),
+                usage: target === 'output' ? 'WRITE' : 'READ' }, existing) }} /> : <>
+            <section className="card stages" aria-labelledby="stages-title">
+              <div className="stagesHead"><h2 id="stages-title">Pipeline stages</h2>
+                <Button disabled={busy} onClick={() => go('workbench/settings')}>Configure pipeline</Button></div>
+              <p>{typeof current === 'string' ? 'The definition needs correcting before its stages can be shown.' : 'This pipeline copies its CSV input as text. Use typed stages to check, change or join fields.'}</p>
+              {!definition && <div className="row"><Button type="primary" disabled={busy || !edit.design.readerId} onClick={() => {
+                if (edit.design.readerId && edit.design.readerVersion) updateRecipe(exampleRecipe(edit.design.readerId, edit.design.readerVersion))
+              }}>Use typed stages</Button></div>}
+              {!definition && edit.design.readerId && edit.design.readerVersion && <ReaderVersion client={client} scope={scope} signal={signal}
+                run={run} busy={busy} refresh={refresh} key={edit.design.readerId} id={edit.design.readerId} version={edit.design.readerVersion}
+                use={(version, format) => {
+                  const { readerId } = edit.design
+                  setEdit({ ...edit, design: { ...edit.design, readerVersion: version } })
+                  editDefinition(readerId && format !== 'CSV' ? JSON.stringify(exampleRecipe(readerId, version, format), null, 2) : '')
+                }} />}
+              {footer}
+            </section>
+            {results}
           </>}
-        </div>}
+        </div>
       </div>}
-    {granted.includes('VIEW_HISTORY') &&
-      <RunHistory key={runs} client={client} org={scope.org} ns={scope.ns} refresh={refresh} executable={executable} />}
-    <details className="permissions">
-      <summary>Permissions and scope IDs</summary>
-      <dl><dt>Organisation</dt><dd>{scope.org}</dd><dt>Namespace</dt><dd>{scope.ns}</dd>
-        <dt>Allowed actions</dt><dd>{granted.join(', ')}</dd></dl>
-    </details>
-  </section>
+    </div>
+    <div hidden={paged}>
+      {!pages.some(p => p.path === page) && <Return go={go} />}
+      {page === 'workbench' && part && (edit ? <PipelineSettings key={edit.subject} edit={edit} text={definition} change={editDefinition} busy={busy} place={place}
+        name={next => { setChanged(true); setEdit({ ...edit, design: { ...edit.design, ...next } }) }}
+        tools={{ held: () => !!composing.current, run, compose: composed }}
+        apply={() => run(async () => { await settle(); go('workbench') })} close={() => go('workbench')}
+        copy={edit.baseVersion > 0 && !changed ? () => {
+          show({ ...edit, subject: 'new:' + crypto.randomUUID(), baseVersion: 0, revision: 0, dirty: false, design: { ...edit.design, name: '' } })
+          setChanged(true)
+        } : undefined}
+        discard={edit.revision > 0 ? () => {
+          if (window.confirm('Discard the workspace draft and open the last saved version?')) reopen(edit)
+        } : undefined} /> : <Return go={go} />)}
+      {page === 'catalogue' && <CataloguePage {...source} context={context} layout={layout} setLayout={setLayout}
+        start={editable ? item => leave(() => start(item)) : undefined} register={publisher ? () => read() : undefined} />}
+      {page === 'pipelines' && <PipelinesPage {...source} context={context} active={edit?.subject} drafts={drafts}
+        create={editable ? () => { go('catalogue'); setMessage('Choose Start pipeline on the reader to use.') } : undefined}
+        open={editable ? subject => leave(async () => { show(await client.open(scope, subject, signal)); go('workbench') }) : undefined}
+        resume={editable ? draft => leave(() => { show(draft); go('workbench') }) : undefined}
+        execute={executable ? execute : undefined} download={granted.includes('INSPECT') ? download : undefined}
+        exchange={publisher ? close => <BundleExchange client={client} scope={scope} signal={signal} busy={blocked} run={run} close={close}
+          imported={count => { setRefresh(n => n + 1); setMessage('Imported ' + count + ' versions.') }} /> : undefined} />}
+      {page === 'connections' && <ConnectionsPage {...source} context={context} layout={layout} setLayout={setLayout}
+        create={editable ? () => connect({ connector: 'FILE', usage: 'READ' }) : undefined}
+        edit={editable ? item => connect({ connector: item.connector ?? 'FILE', usage: item.endpoint?.usage ?? 'READ' }, item) : undefined} />}
+      {page === 'definitions' && <DefinitionsPage {...source} />}
+      {page === 'runs' && (granted.includes('VIEW_HISTORY') ? <RunHistory key={runs} client={client} org={scope.org} ns={scope.ns} refresh={refresh}
+        executable={executable} workbench={() => go('workbench')} /> : <PageHeading title="Run history" about="runs" description="Your role cannot view runs in this namespace." />)}
+      {page === 'structure' && <StructurePage client={client} scope={scope} context={context} contexts={contexts} granted={granted} signal={signal}
+        run={run} busy={blocked} reload={reload} open={choose} create={create} />}
+    </div>
+  </Frame>
+}
+
+/** An unknown page, or pipeline settings without an open pipeline, leads back to the Workbench. */
+function Return({ go }: { go: (path: string) => void }) {
+  useEffect(() => go('workbench'), [go])
+  return null
 }
