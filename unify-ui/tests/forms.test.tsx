@@ -26,6 +26,10 @@ const server = createServer((req, res) => {
   req.on('data', part => { text += String(part) })
   req.on('end', () => {
     res.setHeader('Content-Type', 'application/json')
+    if (req.method === 'GET' && req.url?.endsWith('/versions')) {
+      res.end(JSON.stringify([{ version: 1, createdBy: 'editor', createdAt: '2026-12-24T00:00:00Z', note: '' }]))
+      return
+    }
     if (req.url?.endsWith('/plans/outline')) {
       res.end(JSON.stringify({ datasets, form, result: fields, problem: null }))
       return
@@ -165,6 +169,40 @@ test('a join edits its inputs, keys, names and expected relationship', async () 
   expect(composed[0]?.form).toMatchObject({ join: 'LEFT', keys: [{ left: 'id', right: 'id' }, { left: 'units', right: 'units' }],
     fields: [{ name: 'id', input: 'Trades' }, { name: 'desk', input: 'Desks', column: 'id' }] })
   await waitFor(async () => expect((await tab('SQL')).getAttribute('aria-selected')).toBe('true'))
+})
+
+test('source and stage names can change without rewriting SQL or result aliases', async () => {
+  const user = userEvent.setup()
+  render(<Editor kind="SQL" statement="select id from Trades" />)
+  const settings = within(screen.getByRole('complementary', { name: 'Stage settings' }))
+  const stage = settings.getByLabelText('Stage name')
+  await user.clear(stage)
+  await user.type(stage, 'Daily trades')
+  expect(latest?.stages[0]).toMatchObject({ displayName: 'Daily trades', name: 'Step1', statement: 'select id from Trades' })
+  const flow = within(screen.getByRole('group', { name: 'Stage order' }))
+  expect(flow.getByText('Daily trades')).toBeTruthy()
+  await user.click(flow.getByText('Trades'))
+  const source = settings.getByLabelText('Stage name')
+  await user.clear(source)
+  await user.type(source, 'Trade file')
+  expect(latest?.bindings[0]).toMatchObject({ displayName: 'Trade file', alias: 'Trades' })
+  expect(flow.getByText('Trade file')).toBeTruthy()
+})
+
+test('SQL stages declare an expected schema and keep values in the stage settings', async () => {
+  const user = userEvent.setup()
+  render(<Editor kind="SQL" statement="select id, units from Trades where units > ?" />)
+  await user.click(await tab(/Parameters/))
+  await screen.findByText('Expected result fields (2)')
+  await user.click(screen.getByRole('button', { name: 'Use result as expected schema' }))
+  expect(latest?.stages[0]?.expectedSchema).toEqual(fields)
+  await user.click(screen.getByText('Add parameter'))
+  const settings = within(screen.getByRole('complementary', { name: 'Stage settings' }))
+  expect(settings.getByText('Applies to every stage')).toBeTruthy()
+  await user.type(settings.getByLabelText('Value of parameter 1'), '3')
+  expect(latest?.stages[0]?.parameters?.[0]?.value).toBe('3')
+  await user.click(screen.getByText('Clear expected schema'))
+  expect(latest?.stages[0]?.expectedSchema).toBeUndefined()
 })
 
 test('a statement outside the form stays in SQL with typed parameters', async () => {

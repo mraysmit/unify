@@ -25,6 +25,8 @@ const unexplained = { sources: [], origins: [], issues: [], joins: [] }
 const cancelled: string[] = []
 const record = { id: crypto.randomUUID(), mode: 'EXECUTION', readerId: ws, readerVersion: 1, actor: 'u1',
   status: 'COMPLETED', cancelRequested: false, destination: 'COMMITTED', engine: 'SQLite',
+  pipelineName: 'Holdings', repeatOf: ws, stageRows: { Trades: 12 }, joins: [{ stage: 'Named',
+    left: 'Trades', leftRecords: 12, leftUnmatched: 0, right: 'Desks', rightRecords: 2, rightUnmatched: 1, reported: 0 }],
   recordsRead: 12, recordsWritten: 12, rejected: 0, submittedAt: '2026-01-01T00:00:00Z' }
 const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json')
@@ -90,6 +92,17 @@ const server = createServer((req, res) => {
       res.write(JSON.stringify({ title: 'This preview is not running here', code: 'not-found', correlationId }))
     }
     res.end()
+  } else if (req.url?.includes('/runs?')) {
+    const params = new URL(req.url, location.origin).searchParams
+    res.end(JSON.stringify(params.get('pipelineId') === ns && params.get('status') === 'COMPLETED'
+      && params.get('from') === record.submittedAt && params.get('before') === ws ? [record] : []))
+  } else if (req.url?.endsWith('/runs/' + ws + '/repeat') && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += String(chunk) })
+    req.on('end', () => res.end(JSON.stringify(JSON.parse(body).submissionKey === ns ? record : {})))
+  } else if (req.url?.endsWith('/workspaces/' + ws + '/samples')) {
+    if (req.method === 'DELETE') { res.writeHead(204); res.end() }
+    else res.end(JSON.stringify({ id: ns, revision: changed.revision }))
   } else if (req.url?.endsWith('/runs')) {
     res.end(JSON.stringify([record]))
   } else if (req.url?.includes('/runs/') || req.url?.endsWith('/executions')) {
@@ -226,6 +239,12 @@ test('preview, execution and fragmented authenticated progress use validated pay
   expect(await client.execute(scope, { submissionKey: ws, pipelineId: ns, version: 1 }, signal)).toEqual(record)
   expect(await client.snapshot(scope, id, signal)).toEqual(record)
   expect(await client.history(scope, signal)).toEqual([record])
+  expect(await client.history(scope, signal, ws, {
+    pipelineId: ns, status: 'COMPLETED', from: record.submittedAt,
+  })).toEqual([record])
+  expect(await client.repeat(scope, ws, { submissionKey: ns }, signal)).toEqual(record)
+  expect(await client.supplySample(scope, changed, signal, 'id\n1\n')).toEqual({ id: ns, revision: 2 })
+  expect(await client.clearSamples(scope, signal)).toBeNull()
   expect(await client.cancel(scope, id, signal)).toEqual(record)
   const ids: string[] = []
   await client.events(scope, id, signal, value => ids.push(value.id))

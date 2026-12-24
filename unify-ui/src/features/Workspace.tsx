@@ -28,6 +28,7 @@ import { exampleRecipe, Origins, OutputFormat, PipelineSettings, processing } fr
 import { ReaderEditor, ReaderVersion } from './Readers'
 import { downloadFile, previewStatus, Results, type PreviewOutcome, type ResultTab } from './Results'
 import { RunHistory } from './Runs'
+import { declarations, RunParameters } from './RunParameters'
 import { StageEditor } from './StageEditor'
 import { DefinitionWindow } from './Versions'
 
@@ -86,6 +87,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   /** Java has now accepted the records, so an earlier refusal no longer applies. */
   const accept = () => setPreview(last => last?.sample ? last : undefined)
   const pending = useRef(new Map<string, Submission>())
+  const [promptRun, setPromptRun] = useState<{ title: string, fields: ReturnType<typeof declarations>, submission: Submission }>()
   const [runs, setRuns] = useState(0)
   const executable = granted.includes('EXECUTE')
   const [changed, setChanged] = useState(false)
@@ -443,18 +445,31 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     })
   }
 
-  function execute(item: Page['entries'][number]) {
-    const pin = item.id + '/' + item.version
-    const submission = pending.current.get(pin) ?? {
-      pipelineId: item.id, version: item.version, submissionKey: crypto.randomUUID(),
-    }
+  async function submit(submission: Submission) {
+    const pin = submission.pipelineId + '/' + submission.version
     pending.current.set(pin, submission)
-    void run(async () => {
-      await keep()
+    try {
       const accepted = await client.execute(scope, submission, signal)
       pending.current.delete(pin)
       setRuns(n => n + 1)
       setMessage('Run ' + accepted.id + ' accepted. See run history for progress.')
+    } catch (error) {
+      // Retry an uncertain delivery with the original key and body. A refused request can be edited.
+      if (error instanceof RequestFailure && error.status >= 400 && error.status < 500) pending.current.delete(pin)
+      throw error
+    }
+  }
+
+  function execute(item: Page['entries'][number]) {
+    void run(async () => {
+      await keep()
+      const retry = pending.current.get(item.id + '/' + item.version)
+      if (retry) return submit(retry)
+      const saved = await client.version(scope, item.id, item.version, signal)
+      const fields = declarations(saved.recipe)
+      const submission = { pipelineId: item.id, version: item.version, submissionKey: crypto.randomUUID() }
+      if (!fields.length) return submit(submission)
+      setPromptRun({ title: saved.name + ' · v' + saved.version, fields, submission })
     })
   }
 
@@ -569,6 +584,12 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         setLeaving(undefined)
         void run(async () => { await next?.() })
       }} />
+    {promptRun && <RunParameters title={promptRun.title} fields={promptRun.fields} cancel={() => setPromptRun(undefined)}
+      submit={values => {
+        setPromptRun(undefined)
+        const parameters = values.map(p => ({ ...p, value: p.value ?? undefined }))
+        void run(() => submit({ ...promptRun.submission, parameters }))
+      }} />}
     <Dialog title="Save version" subtitle={edit && edit.design.name + ' · ' + (edit.baseVersion ? 'based on v' + edit.baseVersion : 'first version')}
       open={panelled === 'save'} close={() => openWindow(undefined)} footer={<>
         <Button onClick={() => openWindow(undefined)}>Cancel</Button><Button type="primary" onClick={saveVersion}>Save this version</Button></>}>

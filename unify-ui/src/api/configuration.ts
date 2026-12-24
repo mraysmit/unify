@@ -48,14 +48,17 @@ const connector = z.strictObject({
   indented: z.boolean().nullish(), replace: z.boolean().nullish(),
 })
 const binding = z.strictObject({
+  displayName: text,
   alias: z.string(), providerId: z.uuid(), version: z.number().int().positive(), fields: z.array(field), source: connector.nullish(),
   connection: choice.nullish(),
 })
 const stage = z.strictObject({
+  displayName: text,
   kind: z.enum(['TRANSFORMATION', 'JOIN', 'SQL', 'VALIDATION', 'OUTPUT']),
   name: z.string(), inputs: z.array(z.string()), statement: z.string(),
   rejectInvalid: z.boolean().default(false), viewId: z.uuid().nullish(), viewVersion: z.number().int().nullish(),
   parameters,
+  expectedSchema: z.array(field).nullish(),
   relationship: z.enum(['ONE_TO_ONE', 'ONE_TO_MANY', 'MANY_TO_ONE']).nullish(),
 })
 const form = z.object({
@@ -124,6 +127,8 @@ const sample = z.object({
 const preview = z.object({ id: z.uuid(), sample })
 const run = z.object({
   id: z.uuid(), mode: z.enum(['EXECUTION', 'PREVIEW']), pipelineId: z.uuid().nullish(),
+  pipelineName: z.string().nullish(), repeatOf: z.uuid().nullish(),
+  stageRows: sample.shape.stageRows, joins: sample.shape.joins.optional(),
   pipelineVersion: z.number().nullish(), readerId: z.uuid(), readerVersion: z.number(),
   actor: z.string(), status: z.enum(['QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'ABANDONED']),
   cancelRequested: z.boolean(), destination: z.enum(['NOT_STARTED', 'COMMITTED', 'UNKNOWN']),
@@ -133,7 +138,9 @@ const run = z.object({
 })
 export type Run = z.infer<typeof run>
 export type Sample = z.infer<typeof sample>
-export type Submission = Required<Schema['ExecutionInput']>
+type PreviewSource = { sample: string, sampleId?: never } | { sampleId: string, sample?: never }
+type HistoryFilters = { pipelineId?: string, status?: Run['status'], from?: string, to?: string, limit?: number }
+export type Submission = Required<Omit<Schema['ExecutionInput'], 'parameters'>> & Pick<Schema['ExecutionInput'], 'parameters'>
 const problem = z.object({ title: z.string(), code: z.string(), correlationId: z.uuid(),
   issues: z.array(z.object({ location: z.string(), message: z.string() })).nullish() })
 /** The stage being worked on, and how many sources and stages are complete. */
@@ -294,16 +301,29 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
       send(grant, 'orgs/' + s.org + '/grants/' + id + '?namespace=' + s.ns, signal, 'DELETE'),
     check: (s: Scope, recipe: Recipe, signal: AbortSignal) =>
       send(inspection, root(s) + '/plans/check', signal, 'POST', { recipe }),
-    preview: (s: Selection, edit: Draft, signal: AbortSignal, sample: string) =>
-      send(preview, workspace(s) + '/previews', signal, 'POST', {
+    supplySample: (s: Selection, edit: Draft, signal: AbortSignal, sample: string) =>
+      send(z.object({ id: z.uuid(), revision: z.int() }), workspace(s) + '/samples', signal, 'POST', {
         subject: edit.subject, revision: edit.revision, sample,
+      } satisfies Schema['SampleInput']),
+    clearSamples: (s: Selection, signal: AbortSignal) =>
+      send(z.null(), workspace(s) + '/samples', signal, 'DELETE'),
+    preview: (s: Selection, edit: Draft, signal: AbortSignal, source: string | { sampleId: string }, limit?: number) =>
+      send(preview, workspace(s) + '/previews', signal, 'POST', {
+        subject: edit.subject, revision: edit.revision, ...(typeof source === 'string' ? { sample: source } : source), limit,
       } satisfies Schema['PreviewInput']),
     execute: (s: Scope, input: Submission, signal: AbortSignal) =>
       send(run, root(s) + '/executions', signal, 'POST', input),
     cancel: (s: Scope, id: string, signal: AbortSignal) =>
       send(run, root(s) + '/runs/' + id + '/cancel', signal, 'POST'),
-    history: (s: Scope, signal: AbortSignal, before?: string) =>
-      send(z.array(run), root(s) + '/runs' + (before ? '?before=' + encodeURIComponent(before) : ''), signal),
+    repeat: (s: Scope, id: string, input: Pick<Submission, 'submissionKey' | 'parameters'>, signal: AbortSignal) =>
+      send(run, root(s) + '/runs/' + id + '/repeat', signal, 'POST', input satisfies Schema['RepeatInput']),
+    history: (s: Scope, signal: AbortSignal, before?: string, filters: HistoryFilters = {}) => {
+      const query = new URLSearchParams()
+      for (const [name, value] of Object.entries({ ...filters, before })) {
+        if (value !== undefined) query.set(name, String(value))
+      }
+      return send(z.array(run), root(s) + '/runs' + (query.size ? '?' + query.toString() : ''), signal)
+    },
     snapshot: (s: Scope, id: string, signal: AbortSignal) => send(run, root(s) + '/runs/' + id, signal),
     events: (s: Scope, id: string, signal: AbortSignal, receive: (value: Run) => void) =>
       stream(root(s) + '/runs/' + id + '/events', signal, data => {
@@ -312,7 +332,7 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
         receive(value)
       }),
     /** The caller chooses the ID, so that it can cancel before the first event arrives. */
-    async previewEvents(s: Selection, edit: Draft, signal: AbortSignal, input: { id: string, sample: string, target?: string },
+    async previewEvents(s: Selection, edit: Draft, signal: AbortSignal, input: PreviewSource & { id: string, target?: string, limit?: number },
                         receive: (event: Progress) => void) {
       let result: Sample | undefined
       await stream(workspace(s) + '/preview-events', signal, data => {

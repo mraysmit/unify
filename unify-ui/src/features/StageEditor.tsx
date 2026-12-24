@@ -11,7 +11,7 @@ import { HelpTip } from './HelpTip'
 import { stageNames } from './Processing'
 import { adopt, ReaderVersion } from './Readers'
 import { StageFormEditor } from './StageForm'
-import { StageParameters } from './StageParameters'
+import { ParameterInput, StageParameters } from './StageParameters'
 import type { Workbench } from '../store/api/workbench'
 
 type Stage = Recipe['stages'][number]
@@ -232,15 +232,15 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
         <div className="flow" ref={flow} aria-label="Stage order" role="group">
           {bindings.map((b, i) => <Fragment key={'b' + i}>{i > 0 && <span className="stageGap" aria-hidden="true" />}
             <button type="button" aria-pressed={index === -i - 1} onClick={() => go(-i - 1)}>
-              <small><FileTextOutlined /> Source · v{b.version}</small><strong>{b.alias}</strong></button></Fragment>)}
+              <small><FileTextOutlined /> Source · v{b.version}</small><strong>{b.displayName || b.alias}</strong></button></Fragment>)}
           {stages.map((s, i) => <Fragment key={i}><span className="stageLink" aria-hidden="true" />
             <button type="button" aria-pressed={index === i} onClick={() => go(i)}>
-              <small>{stageKinds[s.kind].icon} {stageKinds[s.kind].label}</small><strong>{s.name}</strong></button></Fragment>)}
+              <small>{stageKinds[s.kind].icon} {stageKinds[s.kind].label}</small><strong>{s.displayName || s.name}</strong></button></Fragment>)}
         </div>
         <div className="stageSummary">
           <select aria-label="Go to stage" value={index} onChange={e => go(Number(e.target.value))}>
-            {bindings.map((b, i) => <option key={'b' + i} value={-i - 1}>{i + 1}. {b.alias}</option>)}
-            {stages.map((s, i) => <option key={i} value={i}>{bindings.length + i + 1}. {s.name}</option>)}
+            {bindings.map((b, i) => <option key={'b' + i} value={-i - 1}>{i + 1}. {b.displayName || b.alias}</option>)}
+            {stages.map((s, i) => <option key={i} value={i}>{bindings.length + i + 1}. {s.displayName || s.name}</option>)}
           </select>
           <span>Reads <b>{step ? step.inputs.join(' + ') || 'nothing yet' : 'its reader'}</b> → {result}</span>
           <details><summary>Dependencies</summary>Used by {consumers.join(', ') || (step?.kind === 'OUTPUT' ? 'the destination' : 'no later stage')}</details>
@@ -283,13 +283,25 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
                 </select></label> : step.kind === 'VALIDATION' ? <label className="inline">
                   <input type="checkbox" checked={!!step.rejectInvalid} onChange={e => patch({ rejectInvalid: e.target.checked })} />
                   Reject invalid rows and continue</label> : step.kind === 'OUTPUT' ? <>{format}{connection('output')}</> : undefined}
-                sql={(datasets, typing) => ({
+                sql={(datasets, typing, fields) => ({
                   count: step.parameters?.length ?? 0,
                   inputs: <div className="row" role="group" aria-label="Declared inputs"><span className="hint">Declared inputs</span>{earlier.map((input, i) =>
                     <label className="inline" key={i}><input type="checkbox" checked={step.inputs.includes(input)} onChange={e =>
                       patch({ inputs: e.target.checked ? [...step.inputs, input] : step.inputs.filter(v => v !== input) })} />{input}</label>)}</div>,
                   editor: <SqlEditor value={step.statement} datasets={datasets} change={statement => { typing(); patch({ statement }) }} />,
-                  parameters: <StageParameters value={step.parameters ?? []} change={parameters => patch({ parameters })} />,
+                  parameters: <>
+                    <StageParameters declarationsOnly value={step.parameters ?? []} change={parameters => patch({ parameters })} />
+                    {step.kind === 'SQL' && <>
+                      <h3>Expected schema</h3>
+                      {step.expectedSchema?.length ? <>
+                        <ol>{step.expectedSchema.map((f, i) => <li key={i}>{f.name} · {f.type} · {f.nullable ? 'nullable' : 'required'}</li>)}</ol>
+                        <Button onClick={() => patch({ expectedSchema: undefined })}>Clear expected schema</Button>
+                      </> : <>
+                        <p className="hint">Check the column order, names, types and nullability whenever the query changes.</p>
+                        <Button disabled={!fields?.length} onClick={() => patch({ expectedSchema: fields })}>Use result as expected schema</Button>
+                      </>}
+                    </>}
+                  </>,
                 })} />
             </fieldset>}
           </fieldset>
@@ -304,6 +316,12 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
           <div className="row"><span className="badge">{label}</span>
             <small>Stage {step ? bindings.length + index + 1 : -index} of {bindings.length + stages.length}</small></div>
           <h3>This stage</h3>
+          <label>Stage name<input maxLength={100} placeholder={result} value={source?.displayName ?? step?.displayName ?? ''}
+            onChange={e => {
+              const displayName = e.target.value || undefined
+              if (source) update({ ...value, bindings: bindings.map(b => b === source ? { ...b, displayName } : b) })
+              else patch({ displayName })
+            }} /></label>
           <label>Result alias<input disabled={!step || pinned} value={step ? name || step.name : result}
             onChange={e => { propose(undefined); setName(e.target.value) }} /></label>
           <p className="hint">{step?.kind === 'OUTPUT' ? 'Output writes the final result, so no later stage reads it by alias.'
@@ -312,6 +330,14 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
             const base = await settle()
             propose({ base, next: await client.rename(scope, base, step.name, name, signal) })
           })}>Review rename</Button>}
+          {!!step?.parameters?.length && <fieldset disabled={pinned}>
+            <h3>Parameter values</h3>
+            {step.parameters.map((p, i) => <div key={i}>
+              <strong>{p.name} · {p.type}</strong>
+              <ParameterInput label={'Value of parameter ' + (i + 1)} nullLabel={'Parameter ' + (i + 1) + ' is null'}
+                value={p.value} change={value => patch({ parameters: step.parameters?.map((a, j) => i === j ? { ...a, value } : a) })} />
+            </div>)}
+          </fieldset>}
           {pinned && <p className="hint">Pinned view <code>{step.viewId}</code></p>}
           {!fixed && <>
             <h3 className="groupLabel">Position in pipeline</h3>
@@ -322,8 +348,10 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
           </>}
         </fieldset>
         <div className="inspectorNote"><div className="titled"><h3>Pipeline preview settings</h3><HelpTip about="limits" /></div>
+          <p className="hint">Applies to every stage</p>
           <dl className="pairs"><dt>Source limit</dt><dd>5 records per input</dd>
-            <dt>Invalid records</dt><dd>{stages.some(s => s.rejectInvalid) ? 'Reject and continue' : 'Fail operation'}</dd></dl></div>
+            <dt>Invalid records</dt><dd>Fail operation{stages.some(s => s.rejectInvalid) &&
+              ' except where rejected by ' + stages.filter(s => s.rejectInvalid).map(s => s.name).join(', ')}</dd></dl></div>
       </aside>
     </div>
     <Dialog title="Add stage" subtitle={anchor && 'Reads ' + anchor + (step?.kind === 'OUTPUT' ? ' and feeds the output.' : ' and goes after it.')}

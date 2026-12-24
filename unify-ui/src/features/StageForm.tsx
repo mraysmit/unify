@@ -146,7 +146,7 @@ type Props = {
   /** Settings kept beside the statement, such as the expected relationship or the destination. */
   settings?: React.ReactNode
   actions?: React.ReactNode
-  sql: (datasets: Dataset[], typing: () => void) => Parts
+  sql: (datasets: Dataset[], typing: () => void, result: Outline['result']) => Parts
 }
 type Loaded = { key: string, value?: Outline }
 type Held = { key: string, form: StageForm, inputs: string[] }
@@ -163,7 +163,7 @@ export function StageFormEditor({ recipe, index, tools, settings, actions, sql }
   useEffect(() => { latest.current = recipe })
   // Only what the form is read from. Other stage settings can change while form edits are held.
   const key = JSON.stringify([epoch, index, recipe.bindings.map(b => [b.alias, b.fields]), recipe.stages.slice(0, index),
-    step && [step.kind, step.inputs, step.statement, step.parameters]])
+    step && [step.kind, step.inputs, step.statement, step.parameters, step.expectedSchema]])
   const { org, ns } = scope
   useEffect(() => {
     const controller = new AbortController()
@@ -214,7 +214,7 @@ export function StageFormEditor({ recipe, index, tools, settings, actions, sql }
     })
     else pick(next)
   }
-  const parts = sql(own, () => pick('sql'))
+  const parts = sql(own, () => pick('sql'), loaded?.key === key ? result : undefined)
   return <>
     <div className="editorBar"><Tabs label="Stage editor" items={items} value={tab} change={choose} />{actions}</div>
     <div className="editorBody" role="tabpanel" aria-label={items.find(i => i.key === tab)?.label}>
