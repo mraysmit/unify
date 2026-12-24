@@ -2,7 +2,7 @@
 
 # Unify technical design
 
-**Version 0.4 · Working design · Updated 21 December 2026**
+**Version 0.4 · Working design · Updated 24 December 2026**
 
 Read the [functional requirements](FUNCTIONAL_DESIGN.md) for observable behavior and the [implementation plan](IMPLEMENTATION_PLAN.md) for the seven delivery milestones and shared production stack.
 
@@ -187,7 +187,7 @@ The [connector workflow](../README.md#connectors-and-exchange) keeps portable fo
 
 `DocumentRecords` handles typed CSV, JSON and XML through the same reader interface used by the engine. JDBC reads use a bound SELECT on an existing read-only database. Offline JDBC samples supply the same columns in headered CSV and shift positions by one to account for the header. HTTP stages a bounded JSON response to a temporary file before opening the engine. Sample data enters only the current preview or save request. The browser clears it on draft and scope changes.
 
-`DocumentWriter` uses the same encoder for the preview string and the staged UTF-8 file. Publication creates an exclusive hard link by default. An explicitly requested replacement uses a same-directory atomic move. JDBC uses one transaction for all inserts, with rollback on failure and an uncertain outcome if commit or rollback cannot be established. Migration V4 adds output format, replacement mode, phase and skipped counts to run history. An optional Java `Progress` subscription coalesces snapshots on an independent virtual thread. Worker lease checks remain synchronous. The UI follows execution through authenticated server-sent events and can recover via snapshots.
+`DocumentWriter` uses the same encoder for the preview string and the staged UTF-8 file. Publication creates an exclusive hard link by default. An explicitly requested replacement uses a same-directory atomic move. JDBC uses one transaction for all inserts, with rollback on failure and an uncertain outcome if commit or rollback cannot be established. Run history includes output format, replacement mode, phase and skipped counts. An optional Java `Progress` subscription coalesces snapshots on an independent virtual thread. Worker lease checks remain synchronous. The UI follows execution through authenticated server-sent events and can recover via snapshots.
 
 **Named connections.** Editors choose the endpoint settings and request header names. Operators supply credentials and header values in the target namespace. A `CONNECTION` definition stores an [`Endpoint`](../unify-core/src/main/java/dev/mars/jtable/pipeline/execution/Endpoint.java): connector, use, location, optional credential reference, HTTP timeouts and selected request header names. A binding or output pins an exact version and adds a `resource` naming a file, table or request path. A database binding can instead supply a `query` with a statement and typed positional parameters. Plan validation rejects a pin with the wrong format or direction, an unusable resource, or an output that names its own source file. A worker resolves the endpoints under the same check as its other dependencies. A recipe without a pin follows the original reader and output files.
 
@@ -219,9 +219,9 @@ The Java host checks the original graph, calls Calcite for each affected stateme
 
 **Pages.** One route holds the open pipeline and shows a page beside it, so moving between pages keeps unapplied edits. Reader, connection and pipeline settings open as full pages. Definitions, runs, search and saving open in modal windows. Below 1200 pixels the sidebar shows icons only. When the page is too narrow for three columns, **Stage settings** moves behind a button. These widths follow the page, so browser zoom has the same effect as a smaller window.
 
-**Stage forms.** The SQL statement remains the only stored definition of a stage. `StageForms` in `dev.mars.jtable.sql` reads a statement into ordered fields, rules or join keys and writes it back. `POST plans/outline` returns the form with the datasets in scope and the result fields. `POST plans/compose` returns the statement for an edited form. Neither saves anything. A statement opens as a form only when writing that form produces the same Calcite plan. Any other statement stays in SQL, as does one with parameters because its markers are positional. This keeps recipes, bundles and published views in one format. The browser holds form edits and never builds SQL.
+**Stage forms.** The SQL statement defines the operation. A stage can also declare its input and result contracts. `StageForms` in `dev.mars.jtable.sql` reads a statement into ordered fields, rules or join keys and writes it back. `POST plans/outline` returns the form with the datasets in scope and the result fields. `POST plans/compose` returns the statement for an edited form. Neither saves anything. A statement opens as a form only when writing that form produces the same Calcite plan. Any other statement stays in SQL, as does one with parameters because its markers are positional. This keeps recipes, bundles and published views in one format. The browser holds form edits and never builds SQL.
 
-**Parameters and relationships.** A stage can carry typed parameter values, which are bound and never placed in the SQL text. Values belong to the saved recipe. Supplying them for each run remains a design target. A join can declare that a key occurs once on either or both sides. Before the join runs, a generated query looks for repeated keys on those sides. A repeat stops the preview or run before publication with an issue that names the stage.
+**Parameters and relationships.** A stage can carry typed defaults. Both defaults and run values are bound in declaration order and never placed in the SQL text. The optional `displayName` on a source or stage labels it in the editor. SQL references and run overrides use the source's `alias` or stage's `name`, which stay stable through a display name change. SQL stages can declare an ordered `expectedSchema` using the same field objects as source bindings. An absent or empty list requests inference. The planner checks column count, order, case-sensitive names, logical types and nullability before reading records. A join can declare that a key occurs once on either or both sides. Before the join runs, a generated query looks for repeated keys on those sides. A repeat stops the preview or run before publication with an issue that names the stage.
 
 **Pending edits.** Preview, save, run, stage selection and workspace switches first apply the draft through the same request as **Apply to draft**. Java checks the plan each time. Only **Apply to draft** also sends the sample, so records that fail do not stop an author from moving to the stage that needs correcting. Saving a version always checks the sample. A rejected request leaves the definition, held form edits and selection unchanged. Replacing the open pipeline offers save, discard or stay.
 
@@ -231,7 +231,7 @@ The preview stream accepts an authenticated POST with the draft revision, a boun
 
 **Preview diagnostics.** `Diagnostics` explains a result while the engine still holds the stage tables. It repeats each stage query with one extra column that lists the input records behind every row, then follows those links back to the sources. The results are the source records behind each row, how many records matched on each side of a join, and the records that a check removed. A total or distinct row lists its contributing records. A very long list is cut and marked as partial. An issue carries a severity, the stage or source, a message and up to 20 record numbers for each source. It never repeats a value, because run history keeps the text of the issue that stopped a preview. The sampled source records return only with the preview response.
 
-Tracing shares the preview's time limit. If the time runs out during tracing, the rows are returned with a warning that their source records are missing. When a source sample is capped, the page marks missing matches, uniqueness and totals as provisional. Full runs do not trace records or store join counts.
+Tracing shares the preview's time limit. If the time runs out during tracing, the rows are returned with a warning that their source records are missing. When a source sample is capped, the page marks missing matches, uniqueness and totals as provisional. Full runs calculate aggregate join counts before publication and store those counts without record traces.
 
 ## Module architecture
 
@@ -561,7 +561,7 @@ The API is resource-oriented JSON over HTTPS. SmallRye OpenAPI generates the Ope
 | Errors | `application/problem+json` (RFC 9457), with a stable error code and the located, sanitised issues of FR022: 400 or 422 for validation, 401 without a valid token, 403 for a denial, 404 when missing, 409 or 412 for a conflict, 503 when the store or an endpoint is unavailable |
 | Paging | Keyset cursors with a stable order, as in Provider catalogue; page sizes are bounded |
 | Record values | Returned only by preview, sample and download responses (FR043) |
-| Long operations | `POST …/executions` returns 202 with the run resource. `GET …/runs/{id}/events` streams progress as Server-Sent Events, and `POST …/runs/{id}/cancel` cancels |
+| Long operations | `POST …/executions` accepts a saved pipeline version and optional non-secret parameter overrides. It returns 202 with the run resource. `GET …/runs/{id}/events` streams progress as Server-Sent Events, and `POST …/runs/{id}/cancel` cancels |
 
 ### Sign-in
 
@@ -617,9 +617,9 @@ The [production Workbench plan](IMPLEMENTATION_PLAN.md#5-production-workbench) r
 
 ## Definition store
 
-The definition store keeps every stored definition, the organisation structure, design drafts and run records in PostgreSQL 19 (FR025). `dev.mars.jtable.definitions` defines the store interfaces and the definition model. The PostgreSQL adapter in `unify-server` implements them and owns the SQL table layouts.
+The definition store keeps every stored definition, the organisation structure, design drafts and run records in PostgreSQL 18 (FR025). `dev.mars.jtable.definitions` defines the store interfaces and the definition model. The PostgreSQL adapter in `unify-server` implements them and owns the SQL table layouts.
 
-**Connection and compatibility.** The host supplies a `javax.sql.DataSource`; pooling, TLS and database credentials are the host's concern. At start-up the store checks `server_version_num` (major version 19 is required), the `pg_trgm` extension used by catalogue search, and the schema migration level. Any mismatch makes the store `Unavailable` with a specific reason (AC34). There is no fallback to another store, local files or memory.
+**Connection and compatibility.** The host supplies a `javax.sql.DataSource`; pooling, TLS and database credentials are the host's concern. At start-up the store checks `server_version_num` (major version 18 is required), the `pg_trgm` extension used by catalogue search, and the schema migration level. Any mismatch makes the store `Unavailable` with a specific reason (AC34). There is no fallback to another store, local files or memory.
 
 **Schema.**
 
@@ -658,9 +658,9 @@ No row returned means another session revised it first. The caller gets `Conflic
 
 **Open decision.** Qualify the `pg_trgm` extension for catalogue search against PostgreSQL's built-in full-text search (TD11). Use Flyway for the application-owned schema under the shared production baseline.
 
-**Migrations.** Flyway migrations ship in `unify-server`. By default the store only validates the migration level. Applying migrations requires the host to enable it explicitly, so the library never changes a production schema on its own.
+**Migrations.** The packaged server enables Flyway validation and migration at startup. [V1__configuration.sql](../unify-server/src/main/resources/db/migration/V1__configuration.sql) checks the PostgreSQL major version before creating the complete schema, including the execution queue and run history. The server also checks the major version when opening an existing store. The Java library does not run migrations itself.
 
-**Testing.** Store tests run against real PostgreSQL 19, using Testcontainers or a provided instance. In-memory or substitute databases are not acceptable (FR025, AC33).
+**Testing.** Store tests run against real PostgreSQL 18, using Testcontainers or a provided instance. In-memory or substitute databases are not acceptable (FR025, AC33).
 
 ## Ownership, design workspaces and drafts
 
@@ -761,6 +761,10 @@ Earlier-stage results are not bindings. Stages refer to them by result name (see
 **Aliases.** An alias must be unique within its pipeline, and it is case-sensitive and safe as a SQL identifier. Schema selection is one of three modes: the provider's declared schema; an exact schema-definition reference; or a request for bounded inference, which is allowed only for resource-dependent providers. Pinning an immutable provider version is what "keeps the captured contract" in the mockup. A binding never moves to a newer provider version unless the user changes it.
 
 **Parameters.** Parameter values are checked against their declarations with the shared value rules (`ValueNormalizer`). A missing required value, an unknown parameter or a type error is `Invalid`. A parameter declared `sensitive` is never saved: its value is supplied in the execution or preview request, held only for the operation, and redacted from results and diagnostics (FR032).
+
+**Current execution API.** Supply `submissionKey`, `pipelineId`, `version` and an optional `parameters` array to `POST …/executions`. Each override identifies the stage result or JDBC source alias in `stage` and the declared parameter in `name`. For example, `{"stage":"Recent","name":"since","value":"2026-01-03"}` supplies a date if the saved type is DATE. An omitted override retains the default. To bind SQL NULL, send an override with the `value` field omitted. The server also accepts an explicit null. The server rejects unknown, ambiguous, duplicate and mistyped overrides with 422 before queueing. Retries with the same key, pipeline, version and overrides return the same run. Changing the overrides returns 409. Array order does not affect retries.
+
+Only non-secret parameters are implemented. The queue stores overrides in `run_record.queued_parameters` and clears them on claim or cancellation. A digest of the ordered overrides remains for retry comparison. The worker checks the saved version and applies the values to a private copy. The run resource, saved version and exported bundle never include overrides. Sensitive declarations still require an in-memory delivery mechanism.
 
 **Validation without reading.** Applying a binding in a draft validates it without reading data: parameters, alias uniqueness, schema mode, and whether the connection's connector and direction suit the provider. Saving a pipeline validates all its bindings the same way.
 
@@ -969,6 +973,8 @@ Readers stop after their cap and report whether they reached the end of the sour
 
 Each sample is parsed by the same reader as execution, run over the in-memory bytes. JDBC and HTTP samples are a recorded result or response, decoded by the same JSON decoder.
 
+**Current HTTP implementation.** The service accepts sample text or a multi-binding sample document tied to a draft revision. A revision identifies the applied connections and saved parameters. The server uses the same 256 KiB input bound as inline preview and checks up to 1,000 rows. A failed replacement leaves the accepted handle in place. Each instance holds at most 64 handles. The host can set `unify.samples.idle-timeout` (default `PT30M`). The API supports explicit disposal by workspace session. Reloading one binding independently and selecting a built-in example by identifier remain open.
+
 **Reloading a sample.** Reloading a sample for a binding uses the binding's pinned provider version and parameter values. A sample that fails validation leaves the previously accepted sample in place. While a binding has an accepted sample, previews read the sample instead of the endpoint and mark the result as "design sample".
 
 ## Run history
@@ -993,9 +999,11 @@ A separate `run_dependency` table indexes the versions each run used, so retirem
 
 **Writing.** In the service, an execution's record moves through `QUEUED`, `RUNNING` and a final status, and running records carry the job state used by Background jobs. A record whose instance stopped is marked `ABANDONED` there. An application embedding the library, which has no job queue, creates the record as `RUNNING` when the operation starts and completes it at the end. If updating the record fails after publication was confirmed, the operation's result still reports the confirmed outcome, with a warning; history never changes what happened to the destination.
 
+**Current PostgreSQL implementation.** The server stores `pipeline_name`, `stage_rows`, `join_counts` and `repeat_of` in `run_record`. It resolves the immutable pipeline and its dependency graph by version on repeat. The current implementation stores an issue code, engine and version. The full resolved operation, selection report, dedicated run dependency index and list of located issues above remain design targets. The HTTP filters use submission time so queued runs participate in the same cursor ordering as completed runs.
+
 **Querying and repeating.** `RunHistoryService` lists runs by pipeline, status and time, using an index on `(namespace_id, pipeline_id, started_at)`, and returns one run with its stages and diagnostics. Repeating a run rebuilds the operation from the pinned versions and recorded settings in `resolved`. The host supplies credentials and sensitive values again. The repeat is a new run with `repeat_of` set; the original record is never changed.
 
-**Retention.** Retention is set per namespace as a period or a number of runs, separately for previews and executions. Unify has no background scheduler, so each run-record write also deletes a bounded batch of expired records in that namespace, and `RunHistoryService.purgeExpired` lets the host purge on its own schedule.
+**Retention.** The PostgreSQL host can set a positive age or count per namespace and mode in `run_retention`. No policy means no expiry. Each terminal write purges at most 100 expired records from the namespace. The host can also call `purge_expired_runs` on its own schedule. Age and count use completion order. Active jobs and published files are excluded. The submission key remains idempotent for the lifetime of the history record.
 
 ## Progress and cancellation events
 
@@ -1248,7 +1256,7 @@ Mockito and substitute mocking frameworks are prohibited. Use real implementatio
 | JDBC compatibility | Real H2 and SQLite; metadata, typed binding, nulls, temporal values, empty results, quoted identifiers, constraints, batch rollback, read-only access, and connection cleanup |
 | Outcome classification | Publication succeeds then acknowledgement is lost; rollback fails; cleanup fails before and after commit |
 | Configuration | JSON/YAML equivalence, ordered mappings, unknown fields and versions, legacy migrations, and secret exclusion |
-| Definition store | Real PostgreSQL 19: version immutability, concurrent revision conflicts, reference and cycle checks, namespace isolation, retirement, migration-level and server-version checks, unavailable-store results (AC33, AC34) |
+| Definition store | Real PostgreSQL 18: version immutability, concurrent revision conflicts, reference and cycle checks, namespace isolation, retirement, migration-level and server-version checks, unavailable-store results (AC33, AC34) |
 | Connections and bindings | Secret rejection at save; settings validation with no I/O (asserted by a file-system and network guard); real file, JDBC and local-HTTP connection tests for every outcome; path containment; binding validation without reads; assembly freezing exact versions; query-scope violations rejected (AC48, AC49, AC52, AC53, AC65) |
 | Host API and policy | Every service through `HostContext`: a denial for each action leaves nothing changed; policy-filtered catalogue paging and counts; recorded principals; stale-draft conflicts; structure deletion guards (AC55 to AC58, AC63) |
 | Pipelines and joins | Shared operator corpus equal to `ValueNormalizer` on both engines; rejections and fail-fast locations; ordering and lineage through multi-stage pipelines; logical names differing only in case; every join type with duplicates, nulls and empty inputs; assertions; generated-record pre-count exactly matching the materialised join (AC21 to AC32, AC70) |
@@ -1365,7 +1373,7 @@ Stages add conformance to one functional baseline; incomplete connectors remain 
 | TD08 | Working data lives in the selected execution engine; Java holds schemas, value rules, bounded samples and handles (ADR-001) | Larger-than-heap streaming with flat retained heap for each engine and each supported connector; engine contract suite on DuckDB and SQLite |
 | TD09 | SQLite serves small integrations and DuckDB large and analytical work (ADR-002), selected automatically from a measured, versioned profile (ADR-003) The use-case test catalogue in Engine selection, kept separate from correctness tests, measuring every FR030 metric on both engines on each supported operating system; a shipped profile whose every use case cites its tested evidence; a release rerun that blocks on any contradicted use case (AC59, AC62) |
 | TD10 | Every source reports its size before engine selection: file metadata, bounded counts, supplied counts, or staging (ADR-003) | Probe tests for every connector, HTTP staging within the input limit with early connection release, and source-change failure (AC61) |
-| TD11 | PostgreSQL 19 definition store with immutable JSONB versions, conditional updates and opt-in Flyway migrations. Qualify `pg_trgm` catalogue search. | Real PostgreSQL 19 tests for conflicts, immutability, isolation and migration checks, plus catalogue query plans and latency at tens of thousands of entries |
+| TD11 | PostgreSQL 18 definition store with immutable JSONB versions, conditional updates and opt-in Flyway migrations. Qualify `pg_trgm` catalogue search. | Real PostgreSQL 18 tests for conflicts, immutability, isolation and migration checks, plus catalogue query plans and latency at tens of thousands of entries |
 | TD12 | The access policy (in the service, `RoleGrantPolicy` from role grants) enforced at every configuration-API entry and again at binding resolution and execution, with catalogue visibility applied inside the database query | A denial test for every action; policy-filtered paging and counts; withdrawn access blocking a saved pipeline |
 | TD13 | Credentials resolved by the host only when an endpoint is opened, held in closeable cleared values, never cached or stored; connections reject secret-bearing settings | Tests that search every stored row, bundle, run record, diagnostic and log for planted secret values |
 | TD14 | Operations are assembled into an immutable `ResolvedOperation` before any record is read; stages see only their declared inputs through internal dataset names | Assembly tests with revised definitions and connections mid-run; query-scope tests (AC52, AC53) |

@@ -93,12 +93,14 @@ Run `mvn clean verify` on JDK 25. Keep the entire `unify-server/target/quarkus-a
 | `UNIFY_ISSUER` | OIDC issuer URL with discovery and signing keys |
 | `UNIFY_AUDIENCE` | Required API access-token audience |
 | `UNIFY_BROWSER_CLIENT` | Public client ID for authorization code with PKCE. Register the exact HTTPS callback ending in `/ui/` and allow the Workbench origin at the issuer. |
-| `UNIFY_DB_URL` | JDBC URL for a dedicated PostgreSQL 19 database |
+| `UNIFY_DB_URL` | JDBC URL for a dedicated PostgreSQL 18 database |
 | `UNIFY_DB_USER`, `UNIFY_DB_PASSWORD` | Database credentials. The application account needs permission to apply Flyway migrations in its schema. |
 | `UNIFY_ORGANISATION`, `UNIFY_NAMESPACE` | Stable UUIDs for the first organisation and its default namespace on a fresh installation |
 | `UNIFY_ADMIN_GROUP` | Exact OIDC group for the initial organisation administrator grant |
 | `UNIFY_CSV_ROOT` | Required server directory for namespace inputs and outputs. Use an absolute path on a local filesystem supporting hard links. |
 | `UNIFY_WORKERS` | Optional concurrent execution limit per instance, 1–16, default 2 |
+
+**Database compatibility.** Use a dedicated PostgreSQL 18 database. The server checks the major version on every startup. Flyway creates a new store from [one baseline](unify-server/src/main/resources/db/migration/V1__configuration.sql). The consolidated V1 has a new checksum and replaces the previous six migrations. For an installation with the earlier history, create a fresh schema and transfer the application data separately. Keep the original database intact until the transfer is verified.
 
 **Preparing a namespace** requires a trusted directory at `<UNIFY_CSV_ROOT>/<organisation UUID>/<namespace UUID>/`. Use the scope IDs shown under **Organisation structure**. Give the service read access to `input.csv` and permission to create files, links and temporary files in that directory. Keep the directory under deployment control, avoid symbolic links and keep the input stable during a run. The server stages the output beside the input and publishes it as `<run UUID>.csv` without overwriting an existing file. Each run reads the current input. The first binding reads `input.csv`. Additional bindings read `reader-<provider UUID>.csv` in the same directory. The deployment operator supplies the live files.
 
@@ -125,11 +127,13 @@ Preview and check that `001,Chen` is first. For a different header, select the s
 | Transform, output | Result fields in order. Each takes a source field with ordered rules, or an expression. The rules trim spaces, change ASCII letter case, turn empty text into null, convert whole numbers to decimals and replace null. Optionally filter and sort the records. |
 | Validation | Ordered checks on presence, range, length or permitted values, or your own condition. A record must pass every check. Null passes unless you add **Is present**. A condition of your own must be true. A failing record stops the run unless **Reject invalid rows and continue** is selected. |
 | Join | Two inputs, the records to keep, key pairs and result fields. A repeated name on the right starts with `right_` and can be edited. **Expected relationship** stops a preview or run when a key repeats on a side that should have it once. |
-| SQL query | The statement, its declared inputs and typed parameters. |
+| SQL query | The statement, its declared inputs, typed parameters and optional expected result schema. |
 
 The **SQL** tab shows the statement behind any form. That statement is what the pipeline stores. A statement that the form cannot represent exactly stays in SQL. So does one with parameters. Every result field needs a unique name. An older pipeline that returns the same name twice is now refused until you add aliases.
 
-Each `?` in a statement takes the next typed parameter in the list. Enter dates as `2026-01-02`, times as `09:30:00` and local date-times as `2026-01-02T09:30:00`. Parameter values are saved with the pipeline and included in exported bundles. Keep secrets out of them.
+Each `?` in a statement takes the next typed parameter in the list. Enter dates as `2026-01-02`, times as `09:30:00` and local date-times as `2026-01-02T09:30:00`. Set defaults in **Stage settings**. Defaults are saved with the pipeline and included in exported bundles. Operators can override values for one execution under **Run saved version**. Keep secrets out of both defaults and overrides.
+
+For a SQL stage, open **Parameters** and choose **Use result as expected schema** to keep the current column order, names, types and nullability as a requirement. **Check plan** reports any mismatch before reading records. To accept a deliberate change, clear the expected schema, check the new result, then declare it again.
 
 **Pending edits** are applied before a preview, a saved version, a run, a change of stage or a switch of workspace. If the edits fail a check, nothing changes and the edits stay in the editor. **Apply to draft** and **Save version** also check the current sample. Opening another pipeline or signing out asks whether to save or discard them.
 
@@ -206,9 +210,15 @@ Leave a source or output on **Deployment default** to use the files below. Exist
 
 **Running a version** requires Operator or Administrator access. In **Pipelines**, choose **Run saved version**. Check **Run history** for counts and the destination outcome. Open a run to see its output and versions. Prepared records become a published file only on **Committed**. **Cancel run** requests cancellation until publication begins. For **Unknown**, check the destination and run ID before resubmitting. The service never retries an abandoned run automatically.
 
-A client sends `POST /api/v1/orgs/{org}/namespaces/{ns}/executions` with `pipelineId`, `version` and a UUID `submissionKey`. Reuse the key after a lost response to recover the same run for that subject and namespace. A different version with the same key returns 409. Follow the returned location for status, append `/events` for authenticated progress or POST to `/cancel`. The namespace's `/runs` endpoint accepts `limit` and a `before` run ID.
+A client sends `POST /api/v1/orgs/{org}/namespaces/{ns}/executions` with `pipelineId`, `version` and a UUID `submissionKey`. Reuse the key after a lost response to recover the same run for that subject and namespace. A different version with the same key returns 409. Follow the returned location for status, append `/events` for authenticated progress or POST to `/cancel`. The namespace's `/runs` endpoint accepts `limit` and a `before` run ID. Filter by `pipelineId`, `status` and submission time with ISO 8601 instants `from` (inclusive) and `to` (exclusive). History includes the recorded pipeline name, stage row counts and join counts.
 
-**Workbench limits** are 256 KiB per preview sample, 16 MiB per live file or HTTP response and 250,000 total source records per execution, 128 columns and 32,768 characters per field. Default CSV uses UTF-8 with a header, comma separators and double quotes. Unquoted `\N` represents null. Quoted `"\N"` is literal text. The default copy preserves text, including leading zeros and decimal precision. Typed numeric fields use INT32 or floating-point DOUBLE. Preview checks at most five records per input and shows at most five output rows. A malformed later record can fail the full run.
+To repeat a finished execution, send `POST /runs/{id}/repeat` under the same namespace with a new `submissionKey` and optional non-secret `parameters`. The service resolves the original version and checks permissions again. Omitted overrides use saved defaults. The new record identifies its predecessor in `repeatOf`. Retry the identical request with the same key while its record is retained.
+
+By default history is kept indefinitely. A database administrator can configure `run_retention` per namespace and mode (`PREVIEW` or `EXECUTION`) with either a positive `keep_count` or a positive `max_age` interval. Each completion removes at most 100 expired records. A host can also call `purge_expired_runs(namespace_uuid)`. Retention leaves published files intact. Once a record expires its submission key no longer protects against retries.
+
+For a reusable sample, send `subject`, `revision` and `sample` to `POST /workspaces/{ws}/samples`. Send the returned `id` as `sampleId` with the session cookie instead of inline text on `/previews` or `/preview-events` under that workspace. Route the cookie to the same instance. Use `DELETE /workspaces/{ws}/samples` to clear the workspace session. Handles are limited to 64 per instance and expire after 30 idle minutes by default (`unify.samples.idle-timeout`). Restarting the instance discards them. See the [API smoke tests](docs/API_SMOKE_TESTS.md).
+
+**Workbench limits** are 256 KiB per preview sample, 16 MiB per live file or HTTP response and 250,000 total source records per execution, 128 columns and 32,768 characters per field. Default CSV uses UTF-8 with a header, comma separators and double quotes. Unquoted `\N` represents null. Quoted `"\N"` is literal text. The default copy preserves text, including leading zeros and decimal precision. Typed numeric fields use INT32 or floating-point DOUBLE. The API defaults to five records per input and five output rows. Set `limit` from 1 through 1,000 on a preview request to change both bounds. A malformed later record can fail the full run.
 
 Use HTTPS at the deployment boundary. Open `/ui/` on that origin. The browser keeps tokens in memory. Reloading or signing out clears the local session. The identity provider may still have a session. A service client can send a bearer token to `GET /api/v1/orgs/{org}/namespaces/{ns}/capabilities`. The live contract is at `/q/openapi?format=json` and readiness at `/q/health/ready`.
 
@@ -233,7 +243,7 @@ Open the [Workbench](ui-mockup/index.html) to build a pipeline. **Versions → E
 ### Prerequisites
 - JDK 25 and Maven (verified with 3.9.11)
 - Edge on Windows or Playwright Chromium elsewhere for the packaged tests. Override the installed browser channel with `-Dunify.browser=...`. Maven installs Node 22.22.2 and npm 10.9.4 locally.
-- A running Docker engine for the PostgreSQL tests. The packaged tests start their own PostgreSQL 19 container and local identity provider. No deployment credentials are needed.
+- A running Docker engine for the PostgreSQL tests. The packaged tests start their own PostgreSQL 18 container and local identity provider. No deployment credentials are needed.
 
 ### Build Commands
 
@@ -253,7 +263,7 @@ mvn package
 
 ### Running Integration Tests
 
-The legacy connector tests use Testcontainers to start `postgres:18.6-alpine` on a dynamically assigned port. The packaged service tests use `postgres:19-alpine` separately during `verify`. The CSV round-trip and rollback test uses container credentials and removes the container on completion. No local PostgreSQL configuration is needed.
+The CSV connector and packaged service tests each start a separate `postgres:18.6-alpine` container with Testcontainers. Both check the database major version through JDBC. No local PostgreSQL configuration is needed.
 
 ```bash
 # Run the PostgreSQL test from the repository root

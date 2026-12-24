@@ -2,7 +2,7 @@
 
 # Unify user guide
 
-**Production Workbench and offline reference · Updated 23 December 2026**
+**Production Workbench and offline reference · Updated 24 December 2026**
 
 Start with the [production Workbench](../README.md#production-workbench). The Java service runs typed stages on SQLite or DuckDB. See [Connectors and exchange](../README.md#connectors-and-exchange) for source formats, deployment settings, prepared downloads and moving versions between namespaces.
 
@@ -16,6 +16,14 @@ After signing in, use **Ctrl+K** to find a page, definition, reader or binding. 
 4. In **Sample data**, paste samples, load a file or use the example. **Ctrl+Enter** previews the selected stage. Pending edits are applied first. If they fail a check, they stay in the editor with the reason. **Preview pipeline** runs the final result. A strip shows the current stage while it runs, and **Cancel** stops it. See [Preview results](#preview-results) for what each tab shows.
 5. **Ctrl+S** opens **Save version**, with an optional note. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
 6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
+
+### SQL contracts and run values
+
+Under **Stage settings**, change **Stage name** to label a source or stage in the flow. The **Result alias** is the identifier used in SQL. Changing the stage name leaves the alias and SQL alone.
+
+On the **Parameters** tab of a SQL stage, declare a name and type for each `?` in statement order. Give each parameter a unique name within that stage. Set saved values in **Stage settings**. Choose **Use result as expected schema** to check the order, names, types and nullability of columns even if a query returns no rows. **Clear expected schema** returns to inferring fields from the SQL.
+
+Choose **Run saved version** to review defaults or change individual values in **Run parameters**. The label gives the stage or source alias, parameter name and type. Select **Null** to bind SQL null. Choose **Run now** to submit values for this execution. The saved version and exported bundle keep their defaults. Pipelines without parameters run immediately. Use only non-secret values here.
 
 ### Database and HTTP sources
 
@@ -478,7 +486,7 @@ The Workbench checks the current role again when you act. If you switch from Pub
 
 ## Preview behavior and boundaries
 
-- PostgreSQL 19, Apache Calcite, SQLite, DuckDB and external connectors are **not connected**. This implements the local configuration and sample-processing UX. The technical-design draft remains unchanged pending functional-design approval.
+- PostgreSQL 18, Apache Calcite, SQLite, DuckDB and external connectors are **not connected**. This implements the local configuration and sample-processing UX. The technical-design draft remains unchanged pending functional-design approval.
 - CSV, JSON and XML previews parse supplied records. JDBC and HTTP previews use explicitly supplied result/response samples; settings validation never claims a live connection or request succeeded. No JDBC query, HTTP request or external publication is executed.
 - Mapping, ordered transformations, validation, joins and the documented local SQL subset run against selected tables. Stage preview resolves its required earlier stages; pipeline preview executes the configured sequence. Cancellation is available between processing steps. Browser JavaScript work is cooperative and does not provide driver/native-engine cancellation guarantees.
 - Local SQL supports SELECT projections/aliases, arithmetic and comparisons, CASE/CAST, TRIM/LOWER/UPPER/LENGTH/COALESCE/NULLIF, typed positional parameters, joins, WHERE, GROUP BY/HAVING, COUNT/SUM/AVG/MIN/MAX, DISTINCT, ORDER BY and LIMIT. Unsupported syntax/functions, unknown fields and writes fail. Aggregate expressions reject ungrouped fields, including fields inside arithmetic, functions, casts, and CASE expressions. Subqueries, WITH, UNION, the complete portable profile and backend compatibility require Calcite and actual engine integration. The engine selector, including its automatic mode, demonstrates selection and recording only; it is not a performance comparison.
