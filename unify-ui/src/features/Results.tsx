@@ -162,19 +162,24 @@ function Issues({ issues, sample, locate }: { issues: PreviewIssue[], sample?: S
   })}</ul>
 }
 
+export function StageRecords({ stageRows, joins = [] }: { stageRows: Sample['stageRows'], joins: Sample['joins'] | undefined }) {
+  if (!stageRows || !Object.keys(stageRows).length) return null
+  const matched = (alias: string, records: number, unmatched: number) => (records - unmatched) + ' of ' + records + ' ' + alias + ' matched'
+  return <div className="tableWrap"><table aria-label="Stage records">
+    <thead><tr><th scope="col">Dataset</th><th scope="col" className="numeric">Records</th><th scope="col">Matches</th></tr></thead>
+    <tbody>{Object.entries(stageRows).map(([name, count]) => <tr key={name}><td>{name}</td><td className="numeric">{count}</td>
+      <td>{joins.filter(join => join.stage === name).map(join => matched(join.left, join.leftRecords, join.leftUnmatched) + ', '
+        + matched(join.right, join.rightRecords, join.rightUnmatched)).join('; ')}</td></tr>)}</tbody></table></div>
+}
+
 function Lineage({ sample }: { sample: Sample }) {
   const contributing = (alias: string) => new Set(sample.origins.flatMap(origin => origin.sources.find(s => s.alias === alias)?.records ?? [])).size
-  const matched = (alias: string, records: number, unmatched: number) => (records - unmatched) + ' of ' + records + ' ' + alias + ' matched'
   return <>
     <div className="lineageGrid">{sample.sources.map(({ alias }) => <div key={alias} className="lineageNode"><TableOutlined /><h3>{alias}</h3>
       <p>{plural(contributing(alias), 'contributing sampled record')}</p></div>)}</div>
     {sample.origins.some(origin => origin.sources.some(s => s.records.length > 1)) &&
       <p className="resultMessage">Aggregate rows represent multiple contributing records. Inspect a result row for its contributor count.</p>}
-    {!!sample.stageRows && <div className="tableWrap"><table aria-label="Stage records">
-      <thead><tr><th scope="col">Dataset</th><th scope="col" className="numeric">Records</th><th scope="col">Matches</th></tr></thead>
-      <tbody>{Object.entries(sample.stageRows).map(([name, count]) => <tr key={name}><td>{name}</td><td className="numeric">{count}</td>
-        <td>{sample.joins.filter(join => join.stage === name).map(join => matched(join.left, join.leftRecords, join.leftUnmatched) + ', '
-          + matched(join.right, join.rightRecords, join.rightUnmatched)).join('; ')}</td></tr>)}</tbody></table></div>}
+    <StageRecords stageRows={sample.stageRows} joins={sample.joins} />
     <p className="tableFooter">Select a result row to inspect contributing source record numbers.</p>
   </>
 }

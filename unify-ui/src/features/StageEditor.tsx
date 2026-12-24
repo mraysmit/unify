@@ -110,10 +110,11 @@ type Props = {
   value: Recipe, update: (recipe: Recipe) => void, tools: EditorTools, busy: boolean
   /** Around the editor: what was previewed, what is not applied yet, and the last result. */
   strip?: React.ReactNode, footer?: React.ReactNode, results?: React.ReactNode
+  limits?: { limit: number, resultLimit: number } | undefined
   configure?: () => void, format?: React.ReactNode
 }
 
-export function StageEditor({ value, update, tools, busy, strip, footer, results, configure, format }: Props) {
+export function StageEditor({ value, update, tools, busy, strip, footer, results, configure, format, limits }: Props) {
   const { bindings, stages } = value
   const { client, scope, signal, run, settle, select, selected, enlarge, enlarged } = tools
   const [proposal, propose] = useState<{ base: Recipe, next: Recipe }>()
@@ -349,7 +350,8 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
         </fieldset>
         <div className="inspectorNote"><div className="titled"><h3>Pipeline preview settings</h3><HelpTip about="limits" /></div>
           <p className="hint">Applies to every stage</p>
-          <dl className="pairs"><dt>Source limit</dt><dd>5 records per input</dd>
+          <dl className="pairs"><dt>Source limit</dt><dd>{limits ? limits.limit + ' per input' : 'Check settings'}</dd>
+            <dt>Result limit</dt><dd>{limits?.resultLimit ?? 'Check settings'}</dd>
             <dt>Invalid records</dt><dd>Fail operation{stages.some(s => s.rejectInvalid) &&
               ' except where rejected by ' + stages.filter(s => s.rejectInvalid).map(s => s.name).join(', ')}</dd></dl></div>
       </aside>

@@ -94,12 +94,17 @@ public final class CsvPipeline {
     }
 
     public Outcome preview(String sample, Recipe recipe, Progress progress, String target, int limit) {
-        if (limit < 1 || limit > MAX_PREVIEW_ROWS) throw new IllegalArgumentException("Invalid preview limit");
+        return preview(sample, recipe, progress, target, limit, limit);
+    }
+
+    public Outcome preview(String sample, Recipe recipe, Progress progress, String target, int limit, int resultLimit) {
+        if (limit < 1 || limit > MAX_PREVIEW_ROWS || resultLimit < 1 || resultLimit > MAX_PREVIEW_ROWS)
+            throw new IllegalArgumentException("Invalid preview limit");
         if (sample == null || sample.isBlank() || sample.getBytes(StandardCharsets.UTF_8).length > SAMPLE_BYTES) {
             return new Outcome("FAILED", "NOT_STARTED", 0, 0, 0, null, "sample-required-or-too-large", null, 0,
                     new PreviewIssue(Severity.ERROR, null, "Add sample records first. A sample can hold up to 256 KiB.", List.of()), Map.of(), List.of());
         }
-        return new Transfer(null, recipe, progress, target, limit, Map.of()).process(null, null, null, sample);
+        return new Transfer(null, recipe, progress, target, limit, resultLimit, Map.of()).process(null, null, null, sample);
     }
 
     public Outcome execute(UUID org, UUID ns, UUID run, Control control) {
@@ -117,7 +122,7 @@ public final class CsvPipeline {
     /** Every saved connection in the recipe needs its resolved endpoint. */
     public Outcome execute(UUID org, UUID ns, UUID run, Control control, Recipe recipe, Progress progress,
                            Map<Recipe.ConnectionPin, Endpoint> endpoints) {
-        return new Transfer(Objects.requireNonNull(control), recipe, progress, null, PREVIEW_ROWS, endpoints)
+        return new Transfer(Objects.requireNonNull(control), recipe, progress, null, PREVIEW_ROWS, PREVIEW_ROWS, endpoints)
                 .process(org, ns, run, null);
     }
 
@@ -136,7 +141,7 @@ public final class CsvPipeline {
                 new Recipe.Stage(Recipe.StageKind.OUTPUT,"Converted",List.of("Amounts"),
                         "select account,amount*rate as usd from Amounts order by account",false,null,null)),
                 Connector.of("JSON"));
-        return new Transfer(null,recipe,null,null,13,Map.of()).process(null,null,null,csv);
+        return new Transfer(null,recipe,null,null,13,13,Map.of()).process(null,null,null,csv);
     }
 
     public static final String LESSON = """
@@ -170,7 +175,7 @@ public final class CsvPipeline {
         private String phase = "engine";
         private boolean publishing, committed;
 
-        private final int previewLimit;
+        private final int sourceLimit, resultLimit;
         private final String target;
         private final Set<String> required = new HashSet<>();
         private List<RecipePlan.Column> columns = List.of();
@@ -182,10 +187,11 @@ public final class CsvPipeline {
         private int completed, total = 1;
         private PreviewIssue problem;
 
-        Transfer(Control control, Recipe recipe, Progress progress, String target, int previewLimit,
+        Transfer(Control control, Recipe recipe, Progress progress, String target, int sourceLimit, int resultLimit,
                  Map<Recipe.ConnectionPin, Endpoint> endpoints) {
             this.endpoints = Map.copyOf(endpoints);
-            this.previewLimit = previewLimit;
+            this.sourceLimit = sourceLimit;
+            this.resultLimit = resultLimit;
             this.target = target;
             this.progress = progress;
             this.recipe = recipe;
@@ -251,7 +257,7 @@ public final class CsvPipeline {
         }
 
         private Map<String, String> samples(String sample) throws IOException {
-            try { return recipe.samples(sample); }
+            try { return recipe.samples(sample, this::needed); }
             catch (Recipe.MissingSample missing) {
                 current = missing.alias;
                 throw stop("Missing sample", "Add sample records for this source.", List.of());
@@ -410,7 +416,7 @@ public final class CsvPipeline {
                     RecordBatch batch;
                     while ((batch = scan.nextBatch()) != null) {
                         checkpoint();
-                        if (preview && written == previewLimit) { capped = true; break; }
+                        if (preview && written == resultLimit) { capped = true; break; }
                         if (preview) {
                             for (var cell : batch.row(0)) {
                                 if (cell instanceof String text) previewChars += text.length();
@@ -447,7 +453,7 @@ public final class CsvPipeline {
                         guarded(engine, () -> {
                             var diagnostics = diagnostics(engine);
                             diagnostics.describe(joins, issues);
-                            return origins.addAll(diagnostics.rows(dataset.name(), previewLimit));
+                            return origins.addAll(diagnostics.rows(dataset.name(), resultLimit));
                         });
                     } catch (IOException | IllegalArgumentException failure) {
                         // The rows are complete. Tracing reads the stages again, so a slow preview can run out of time here.
@@ -457,7 +463,7 @@ public final class CsvPipeline {
                     }
                 }
                 var result = preview ? new Sample(schema.columns().stream().map(ColumnDefinition::name).toList(),
-                        List.copyOf(rows), previewLimit, capped, output.format().equals("CSV") ? buffer.toString() : null, version, engine.name(),
+                        List.copyOf(rows), resultLimit, capped, output.format().equals("CSV") ? buffer.toString() : null, version, engine.name(),
                         columns, Collections.unmodifiableMap(new LinkedHashMap<>(counts)), output.format(),
                         output.database() ? null : buffer.toString(), skipped, List.copyOf(sources.values()), origins, issues, joins) : null;
                 return new Outcome("COMPLETED", committed ? "COMMITTED" : "NOT_STARTED", read, written,
@@ -536,7 +542,7 @@ public final class CsvPipeline {
                 @Override public void close() { /* process owns the underlying source */ }
                 @Override public RecordBatch nextBatch() throws IOException {
                     checkpoint();
-                    if (preview && seen == previewLimit) {
+                    if (preview && seen == sourceLimit) {
                         // A problem after the limit belongs to a full run. Here it only shows that more follows.
                         try { taken.more = source.nextBatch() != null; }
                         catch (IOException | RuntimeException beyond) { taken.more = true; }
@@ -545,9 +551,9 @@ public final class CsvPipeline {
                     }
                     var batch = source.nextBatch();
                     if (batch == null) return null;
-                    if (preview && batch.rowCount() > previewLimit - seen) {
-                        var slice = RecordBatch.builder(source.schema(), previewLimit - seen);
-                        for (int i = 0; i < previewLimit - seen; i++) slice.add(batch.row(i));
+                    if (preview && batch.rowCount() > sourceLimit - seen) {
+                        var slice = RecordBatch.builder(source.schema(), sourceLimit - seen);
+                        for (int i = 0; i < sourceLimit - seen; i++) slice.add(batch.row(i));
                         batch = slice.build();
                     }
                     if (batch.rowCount() > MAX_ROWS - read) {

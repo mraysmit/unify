@@ -23,6 +23,7 @@ const changed: Draft = { revision: 2, subject: 'new:' + crypto.randomUUID(), bas
 /** What Java sends when it has nothing to explain about a sample. */
 const unexplained = { sources: [], origins: [], issues: [], joins: [] }
 const cancelled: string[] = []
+const previewRequests: string[] = []
 const record = { id: crypto.randomUUID(), mode: 'EXECUTION', readerId: ws, readerVersion: 1, actor: 'u1',
   status: 'COMPLETED', cancelRequested: false, destination: 'COMMITTED', engine: 'SQLite',
   pipelineName: 'Holdings', repeatOf: ws, stageRows: { Trades: 12 }, joins: [{ stage: 'Named',
@@ -62,6 +63,9 @@ const server = createServer((req, res) => {
   } else if (req.url?.endsWith('/connection?live=true&get=false')) {
     res.end(JSON.stringify({ operation: 'TEST', successful: true, detail: 'Connected' }))
   } else if (req.url?.endsWith('/preview-events')) {
+    let text = ''
+    req.on('data', chunk => { text += String(chunk) })
+    req.on('end', () => previewRequests.push(text))
     res.setHeader('Content-Type', 'text/event-stream')
     if (req.method !== 'POST' || req.headers.authorization !== 'Bearer grant') {
       res.writeHead(401)
@@ -82,6 +86,9 @@ const server = createServer((req, res) => {
       columns: ['amount'], rows: [['12']], limit: 5, limitReached: false, engineVersion: '3',
     } } }) + '\n\n')
   } else if (req.url?.endsWith('/previews')) {
+    let text = ''
+    req.on('data', chunk => { text += String(chunk) })
+    req.on('end', () => previewRequests.push(text))
     res.end(JSON.stringify({ id: record.id, sample: { ...unexplained, columns: ['id'], rows: [[null]], limit: 5,
       limitReached: false, csv: 'id\n\\N\n', engineVersion: '3' } }))
   } else if (req.url?.includes('/previews/')) {
@@ -102,7 +109,14 @@ const server = createServer((req, res) => {
     req.on('end', () => res.end(JSON.stringify(JSON.parse(body).submissionKey === ns ? record : {})))
   } else if (req.url?.endsWith('/workspaces/' + ws + '/samples')) {
     if (req.method === 'DELETE') { res.writeHead(204); res.end() }
-    else res.end(JSON.stringify({ id: ns, revision: changed.revision }))
+    else {
+      let body = ''
+      req.on('data', chunk => { body += String(chunk) })
+      req.on('end', () => {
+        previewRequests.push(body)
+        res.end(JSON.stringify({ id: ns, revision: changed.revision }))
+      })
+    }
   } else if (req.url?.endsWith('/runs')) {
     res.end(JSON.stringify([record]))
   } else if (req.url?.includes('/runs/') || req.url?.endsWith('/executions')) {
@@ -226,6 +240,37 @@ test('stage streams handle fragmented progress, stale revisions, incomplete repl
   await client.cancelPreview({ org, ns, ws }, record.id, signal)
   await expect(client.cancelPreview({ org, ns, ws }, ws, signal)).rejects.toMatchObject({ status: 404 })
   expect(cancelled[0]).toBe('/api/v1/orgs/' + org + '/namespaces/' + ns + '/workspaces/' + ws + '/previews/' + record.id + '/cancel')
+})
+
+test('a binding reload and both previews use the same parameter values and returned handle', async () => {
+  const client = configuration(() => 'grant', () => {})
+  const scope = { org, ns, ws }
+  const signal = new AbortController().signal
+  const parameters = [{ stage: 'Prices', name: 'lower', value: '4' }]
+  const upload = { binding: 'Prices', parameters, sample: 'id\n5' }
+  const handle = await client.supplySample(scope, changed, signal, upload)
+  const source = { sampleIds: { Prices: handle.id }, parameters }
+  const id = crypto.randomUUID()
+  await client.preview(scope, changed, signal, source)
+  await client.previewEvents(scope, changed, signal, { id, ...source }, () => {})
+  const draft = { subject: changed.subject, revision: changed.revision }
+  expect(previewRequests.slice(-3).map(text => JSON.parse(text))).toEqual([
+    { ...draft, ...upload }, { ...draft, ...source }, { ...draft, ...source, id },
+  ])
+})
+
+test('both preview routes send the source and result limits without modifying the draft', async () => {
+  const client = configuration(() => 'grant', () => {})
+  const scope = { org, ns, ws }
+  const signal = new AbortController().signal
+  const sample = 'id\n1'
+  const before = structuredClone(changed)
+  const id = crypto.randomUUID()
+  const expected = { subject: changed.subject, revision: changed.revision, sample, limit: 8, resultLimit: 2 }
+  await client.preview(scope, changed, signal, sample, 8, 2)
+  await client.previewEvents(scope, changed, signal, { id, sample, target: 'Report', limit: 8, resultLimit: 2 }, () => {})
+  expect(previewRequests.slice(-2).map(text => JSON.parse(text))).toEqual([expected, { ...expected, id, target: 'Report' }])
+  expect(changed).toEqual(before)
 })
 
 test('preview, execution and fragmented authenticated progress use validated payloads', async () => {

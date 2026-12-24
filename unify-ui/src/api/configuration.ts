@@ -138,8 +138,12 @@ const run = z.object({
 })
 export type Run = z.infer<typeof run>
 export type Sample = z.infer<typeof sample>
-type PreviewSource = { sample: string, sampleId?: never } | { sampleId: string, sample?: never }
-type HistoryFilters = { pipelineId?: string, status?: Run['status'], from?: string, to?: string, limit?: number }
+type PreviewSource = Pick<Submission, 'parameters'> & (
+  | { sample: string, sampleId?: never, sampleIds?: never }
+  | { sampleId: string, sample?: never, sampleIds?: never }
+  | { sampleIds: Record<string, string>, sample?: never, sampleId?: never }
+)
+export type HistoryFilters = { pipelineId?: string, status?: Run['status'], from?: string, to?: string, limit?: number }
 export type Submission = Required<Omit<Schema['ExecutionInput'], 'parameters'>> & Pick<Schema['ExecutionInput'], 'parameters'>
 const problem = z.object({ title: z.string(), code: z.string(), correlationId: z.uuid(),
   issues: z.array(z.object({ location: z.string(), message: z.string() })).nullish() })
@@ -229,6 +233,19 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
   const root = (s: Scope) => 'orgs/' + s.org + '/namespaces/' + s.ns
   const workspace = (s: Selection) => root(s) + '/workspaces/' + s.ws
   const subject = (s: Selection, key: string) => workspace(s) + '/drafts/' + encodeURIComponent(key)
+  async function definitions(s: Scope, kind: 'CONNECTION' | 'PIPELINE', signal: AbortSignal) {
+    const entries: Page['entries'] = []
+    let cursor: string | null | undefined
+    do {
+      const query = new URLSearchParams({ kind, limit: '200' })
+      if (cursor) query.set('cursor', cursor)
+      const result = await send(page, root(s) + '/definitions?' + query, signal)
+      entries.push(...result.entries)
+      cursor = result.next
+    } while (cursor)
+    return entries
+  }
+
   return {
     bundle: (s: Scope, id: string, version: number, signal: AbortSignal) =>
       send(bundleFile, root(s) + '/definitions/' + id + '/versions/' + version + '/bundle', signal),
@@ -237,18 +254,8 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
     connection: (s: Scope, id: string, version: number, mode: 'validate' | 'test' | 'get', signal: AbortSignal) =>
       send(probe, root(s) + '/providers/' + id + '/versions/' + version +
         '/connection?live=' + (mode !== 'validate') + '&get=' + (mode === 'get'), signal, 'POST'),
-    async connections(s: Scope, signal: AbortSignal) {
-      const entries: Page['entries'] = []
-      let cursor: string | null | undefined
-      do {
-        const query = new URLSearchParams({ kind: 'CONNECTION', limit: '200' })
-        if (cursor) query.set('cursor', cursor)
-        const result = await send(page, root(s) + '/definitions?' + query, signal)
-        entries.push(...result.entries)
-        cursor = result.next
-      } while (cursor)
-      return entries
-    },
+    connections: (s: Scope, signal: AbortSignal) => definitions(s, 'CONNECTION', signal),
+    pipelines: (s: Scope, signal: AbortSignal) => definitions(s, 'PIPELINE', signal),
     checkConnection: (s: Scope, settings: ConnectionSettings, mode: 'validate' | 'test' | 'get', signal: AbortSignal) =>
       send(probe, root(s) + '/connections/check?live=' + (mode !== 'validate') + '&get=' + (mode === 'get'), signal, 'POST', settings),
     saveConnection: (s: Scope, settings: ConnectionSettings, signal: AbortSignal, existing?: ConnectionPin) =>
@@ -301,15 +308,15 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
       send(grant, 'orgs/' + s.org + '/grants/' + id + '?namespace=' + s.ns, signal, 'DELETE'),
     check: (s: Scope, recipe: Recipe, signal: AbortSignal) =>
       send(inspection, root(s) + '/plans/check', signal, 'POST', { recipe }),
-    supplySample: (s: Selection, edit: Draft, signal: AbortSignal, sample: string) =>
+    supplySample: (s: Selection, edit: Draft, signal: AbortSignal, sample: string | ({ binding: string, sample: string } & Pick<Submission, 'parameters'>)) =>
       send(z.object({ id: z.uuid(), revision: z.int() }), workspace(s) + '/samples', signal, 'POST', {
-        subject: edit.subject, revision: edit.revision, sample,
+        subject: edit.subject, revision: edit.revision, ...(typeof sample === 'string' ? { sample } : sample),
       } satisfies Schema['SampleInput']),
     clearSamples: (s: Selection, signal: AbortSignal) =>
       send(z.null(), workspace(s) + '/samples', signal, 'DELETE'),
-    preview: (s: Selection, edit: Draft, signal: AbortSignal, source: string | { sampleId: string }, limit?: number) =>
+    preview: (s: Selection, edit: Draft, signal: AbortSignal, source: string | PreviewSource, limit?: number, resultLimit?: number) =>
       send(preview, workspace(s) + '/previews', signal, 'POST', {
-        subject: edit.subject, revision: edit.revision, ...(typeof source === 'string' ? { sample: source } : source), limit,
+        subject: edit.subject, revision: edit.revision, ...(typeof source === 'string' ? { sample: source } : source), limit, resultLimit,
       } satisfies Schema['PreviewInput']),
     execute: (s: Scope, input: Submission, signal: AbortSignal) =>
       send(run, root(s) + '/executions', signal, 'POST', input),
@@ -332,7 +339,7 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
         receive(value)
       }),
     /** The caller chooses the ID, so that it can cancel before the first event arrives. */
-    async previewEvents(s: Selection, edit: Draft, signal: AbortSignal, input: PreviewSource & { id: string, target?: string, limit?: number },
+    async previewEvents(s: Selection, edit: Draft, signal: AbortSignal, input: PreviewSource & { id: string, target?: string, limit?: number, resultLimit?: number },
                         receive: (event: Progress) => void) {
       let result: Sample | undefined
       await stream(workspace(s) + '/preview-events', signal, data => {

@@ -82,6 +82,10 @@ class PackagedWorkbenchIT {
     }
 
     private void launch() throws Exception {
+        launch(null);
+    }
+
+    private void launch(String sampleTimeout) throws Exception {
         var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Dquarkus.http.port=0", "-Dquarkus.http.host=127.0.0.1",
                 "-jar", "target/quarkus-app/quarkus-run.jar");
@@ -92,6 +96,7 @@ class PackagedWorkbenchIT {
                 "UNIFY_DB_URL", postgres.getJdbcUrl(),
                 "UNIFY_DB_USER", postgres.getUsername(), "UNIFY_DB_PASSWORD", postgres.getPassword()));
         builder.environment().put("UNIFY_WORKERS", "1");
+        if (sampleTimeout != null) builder.command().add(1, "-Dunify.samples.idle-timeout=" + sampleTimeout);
         process = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
         var listening = Pattern.compile("Listening on: (http://127[.]0[.]0[.]1:[0-9]+)");
         for (int i = 0; i < 300 && process.isAlive(); i++) {
@@ -1147,6 +1152,28 @@ class PackagedWorkbenchIT {
                 control(page,"Run now").click();
                 page.getByText("accepted. See run history for progress.",new Page.GetByTextOptions().setExact(false)).waitFor();
                 assertEquals("id,name\n2,Override\n",Files.readString(dir.resolve(committedFile(page))));
+                var committed = page.locator(".runs tbody tr").filter(new Locator.FilterOptions().setHasText("Committed")).first();
+                assertTrue(committed.innerText().contains("Report"));
+                page.getByLabel("Filter by pipeline").selectOption(pipeline.toString());
+                page.getByLabel("Filter by status").selectOption("FAILED");
+                control(page,"Apply filters").press("Enter");
+                page.getByText("No runs match these filters.").waitFor();
+                page.getByLabel("Filter by status").selectOption("COMPLETED");
+                control(page,"Apply filters").press("Enter");
+                committed.getByRole(AriaRole.BUTTON,new Locator.GetByRoleOptions().setName("Inspect run")).press("Enter");
+                page.getByRole(AriaRole.TABLE,new Page.GetByRoleOptions().setName("Stage records")).getByText("Filtered").waitFor();
+                control(page,"Repeat original run").press("Enter");
+                page.getByRole(AriaRole.DIALOG,new Page.GetByRoleOptions().setName("Repeat run")).waitFor();
+                assertTrue(page.locator("dialog[open]").innerText().contains("Report · v1"));
+                assertTrue(page.locator("dialog[open]").innerText().contains("CSV"));
+                assertEquals("1",code.inputValue());
+                accessibleWhenZoomed(page);
+                var repeatResponse = page.waitForResponse(r -> r.url().endsWith("/repeat"),
+                        () -> control(page,"Submit repeat").press("Enter"));
+                assertEquals(202,repeatResponse.status(),repeatResponse.text());
+                var repeatedId = UUID.fromString(json.readTree(repeatResponse.text()).path("id").asText());
+                assertEquals("COMMITTED",terminal(jobs,repeatedId,nid,oid).getDestination());
+                assertEquals("id,name\n1,Default\n",Files.readString(dir.resolve(repeatedId+".csv")));
             }
         } finally { provider.browserGroups = List.of("administrators"); }
         var input = new HashMap<String,Object>();
@@ -1329,6 +1356,33 @@ class PackagedWorkbenchIT {
         }
         assertEquals(422,postJson(f.ns,f.workspace()+"/preview-events",input).statusCode());
         assertEquals(3,json.readTree(history(f.ns,"",200)).size());
+        input.put("limit",8);
+        input.put("resultLimit",2);
+        var normal = postJson(f.ns,f.workspace()+"/previews",input);
+        assertEquals(200,normal.statusCode(),normal.body());
+        var sample = json.readTree(normal.body()).path("sample");
+        assertEquals(8,sample.path("sources").get(0).path("rows").size());
+        assertEquals(2,sample.path("rows").size());
+        assertEquals(2,sample.path("origins").size());
+        assertEquals(2,sample.path("limit").asInt());
+        assertEquals(CSV.substring(0,CSV.indexOf("003,")),sample.path("prepared").asText());
+        var events = postJson(f.ns,f.workspace()+"/preview-events",input);
+        assertEquals(200,events.statusCode(),events.body());
+        var event = events.body().lines().filter(line -> line.startsWith("data: ") && line.contains("\"preview\""))
+                .findFirst().orElseThrow();
+        assertEquals(sample,json.readTree(event.substring(6)).path("preview").path("sample"));
+        input.put("limit",2);
+        input.put("resultLimit",8);
+        var restricted = json.readTree(postJson(f.ns,f.workspace()+"/previews",input).body()).path("sample");
+        assertEquals(2,restricted.path("rows").size());
+        assertTrue(restricted.path("sources").get(0).path("capped").asBoolean());
+        for (int invalid : List.of(0,-1,1001)) {
+            input.put("resultLimit",invalid);
+            for (String route : List.of("/previews","/preview-events"))
+                assertEquals(422,postJson(f.ns,f.workspace()+route,input).statusCode());
+        }
+        assertEquals(6,json.readTree(history(f.ns,"",200)).size());
+        try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
     }
 
     @Test @Order(24) void sampleSmoke() throws Exception {
@@ -1354,6 +1408,8 @@ class PackagedWorkbenchIT {
         var preview = request(f.ns,root+"/previews",input,"administrators",cookie);
         assertEquals(200,preview.statusCode(),preview.body());
         assertEquals(2,json.readTree(preview.body()).path("sample").path("rows").size());
+        // Generated Java clients initialise optional maps even when using a whole-draft handle.
+        input.put("sampleIds",Map.of());
         var stream = request(f.ns,root+"/preview-events",input,"administrators",cookie);
         assertEquals(200,stream.statusCode(),stream.body());
         assertTrue(stream.body().contains("sample-1") && stream.body().contains("\"limit\":2"),stream.body());
@@ -1370,6 +1426,163 @@ class PackagedWorkbenchIT {
         assertEquals(404,request(f.ns,root+"/previews",input,"administrators",cookie).statusCode());
         assertFalse(history(f.ns,"",200).contains("sample-"));
         try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
+    }
+
+    @Test @Order(26) void bindingSampleSmoke() throws Exception {
+        var f = fixture("Binding samples");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var connections = new ConnectionResourceApi(api("administrators"));
+        var reader = design.registerProvider(f.ns,oid,reader("Offline").connector("SQLITE")).getId();
+        var recipe = textRecipe(reader);
+        var left = recipe.getBindings().getFirst();
+        var right = textRecipe(reader).getBindings().getFirst().alias("Labels");
+        recipe.addBindingsItem(right);
+        for (var binding : List.of(left,right)) {
+            var name = binding.getAlias();
+            var conn = connections.createConnection(f.ns,oid,connection(name,"SQLITE","READ","jdbc:sqlite:"+name+".db"));
+            binding.getSource().setFormat("SQLITE");
+            binding.setConnection(pin(conn.getId(),1,null).query(new org.openapitools.client.model.SourceQuery()
+                    .statement("SELECT id, name FROM prices WHERE id > ?").addParametersItem(
+                            new org.openapitools.client.model.Parameter().name("lower").type(LogicalType.INT32).value("1"))));
+        }
+        recipe.setStages(List.of(stage(StageKind.JOIN,"Pairs",
+                "select a.id, a.name, b.name as label from SourceRows a join Labels b on a.id = b.id","SourceRows","Labels"),
+                stage(StageKind.SQL,"Selected","select * from Pairs where id = ?","Pairs")
+                    .addParametersItem(new org.openapitools.client.model.Parameter().name("code").type(LogicalType.STRING).value("2")),
+                stage(StageKind.OUTPUT,"Report","select * from Selected","Selected")));
+        var body = new DraftInput().baseVersion(0).design(new Design().name("Pairing").description("")
+                .readerId(reader).readerVersion(1).recipe(recipe));
+        var draft = design.applyDraft(f.subject,f.ws,f.ns,oid,body,tag(f.revision));
+        design.reviseProvider(reader,f.ns,oid,reader("Offline").connector("SQLITE").description("newer"),tag(1));
+        var root = f.workspace();
+        var input = new HashMap<String,Object>(Map.of("subject",f.subject,"revision",draft.getRevision()));
+        var upload = new HashMap<>(input);
+        upload.put("binding","SourceRows");
+        upload.put("sample","id,name\n2,OriginalSample\n");
+        var first = postJson(f.ns,root+"/samples",upload);
+        assertEquals(201,first.statusCode(),first.body());
+        var cookie = first.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+        String original = json.readTree(first.body()).path("id").asText();
+        var partial = new HashMap<>(input);
+        partial.put("sampleIds",Map.of("SourceRows",original));
+        partial.put("target","SourceRows");
+        var onlyLeft = request(f.ns,root+"/preview-events",partial,"administrators",cookie);
+        assertEquals(200,onlyLeft.statusCode(),onlyLeft.body());
+        assertTrue(onlyLeft.body().contains("OriginalSample"),onlyLeft.body());
+        partial.put("sample","id,name\n2,inline\n");
+        assertEquals(422,request(f.ns,root+"/preview-events",partial,"administrators",cookie).statusCode());
+        upload.put("binding","Labels");
+        upload.put("sample","id,name\n2,StableLabel\n3,OtherLabel\n");
+        String labels = acceptSample(f,upload,cookie);
+        var source = Map.of("stage","SourceRows","name","lower","value","2");
+        var stage = Map.of("stage","Selected","name","code","value","3");
+        upload.put("binding","SourceRows");
+        upload.put("parameters",List.of(source));
+        upload.put("sample","id,name\n3,ReplacementSample\n");
+        String changed = acceptSample(f,upload,cookie);
+        upload.put("sample","wrong,name\n3,InvalidSample\n");
+        assertEquals(422,request(f.ns,root+"/samples",upload,"administrators",cookie).statusCode());
+        upload.put("sample","id,name\n3,InvalidSample\n");
+        upload.put("parameters",List.of(Map.of("stage","SourceRows","name","lower","value","bad")));
+        assertEquals(422,request(f.ns,root+"/samples",upload,"administrators",cookie).statusCode());
+        for (var route : List.of("/previews","/preview-events")) {
+            input.remove("parameters");
+            input.put("sampleIds",Map.of("SourceRows",original,"Labels",labels));
+            var saved = request(f.ns,root+route,input,"administrators",cookie);
+            assertEquals(200,saved.statusCode(),saved.body());
+            assertTrue(saved.body().contains("OriginalSample") && saved.body().contains("StableLabel"));
+            input.put("parameters",List.of(stage,source));
+            assertEquals(404,request(f.ns,root+route,input,"administrators",cookie).statusCode());
+            input.put("sampleIds",Map.of("SourceRows",labels,"Labels",changed));
+            assertEquals(404,request(f.ns,root+route,input,"administrators",cookie).statusCode());
+            input.put("sampleIds",Map.of("SourceRows",changed,"Labels",labels));
+            var filtered = request(f.ns,root+route,input,"administrators",cookie);
+            assertEquals(200,filtered.statusCode(),filtered.body());
+            assertTrue(filtered.body().contains("ReplacementSample") && filtered.body().contains("OtherLabel"),filtered.body());
+        }
+        upload.put("parameters",List.of(source));
+        upload.put("sample","id,name\n3,UpdatedSample\n");
+        String refreshed = acceptSample(f,upload,cookie);
+        assertEquals(404,request(f.ns,root+"/previews",input,"administrators",cookie).statusCode());
+        input.put("sampleIds",Map.of("SourceRows",refreshed,"Labels",labels));
+        assertEquals(404,postJson(f.ns,root+"/previews",input).statusCode());
+        var updated = request(f.ns,root+"/previews",input,"administrators",cookie);
+        assertEquals(200,updated.statusCode(),updated.body());
+        assertTrue(updated.body().contains("UpdatedSample") && updated.body().contains("OtherLabel"));
+        assertEquals(draft,design.readDraft(f.subject,f.ws,f.ns,oid));
+        assertEquals(2,design.loadVersion(reader,2,f.ns,oid).getVersion());
+        assertFalse(history(f.ns,"",200).contains("ReplacementSample"));
+        assertFalse(Files.readString(log).contains("ReplacementSample"));
+        try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
+    }
+
+    private String acceptSample(Fixture f, Map<String,Object> upload, String cookie) throws Exception {
+        var response = request(f.ns,f.workspace()+"/samples",upload,"administrators",cookie);
+        assertEquals(201,response.statusCode(),response.body());
+        assertEquals(cookie,response.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0]);
+        return json.readTree(response.body()).required("id").asText();
+    }
+
+    @Test @Order(27) void sampleFormatSmoke() throws Exception {
+        var f = fixture("Sample formats");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        for (String format : List.of("CSV","JSON","XML","HTTP_JSON","H2","SQLITE")) {
+            var reader = design.registerProvider(f.ns,oid,reader("Offline "+format).connector(format)).getId();
+            var recipe = textRecipe(reader);
+            recipe.getBindings().getFirst().getSource().setFormat(format);
+            String subject = "new:" + UUID.randomUUID();
+            var body = new DraftInput().baseVersion(0).design(new Design().name("Example "+format).description("")
+                    .readerId(reader).readerVersion(1).recipe(recipe));
+            var draft = design.applyDraft(subject,f.ws,f.ns,oid,body,tag(0));
+            var text = switch (format) {
+                case "JSON","HTTP_JSON" -> "[{\"id\":\"001\",\"name\":\"North\"}]";
+                case "XML" -> "<records><row><id>001</id><name>North</name></row></records>";
+                default -> "id,name\n001,North\n";
+            };
+            var accepted = postJson(f.ns,f.workspace()+"/samples",Map.of("subject",subject,"revision",draft.getRevision(),
+                    "binding","SourceRows","sample",text));
+            assertEquals(201,accepted.statusCode(),format+" "+accepted.body());
+            var cookie = accepted.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+            String handle = json.readTree(accepted.body()).required("id").asText();
+            var result = request(f.ns,f.workspace()+"/previews",Map.of("subject",subject,"revision",draft.getRevision(),
+                    "sampleIds",Map.of("SourceRows",handle)),"administrators",cookie);
+            assertEquals(200,result.statusCode(),format+" "+result.body());
+            assertEquals(json.readTree("[[\"001\",\"North\"]]"),json.readTree(result.body()).path("sample").path("rows"),format);
+        }
+        try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
+    }
+
+    @Test @Order(28) void sampleLifetimeSmoke() throws Exception {
+        var oid = UUID.fromString(org);
+        var f = fixture("Sample lifetime");
+        String marker = "private-" + UUID.randomUUID();
+        var draft = new DesignResourceApi(api("administrators")).readDraft(f.subject,f.ws,f.ns,oid);
+        var body = Map.of("subject",f.subject,"revision",f.revision,"sample","id,name\n1,"+marker+"\n");
+        for (boolean restart : List.of(true,false)) {
+            var accepted = postJson(f.ns,f.workspace()+"/samples",body);
+            assertEquals(201,accepted.statusCode(),accepted.body());
+            var cookie = accepted.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+            var input = Map.of("subject",f.subject,"revision",f.revision,"sampleId",json.readTree(accepted.body()).path("id").asText());
+            var live = request(f.ns,f.workspace()+"/previews",input,"administrators",cookie);
+            assertEquals(200,live.statusCode(),live.body());
+            assertTrue(live.body().contains(marker));
+            assertFalse(Files.readString(log).contains(marker));
+            if (restart) {
+                shutdown();
+                assertFalse(Files.readString(log).contains(marker));
+                launch("PT2S");
+            } else Thread.sleep(2200);
+            for (String path : List.of("/previews","/preview-events")) {
+                var expired = request(f.ns,f.workspace()+path,input,"administrators",cookie);
+                assertEquals(404,expired.statusCode(),expired.body());
+                assertFalse(expired.body().contains(marker));
+            }
+            assertEquals(draft,new DesignResourceApi(api("administrators")).readDraft(f.subject,f.ws,f.ns,oid));
+            assertFalse(history(f.ns,"",200).contains(marker));
+            assertFalse(Files.readString(log).contains(marker));
+        }
     }
 
     @Test @Order(25) void retentionSmoke() throws Exception {
@@ -1953,6 +2166,38 @@ class PackagedWorkbenchIT {
                 assertEquals(CSV,page.getByLabel("CSV sample").inputValue());
                 var download = page.waitForDownload(() -> control(page,"Download preview CSV").click());
                 assertEquals(CSV.substring(0, CSV.indexOf("006,")), Files.readString(download.path()));
+                control(page,"Configure pipeline").press("Enter");
+                var sourceLimit = page.getByLabel("Preview rows per input");
+                var resultLimit = page.getByLabel("Final preview rows");
+                assertEquals("5",sourceLimit.inputValue());
+                sourceLimit.fill("0");
+                control(page,"Apply to draft").click();
+                assertTrue((Boolean) sourceLimit.evaluate("e => !e.validity.valid && document.activeElement === e"));
+                sourceLimit.fill("2");
+                sourceLimit.press("Tab");
+                assertTrue((Boolean) resultLimit.evaluate("e => document.activeElement === e"));
+                resultLimit.fill("1001");
+                assertFalse((Boolean) resultLimit.evaluate("e => e.validity.valid"));
+                resultLimit.fill("2");
+                accessibleWhenZoomed(page);
+                control(page,"Apply to draft").press("Enter");
+                page.getByText("Earlier preview · Preview again").first().waitFor();
+                assertTrue(control(page,"Download preview CSV").isDisabled());
+                control(page,"Preview pipeline").press("Enter");
+                page.getByText("2 rows · Preview limit reached").waitFor();
+                assertEquals(2,page.locator(".sample tbody tr").count());
+                var limited = page.waitForDownload(() -> control(page,"Download preview CSV").press("Enter"));
+                assertEquals(CSV.substring(0,CSV.indexOf("003,")),Files.readString(limited.path()));
+                settings(page,p -> {
+                    assertEquals("2",sourceLimit.inputValue());
+                    sourceLimit.fill("8");
+                    assertEquals("2",resultLimit.inputValue());
+                });
+                page.getByText("Earlier preview · Preview again").first().waitFor();
+                page.keyboard().press("Control+Enter");
+                page.getByText("Normalized · Preview").waitFor();
+                assertEquals(2,page.locator(".sample tbody tr").count());
+                page.getByText("Source sample capped",new Page.GetByTextOptions().setExact(false)).first().waitFor();
                 var dir = storage.resolve(org).resolve(ns);
                 try (var files = Files.list(dir)) { assertEquals(1, files.count()); }
                 assertTrue((Boolean) page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
@@ -2339,7 +2584,18 @@ class PackagedWorkbenchIT {
                 control(page,"Continue Explained holdings").click();
                 control(page,"Issues (0)").click();
                 page.getByText("No preview yet").waitFor();
-                sample(page,json.writeValueAsString(POSITIONS));
+                tab(page,"Sample data").click();
+                for (var alias : List.of("Holdings","Instruments")) {
+                    page.getByLabel("Load records for "+alias).setInputFiles(new com.microsoft.playwright.options.FilePayload(
+                            alias+".csv","text/csv",POSITIONS.get(alias).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    page.getByText("Loaded sample for "+alias+".").waitFor();
+                }
+                var accepted = page.getByLabel("CSV sample").inputValue();
+                assertEquals(json.valueToTree(POSITIONS),json.readTree(accepted));
+                page.getByLabel("Load records for Holdings").setInputFiles(new com.microsoft.playwright.options.FilePayload(
+                        "bad.csv","text/csv","wrong,fields\n1,2\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                alert(page,"Kept the previous sample for Holdings").waitFor();
+                assertEquals(accepted,page.getByLabel("CSV sample").inputValue());
                 control(page,"Preview pipeline").click();
                 page.getByText("Report · Preview").waitFor();
                 assertEquals(List.of("EUR|5|1","NULL|4|1","USD|3|2"),rows(page));

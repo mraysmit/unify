@@ -1,6 +1,8 @@
 package dev.mars.unify.api;
 
 import dev.mars.jtable.host.Configuration.Scope;
+import dev.mars.jtable.host.RunParameter;
+import dev.mars.jtable.host.Runs.PreviewPlan;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -9,15 +11,26 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-/** Instance-local only. The draft revision pins every binding, connection and saved parameter. */
+/** The draft revision pins the provider and connection. Include the effective source parameters in the key. */
 @ApplicationScoped
 class DesignSamples {
     static final String COOKIE = "UnifyDesign";
-    record Owner(Scope scope, String actor, String subject, long revision) {}
+    record Owner(Scope scope, String actor, String subject, long revision, String binding, List<RunParameter> values) {
+        static Owner of(Scope scope, String actor, String subject, long revision, String binding, PreviewPlan plan) {
+            var values = plan.bindings().stream()
+                    .filter(b -> binding == null || binding.equals(b.alias()))
+                    .filter(b -> b.connection() != null && b.connection().query() != null)
+                    .flatMap(b -> b.connection().query().parameters().stream()
+                            .map(p -> new RunParameter(b.alias(), p.name(), p.value())))
+                    .toList();
+            return new Owner(scope, actor, subject, revision, binding, values);
+        }
+    }
     record Handle(UUID id, String session) {}
     private record Entry(Owner owner, Handle handle, String sample, long touched) {}
     private final LinkedHashMap<UUID,Entry> entries = new LinkedHashMap<>();

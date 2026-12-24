@@ -6,13 +6,14 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  PreviewFailure, RequestFailure, type Context, type Draft, type Inspection, type Page, type Progress, type Recipe, type Submission, type Version,
+  PreviewFailure, RequestFailure, type Context, type Draft, type Inspection, type Page, type Progress, type Recipe, type Run, type Submission, type Version,
 } from '../api/configuration'
 import { endSession } from '../state/session'
 import { keyOf, selection, useWorkspace } from '../state/workspace'
 import type { Workbench } from '../store/api/workbench'
 import { StructurePage } from './Administration'
 import { BindingSamples } from './BindingSamples'
+import { exampleSample, samplesAfterEdit } from './sampleData'
 import { BundleExchange, utf8 } from './BundleExchange'
 import { CataloguePage, ConnectionsPage, DefinitionsPage, PipelinesPage } from './Catalogue'
 import { chosen, ConnectionEditor, connectorFor, withConnection, type ConnectionTarget, type ConnectionTask } from './Connections'
@@ -24,7 +25,7 @@ import { LeaveDialog } from './LeaveDialog'
 import { Lesson } from './Lesson'
 import { panelKey, type Entry } from './Listing'
 import { Navigator } from './Navigator'
-import { exampleRecipe, Origins, OutputFormat, PipelineSettings, processing } from './Processing'
+import { defaultPreviewRows, exampleRecipe, Origins, OutputFormat, PipelineSettings, previewLimits, processing } from './Processing'
 import { ReaderEditor, ReaderVersion } from './Readers'
 import { downloadFile, previewStatus, Results, type PreviewOutcome, type ResultTab } from './Results'
 import { RunHistory } from './Runs'
@@ -72,6 +73,9 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   const [definition, setDefinition] = useState('')
   const [inspection, setInspection] = useState<Inspection>()
   const [sample, setSample] = useState('')
+  const sampleIds = useRef(new Map<string, string>())
+  const [previewRows, setPreviewRows] = useState(defaultPreviewRows)
+  const limits = previewLimits(previewRows)
   const panels = useWorkspace(state => state.panels[key])
   const panel = useWorkspace(state => state.panel)
   const stage = panels?.stage ?? -1
@@ -87,7 +91,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   /** Java has now accepted the records, so an earlier refusal no longer applies. */
   const accept = () => setPreview(last => last?.sample ? last : undefined)
   const pending = useRef(new Map<string, Submission>())
-  const [promptRun, setPromptRun] = useState<{ title: string, fields: ReturnType<typeof declarations>, submission: Submission }>()
+  const [promptRun, setPromptRun] = useState<{ title: string, fields: ReturnType<typeof declarations>, submission: Submission, original?: Run, retry?: boolean }>()
   const [runs, setRuns] = useState(0)
   const executable = granted.includes('EXECUTE')
   const [changed, setChanged] = useState(false)
@@ -203,11 +207,13 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   }
 
   function show(draft: Draft | undefined, preserveSample = false) {
+    sampleIds.current.clear()
     composing.current = undefined
     started.current = undefined
     setEpoch(n => n + 1)
     resume.current = undefined
     panel(key, { subject: draft?.subject, stage: preserveSample ? stage : -1 })
+    if (!preserveSample) setPreviewRows(defaultPreviewRows)
     if (!preserveSample) { setNote(''); enlarge(false) }
     if (!preserveSample) { setSample(''); setTab('results'); setPreview(undefined) }
     setDefinition(draft?.design.recipe ? JSON.stringify(draft.design.recipe, null, 2) : '')
@@ -224,12 +230,19 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     select(next)
   }
   function editDefinition(value: string) {
+    const before = processing(definition)
+    const after = processing(value)
+    if (before && typeof before !== 'string' && after && typeof after !== 'string') {
+      const next = samplesAfterEdit(sample, before.bindings, after.bindings)
+      if (next !== sample) editSample(next)
+    }
     setChanged(true)
     setDefinition(value)
     setInspection(undefined)
     outdate()
   }
   function editSample(text: string) {
+    sampleIds.current.clear()
     setSample(text)
     outdate()
   }
@@ -340,11 +353,26 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     go('workbench/settings')
   }
 
-  function exampleSample() {
-    const format = typed?.bindings[0]?.source?.format
-    if (format === 'JSON' || format === 'HTTP_JSON') return '[{"id":"001","name":"North"},{"id":"002","name":"South"}]'
-    if (format === 'XML') return '<records><row><id>001</id><name>North</name></row><row><id>002</id><name>South</name></row></records>'
-    return 'id,name\n001,North\n002,South\n'
+  function reloadBinding(alias: string, input: File | string, merge: (value: string) => string) {
+    void run(async () => {
+      const text = typeof input === 'string' ? input : await utf8(input, 262144)
+        .catch(() => { throw new RequestFailure(0, 'Check the file encoding and 256 KiB size limit.') })
+      const combined = merge(text)
+      if (new TextEncoder().encode(combined).length > 262144)
+        throw new RequestFailure(0, 'The combined sample exceeds 256 KiB.')
+      const draft = await settle()
+      try {
+        const handle = await client.supplySample(scope, draft, signal, { binding: alias, sample: text })
+        sampleIds.current.set(alias, handle.id)
+        setSample(combined)
+        outdate()
+        setMessage('Loaded sample for ' + alias + '.')
+      } catch (error) {
+        if (error instanceof PreviewFailure)
+          throw new RequestFailure(error.status, 'Kept the previous sample for ' + alias + '. ' + (error.issues[0]?.message ?? error.message))
+        throw error
+      }
+    })
   }
 
   function bind(reader: Page['entries'][number]) {
@@ -376,7 +404,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   }
 
   function previewInput(file?: File, target?: string) {
-    if (!file && needsSample()) return
+    if (!limits || (!file && needsSample())) return
     void run(async () => {
       const id = crypto.randomUUID()
       const controller = new AbortController()
@@ -389,7 +417,11 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         const name = target ?? draft.design.recipe?.stages.at(-1)?.name ?? 'Output'
         running.current = { id, controller }
         setProgress({ phase: 'starting', completed: 0, total: 0, read: 0, written: 0 })
-        const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), { id, sample: text, target }, setProgress)
+        const bindings = draft.design.recipe?.bindings
+        const source = !file && bindings?.length && bindings.every(b => sampleIds.current.has(b.alias))
+          ? { sampleIds: Object.fromEntries(sampleIds.current) } : { sample: text }
+        const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), { id, ...source, target, ...limits }, setProgress)
+        if (file) sampleIds.current.clear()
         setSample(text)
         setPreview({ id, name, sample: result, issues: result.issues, earlier: false })
         setTab('results')
@@ -401,7 +433,9 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
           return
         }
         // The issue names records, so the file that has them must be on the page.
-        if (error instanceof PreviewFailure) setSample(text)
+        if (error instanceof RequestFailure && error.status === 404 && sampleIds.current.size)
+          throw new RequestFailure(404, 'Sample unavailable. Reload the input samples and preview again.')
+        if (error instanceof PreviewFailure) editSample(text)
         throw error
       } finally { running.current = undefined; setProgress(undefined); setRuns(n => n + 1) }
     })
@@ -445,11 +479,13 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     })
   }
 
-  async function submit(submission: Submission) {
-    const pin = submission.pipelineId + '/' + submission.version
+  async function submit(submission: Submission, original?: Run) {
+    const pin = original ? 'repeat/' + original.id : submission.pipelineId + '/' + submission.version
     pending.current.set(pin, submission)
     try {
-      const accepted = await client.execute(scope, submission, signal)
+      const accepted = original
+        ? await client.repeat(scope, original.id, { submissionKey: submission.submissionKey, parameters: submission.parameters }, signal)
+        : await client.execute(scope, submission, signal)
       pending.current.delete(pin)
       setRuns(n => n + 1)
       setMessage('Run ' + accepted.id + ' accepted. See run history for progress.')
@@ -458,6 +494,18 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       if (error instanceof RequestFailure && error.status >= 400 && error.status < 500) pending.current.delete(pin)
       throw error
     }
+  }
+
+  function repeat(original: Run) {
+    const { pipelineId, pipelineVersion: version } = original
+    if (!executable || busy || !pipelineId || !version || original.mode !== 'EXECUTION' || !original.endedAt) return
+    void run(async () => {
+      const retry = pending.current.get('repeat/' + original.id)
+      const saved = await client.version(scope, pipelineId, version, signal)
+      if (saved.id !== pipelineId || saved.version !== version) throw new RequestFailure(0, 'Check the original version before repeating.')
+      setPromptRun({ title: saved.name + ' · v' + version, fields: retry ? [] : declarations(saved.recipe),
+        submission: retry ?? { pipelineId, version, submissionKey: crypto.randomUUID() }, original, retry: !!retry })
+    })
   }
 
   function execute(item: Page['entries'][number]) {
@@ -491,8 +539,9 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   const current = processing(definition)
   const typed = current && typeof current !== 'string' ? current : undefined
   const target = stage < 0 ? typed?.bindings[-stage - 1]?.alias : typed?.stages[stage]?.name
-  const canPreview = !!(editable && edit && (edit.revision || changed) && !blocked)
-  const canSave = canPreview && (changed || !!edit?.dirty)
+  const ready = !!(editable && edit && (edit.revision || changed) && !blocked)
+  const canPreview = ready && !!limits
+  const canSave = ready && (changed || !!edit?.dirty)
   const place = 'Namespace ' + context.namespace.name + ' · Editing in ' + context.workspace.name
   const atWorkbench = page === 'workbench' && !part
   const saved = edit?.baseVersion && edit.subject.startsWith('pipeline:') ? { id: edit.subject.slice(9), kind: 'PIPELINE', name: edit.design.name,
@@ -519,20 +568,20 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   const publisher = granted.includes('PUBLISH')
   const records = <>
     {typed && typed.bindings.length > 1 && <BindingSamples recipe={typed} text={sample} disabled={busy}
-      change={editSample} />}
+      change={editSample} reload={reloadBinding} />}
     <label>{typed?.bindings[0]?.source?.format ?? 'CSV'} sample
       <textarea className="mono" rows={6} spellCheck={false} disabled={busy} value={sample} placeholder="Paste a UTF-8 sample"
         onChange={e => editSample(e.target.value)} /></label>
-    <p className="hint">Up to 256 KiB. Preview checks five records per input. Supply CSV for database samples and JSON for HTTP.
+    <p className="hint">Up to 256 KiB. {limits && <>Preview reads up to {limits.limit} rows per input and shows up to {limits.resultLimit} rows. </>}Supply CSV for database samples and JSON for HTTP.
       For multiple inputs, use a JSON object with one string per alias.</p>
     <div className="row end">
-      <label>Load sample file<input type="file" disabled={blocked} onChange={e => {
+      <label>Load sample file<input type="file" disabled={blocked || !limits} onChange={e => {
         const file = e.target.files?.[0]
         e.target.value = ''
         if (file) previewInput(file)
       }} /></label>
       {(typed?.bindings.length ?? 1) === 1 &&
-        <Button disabled={busy} onClick={() => editSample(exampleSample())}>Use example sample</Button>}
+        <Button disabled={busy} onClick={() => editSample(exampleSample(typed?.bindings[0]))}>Use example sample</Button>}
     </div>
   </>
   const checkPlan = () => run(async () => {
@@ -550,6 +599,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     {target && <Button size="small" type="primary" icon={<PlayCircleOutlined />} disabled={!canPreview} onClick={() => previewInput(undefined, target)}>Preview stage</Button>}
   </div>
   const footer = <>
+    {!limits && <p className="failure" role="alert">Open Configure pipeline and enter preview limits from 1 to 1,000.</p>}
     {inspection && <div className="checked"><p role="status">Plan checked · {inspection.shape}</p><Origins columns={inspection.columns} /></div>}
     <div className="applyBar"><span className={changed ? 'pending' : undefined}>{changed
       ? 'Unapplied changes · applied when you preview, save or move on' : <><CheckCircleOutlined /> Changes are applied to the draft</>}</span>
@@ -584,11 +634,11 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         setLeaving(undefined)
         void run(async () => { await next?.() })
       }} />
-    {promptRun && <RunParameters title={promptRun.title} fields={promptRun.fields} cancel={() => setPromptRun(undefined)}
+    {promptRun && <RunParameters original={promptRun.original} retry={promptRun.retry} title={promptRun.title} fields={promptRun.fields} cancel={() => setPromptRun(undefined)}
       submit={values => {
         setPromptRun(undefined)
         const parameters = values.map(p => ({ ...p, value: p.value ?? undefined }))
-        void run(() => submit({ ...promptRun.submission, parameters }))
+        void run(() => submit(promptRun.retry ? promptRun.submission : { ...promptRun.submission, parameters }, promptRun.original))
       }} />}
     <Dialog title="Save version" subtitle={edit && edit.design.name + ' · ' + (edit.baseVersion ? 'based on v' + edit.baseVersion : 'first version')}
       open={panelled === 'save'} close={() => openWindow(undefined)} footer={<>
@@ -648,7 +698,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         {!enlarged && <DataBrowser {...source} recipe={typed} selected={stage} bind={typed && !busy ? bind : undefined}
           select={index => run(async () => { await keep(); selectStage(index) })} />}
         <div className="workArea">
-          {typed ? <StageEditor key={edit.subject} value={typed} busy={busy} update={updateRecipe} strip={strip} footer={footer} results={results}
+          {typed ? <StageEditor key={edit.subject} limits={limits} value={typed} busy={busy} update={updateRecipe} strip={strip} footer={footer} results={results}
             configure={() => go('workbench/settings')} format={<OutputFormat recipe={typed} busy={busy} update={updateRecipe} />}
             tools={{ client, scope, signal, run, enlarged, enlarge, selected: stage, select: selectStage, connections, changed, epoch, refresh, hold,
               held: () => !!composing.current, compose: composed,
@@ -683,6 +733,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     <div hidden={paged}>
       {!pages.some(p => p.path === page) && <Return go={go} />}
       {page === 'workbench' && part && (edit ? <PipelineSettings key={edit.subject} edit={edit} text={definition} change={editDefinition} busy={busy} place={place}
+        rows={previewRows} changeRows={next => { setPreviewRows(next); outdate() }}
         name={next => { setChanged(true); setEdit({ ...edit, design: { ...edit.design, ...next } }) }}
         tools={{ held: () => !!composing.current, run, compose: composed }}
         apply={() => run(async () => { await settle(); go('workbench') })} close={() => go('workbench')}
@@ -707,7 +758,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         edit={editable ? item => connect({ connector: item.connector ?? 'FILE', usage: item.endpoint?.usage ?? 'READ' }, item) : undefined} />}
       {page === 'definitions' && <DefinitionsPage {...source} />}
       {page === 'runs' && (granted.includes('VIEW_HISTORY') ? <RunHistory key={runs} client={client} org={scope.org} ns={scope.ns} refresh={refresh}
-        executable={executable} workbench={() => go('workbench')} /> : <PageHeading title="Run history" about="runs" description="Your role cannot view runs in this namespace." />)}
+        executable={executable} repeat={repeat} workbench={() => go('workbench')} /> : <PageHeading title="Run history" about="runs" description="Your role cannot view runs in this namespace." />)}
       {page === 'structure' && <StructurePage client={client} scope={scope} context={context} contexts={contexts} granted={granted} signal={signal}
         run={run} busy={blocked} reload={reload} open={choose} create={create} />}
     </div>

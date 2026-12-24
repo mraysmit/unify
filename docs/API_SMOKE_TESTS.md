@@ -1,6 +1,6 @@
 # Packaged API smoke tests
 
-This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR039–046 and AC64, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
+This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR032, FR039–046 and AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
 
 ## Running the checks
 
@@ -18,7 +18,7 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 | --- | --- | --- |
 | Startup and contract | Compare the live OpenAPI document and build snapshot. Check readiness, single V1 migration, API version and correlation headers. | Reject invalid credentials and requests outside the caller's scope. |
 | Authoring | Register a reader, apply a draft with its revision, check the plan and save a version. Reopen after restart and verify pinned dependencies. | Reject stale revisions, unknown properties, schema mismatches and unauthorised changes. |
-| Samples and previews | Accept a bounded sample for a specific draft revision. Preview inline or by handle. Verify selected limits, rows, download and streamed completion. | Reject stale or foreign handles and invalid limits. Failed sample replacement leaves the prior handle usable. No destination writes. |
+| Samples and previews | Accept a bounded sample for a specific draft revision. Preview inline, by whole-draft handle or with individual binding handles. Accept an empty handle map from the generated Java client with inline data. Set eight input rows and two result rows, then reverse the limits. Compare ordinary and streamed results, source coverage, row origins and download content. | Reject stale or foreign handles, mixed nonempty inputs and invalid limits. Failed sample replacement leaves the prior handle usable. No destination writes. |
 | Execution | Submit the saved version as an Operator. Verify 202, Location, events, terminal outcome and the published file. | Editors receive 403. A changed request using the same submission key receives 409. |
 | History | Filter by pipeline, status and submission time. Verify the recorded name, ordering, cursor boundaries, stage counts and join counts. | Reject malformed ranges and foreign cursors. Inspect responses for sample, credential and record leakage. |
 | Repeat | Repeat a terminal execution with fresh values. Verify a new ID, original pipeline version, repeat link, replay of the same key and unchanged original. | Refuse previews, unfinished jobs, missing runs, denied roles and key reuse for a different operation. |
@@ -27,13 +27,17 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 
 ## Coverage boundaries
 
-- `historySmoke`, `repeatSmoke` and `retentionSmoke` check filtering, replay, authorisation and retention. `repeatSmoke` advances the definition to version two before repeating version one and rejects an unfinished run. `executionParametersAreIsolatedAndIdempotent` checks both a new override and a repeat without overrides. `retentionSmoke` also verifies that 101 expired records are removed in batches of 100 and one.
-- `stageFormsParametersAndRelationships` checks persisted counts on SQLite and DuckDB. `previewLimitSmoke` checks both limit boundaries and invalid stream requests. `sampleSmoke` checks the cookie, a failed reload, missing and foreign sessions, revision conflict, explicit disposal, streamed results and the destination directory.
-- Additional qualification covers idle expiry, a server restart with active handles and per-binding reload with different parameters. Include deployed session affinity, cancellation through the production proxy and cross-instance recovery in P07.
+- `historySmoke`, `repeatSmoke` and `retentionSmoke` check filtering, replay, authorisation and retention. `repeatSmoke` advances the definition to version two before repeating version one and rejects an unfinished run. `executionParametersAreIsolatedAndIdempotent` checks filters, stage counts and an Operator review with saved defaults after an override. It also checks a fresh repeat override via the generated client. `retentionSmoke` also verifies that 101 expired records are removed in batches of 100 and one.
+- `stageFormsParametersAndRelationships` checks persisted counts on SQLite and DuckDB. `previewLimitSmoke` checks the shared default, independent input and result bounds, identical results over both routes and invalid stream requests. The packaged `browserCompletesPkceWithKeyboard` test additionally checks stale downloads, keyboard entry, 200% zoom and an uncapped execution. `sampleSmoke` checks the cookie, a failed reload, missing and foreign sessions, revision conflict, explicit disposal, streamed results and the destination directory.
+- `sampleLifetimeSmoke` checks both preview routes after idle expiry and after a service restart with a live handle. Compare the restored draft with the original and search history and logs for a unique sample value.
+- `bindingSampleSmoke` uses two offline SQLite connections and one older provider version. Mix aliases and source parameters to check isolation. Change the SQL stage parameter, reload one binding and verify both preview routes, the untouched binding and the absence of database files. Check that a failed replacement preserves the previous handle.
+- `sampleFormatSmoke` exercises CSV, JSON, XML, HTTP JSON and offline H2 and SQLite sample contracts. The desktop `previewsExplainTheirResultsAndCanBeCancelled` check loads both files separately, rejects an invalid replacement and checks the original aggregate. Qualify session affinity, proxy cancellation and cross-instance recovery in P07.
 
 ## Release evidence
 
-On 24 December 2026 the clean JDK 25 build passed 752 Java tests, including all 30 packaged tests, and 35 Workbench tests. The optional MySQL demonstration was skipped. Both PostgreSQL suites used 18.6. The expanded selection above passed separately with 12 tests, zero failures and zero skips. The focused rerun reused the built UI and skipped repeating unit tests. The OpenAPI snapshot matched the live service and the generated contract.
+The 24 December 2026 clean JDK 25 build passed 755 Java tests, including all 33 packaged tests, and 41 Workbench tests. All 15 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
+
+The regular build skipped the opt-in MySQL demo. In an earlier run on MySQL 8.4.13, it connected and then failed the writer's connection check. See the [implementation status](IMPLEMENTATION_PLAN.md#verification-and-known-failure) for the failure and follow-up.
 
 Run the smoke tests after each server contract change. Run the full clean verification before merging. Record the JDK, database, test totals, failures and skipped cases. Compare HTTP output with PostgreSQL history and committed files where relevant. Check both generated clients against the same published document. A passing schema comparison alone cannot establish the runtime behaviour.
 

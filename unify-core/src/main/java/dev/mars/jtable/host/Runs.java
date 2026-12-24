@@ -4,6 +4,8 @@ import dev.mars.jtable.definitions.*;
 import dev.mars.jtable.host.Configuration.*;
 import dev.mars.jtable.host.ConfigurationStore.Session;
 import dev.mars.jtable.pipeline.execution.CsvPipeline;
+import dev.mars.jtable.pipeline.execution.Recipe;
+import dev.mars.jtable.pipeline.execution.Progress;
 
 import dev.mars.jtable.pipeline.execution.Diagnostics.JoinCounts;
 import java.time.Instant;
@@ -32,10 +34,21 @@ public record Runs(Configuration service) {
 
     public Result<Preview> preview(Scope scope, String subject, long revision, String sample, String target,
                                    dev.mars.jtable.pipeline.execution.Progress progress, Integer limit) {
-        return previewDraft(scope, subject, revision, limit).then(draft -> process(scope, draft, sample, target, progress, limit));
+        return preview(scope, subject, revision, sample, target, progress, limit, null);
+    }
+
+    public Result<Preview> preview(Scope scope, String subject, long revision, String sample, String target,
+                                   dev.mars.jtable.pipeline.execution.Progress progress, Integer limit, Integer resultLimit) {
+        return preparePreview(scope, subject, revision, limit, resultLimit, null)
+                .then(plan -> plan.preview(sample, target, progress));
     }
 
     public Result<Draft> previewDraft(Scope scope, String subject, long revision, Integer limit) {
+        return previewDraft(scope, subject, revision, limit, null);
+    }
+
+    public Result<Draft> previewDraft(Scope scope, String subject, long revision, Integer limit, Integer resultLimit) {
+        if (resultLimit != null && (resultLimit < 1 || resultLimit > CsvPipeline.MAX_PREVIEW_ROWS)) return invalid("resultLimit");
         if (limit != null && (limit < 1 || limit > CsvPipeline.MAX_PREVIEW_ROWS)) return invalid("limit");
         if (scope.ws() == null || subject == null) return invalid("draft");
         return service.designs().draft(scope, subject).then(draft -> {
@@ -47,23 +60,59 @@ public record Runs(Configuration service) {
     }
 
     public Result<Draft> validateSample(Scope scope, String subject, long revision, String sample) {
-        return previewDraft(scope, subject, revision, null).then(draft -> {
-            var checked = service.pipeline().preview(sample, draft.design().recipe(), null, null, CsvPipeline.MAX_PREVIEW_ROWS);
-            if (checked.preview() == null) return previewFailure(checked);
-            return previewDraft(scope, subject, revision, null);
+        return preparePreview(scope, subject, revision, null, null, null).then(plan -> plan.validate(sample, null));
+    }
+
+    public Result<PreviewPlan> preparePreview(Scope scope, String subject, long revision, Integer limit,
+                                              Integer resultLimit, List<RunParameter> parameters) {
+        return previewDraft(scope, subject, revision, limit, resultLimit).then(draft -> {
+            int rows = limit == null ? CsvPipeline.PREVIEW_ROWS : limit;
+            try {
+                var recipe = RunParameter.apply(draft.design().recipe(), RunParameter.ordered(parameters));
+                return Result.ok(new PreviewPlan(scope, draft, recipe, rows, resultLimit == null ? rows : resultLimit));
+            } catch (IllegalArgumentException error) {
+                return Result.invalid("invalid-parameter", "parameters", error.getMessage());
+            }
         });
     }
 
-    private Result<Preview> process(Scope scope, Draft draft, String sample, String target,
-                                    dev.mars.jtable.pipeline.execution.Progress progress, Integer limit) {
+    /** Keep transient overrides out of the draft and use the same effective recipe for lookup and processing. */
+    public final class PreviewPlan {
+        private final Scope scope;
+        private final Draft draft;
+        private final Recipe recipe;
+        private final int rows, resultRows;
+
+        private PreviewPlan(Scope scope, Draft draft, Recipe recipe, int rows, int resultRows) {
+            this.scope = scope;
+            this.draft = draft;
+            this.recipe = recipe;
+            this.rows = rows;
+            this.resultRows = resultRows;
+        }
+
+        public List<Recipe.Binding> bindings() { return recipe == null ? List.of() : recipe.bindings(); }
+
+        public Result<Draft> validate(String sample, String binding) {
+            if (binding != null && bindings().stream().noneMatch(b -> b.alias().equals(binding))) return invalid("binding");
+            var checked = service.pipeline().preview(sample, recipe, null, binding, CsvPipeline.MAX_PREVIEW_ROWS);
+            if (checked.preview() == null) return previewFailure(checked);
+            return previewDraft(scope, draft.subject(), draft.revision(), null);
+        }
+
+        public Result<Preview> preview(String sample, String target, Progress progress) {
+            return process(scope, draft, recipe, sample, target, progress, rows, resultRows);
+        }
+    }
+
+    private Result<Preview> process(Scope scope, Draft draft, Recipe recipe, String sample, String target,
+                                    Progress progress, int limit, int resultLimit) {
         String subject = draft.subject();
         long revision = draft.revision();
         long start = System.nanoTime();
-        var recipe = draft.design().recipe();
         if (target != null && (recipe == null || recipe.bindings().stream().noneMatch(b -> b.alias().equals(target))
                 && recipe.stages().stream().noneMatch(s -> s.name().equals(target)))) return invalid("stage");
-        var outcome = service.pipeline().preview(sample, recipe, progress, target,
-                limit == null ? CsvPipeline.PREVIEW_ROWS : limit);
+        var outcome = service.pipeline().preview(sample, recipe, progress, target, limit, resultLimit);
         // Recheck access and the exact revision after processing. Only metadata enters the transaction.
         Result<Run> recorded = service.check(scope, SAVE, DESIGN, (tx, policy) -> {
             var current = tx.draft(scope, subject);

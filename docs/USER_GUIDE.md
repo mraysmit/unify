@@ -25,6 +25,14 @@ On the **Parameters** tab of a SQL stage, declare a name and type for each `?` i
 
 Choose **Run saved version** to review defaults or change individual values in **Run parameters**. The label gives the stage or source alias, parameter name and type. Select **Null** to bind SQL null. Choose **Run now** to submit values for this execution. The saved version and exported bundle keep their defaults. Pipelines without parameters run immediately. Use only non-secret values here.
 
+### Inspect and repeat a run
+
+Open **Run history** and filter by pipeline, status or local submission time. **Submitted from** includes the time you enter. **Submitted before** excludes it. Choose **Apply filters** to start at the newest match or **Clear filters** to see all runs.
+
+Open **Inspect run** to check the pipeline version, destination, record counts and join matches. For a completed, failed, cancelled or abandoned execution, an Operator can choose **Repeat original run**. Review the original pipeline version and write mode. If the earlier destination outcome is unknown, check the destination first.
+
+Repeating reads current source data. The parameter fields start with the saved defaults. Enter fresh non-secret values and choose **Submit repeat** to create a separate execution. If delivery was uncertain, **Retry submission** sends the same request with the same key.
+
 ### Database and HTTP sources
 
 For a named H2 or SQLite source, choose **Source query** under **Source type** to filter records at the database. Enter a query such as `SELECT id, name FROM prices WHERE id > ? ORDER BY id`. Choose **Add parameter**, select **INT32** and enter the lower bound. Enter parameters in the same order as the question marks. Values are saved with the pipeline. Use a sample of the expected results for preview. Only a live run executes the query.
@@ -33,7 +41,13 @@ For an HTTP connection, select **Request headers** by name. The server supplies 
 
 ### Preview results
 
-A preview reads sample records only and never writes to a destination. After an edit, the last result stays in view marked **Earlier preview**, and its download is off until you preview again.
+For multiple inputs, open **Sample data** and expand **Samples by binding**. Paste records, load a UTF-8 file or use an example for each input. A file or example must pass the pinned reader's checks before it replaces the previous records. Changing the source connection or its query parameters clears the affected input. The other inputs keep their records.
+
+Supply CSV with a header for H2 and SQLite query results, and JSON for HTTP. Preview reads these records without contacting the live endpoint. If a session expires or the service restarts, reload the samples. The saved draft remains available.
+
+In **Configure pipeline**, set **Preview rows per input** to a whole number from 1 to 1,000. The default is five. Leave **Final preview rows** blank to follow the input limit, or enter a separate limit for the displayed and downloaded result. For example, set eight rows per input and two final rows to inspect just the first two results of a join. A source cap can change matches and totals.
+
+The limits apply to the open editor's stage and pipeline previews. They are separate from the saved definition and full-run budgets. A preview reads sample records only and never writes to a destination. After an edit, the last result stays in view marked **Earlier preview**, and its download is off until you preview again.
 
 | Tab | What it shows |
 | --- | --- |

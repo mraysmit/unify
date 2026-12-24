@@ -27,6 +27,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 
 @RequestScoped
@@ -54,15 +56,25 @@ public class RunResource {
     @PathParam("ns") UUID ns;
 
     public record PreviewInput(String subject, long revision, String sample,
-            @Schema(minimum = "1", maximum = "1000", description = "Per-source and result row cap. Defaults to 5.")
-            Integer limit, UUID sampleId) {}
+            @Schema(minimum = "1", maximum = "1000", description = "Rows per input. Defaults to 5.")
+            Integer limit, UUID sampleId,
+            @Schema(minimum = "1", maximum = "1000", description = "Maximum rows in the result and download. Defaults to the input limit.")
+            Integer resultLimit,
+            @Schema(description = "Session handles by binding alias. Use instead of sample or sampleId.")
+            Map<String, UUID> sampleIds,
+            @Schema(description = "Non-secret source and stage parameters for this preview only.")
+            List<RunParameter> parameters) {}
     public record ExecutionInput(UUID submissionKey, UUID pipelineId, int version,
             @Schema(description = "Non-secret overrides by source or stage alias and parameter name. Omit to use saved defaults. A null value binds SQL NULL.")
             List<RunParameter> parameters) {}
 
     private Scope scope() { return new Scope(org, ns, null); }
 
-    public record SampleInput(String subject, long revision, String sample) {}
+    public record SampleInput(String subject, long revision, String sample,
+            @Schema(description = "Reload only this source alias. Omit for a whole-draft sample.")
+            String binding,
+            @Schema(description = "Non-secret source parameters. Use the same effective values for preview.")
+            List<RunParameter> parameters) {}
     public record SampleHandle(UUID id, long revision) {}
 
     @POST @Path("workspaces/{ws}/samples")
@@ -74,9 +86,19 @@ public class RunResource {
         if (body == null) return Problem.response(400, "missing-body", "A request body is required");
         var scope = new Scope(org, ns, workspace);
         var service = caller.get();
-        var valid = service.runs().validateSample(scope, body.subject(), body.revision(), body.sample());
+        var prepared = service.runs().preparePreview(scope, body.subject(), body.revision(), null, null, body.parameters());
+        if (!prepared.isOk()) return Responses.send(prepared);
+        var plan = prepared.orElseThrow();
+        var binding = body.binding();
+        if (body.parameters() != null && body.parameters().stream().anyMatch(p ->
+                binding != null ? !binding.equals(p.stage()) : plan.bindings().stream().noneMatch(b -> b.alias().equals(p.stage()))))
+            return Responses.send(Result.invalid("invalid-parameter", "parameters", "Supply only source parameters for this sample"));
+        String text = body.sample();
+        if (binding != null && text != null && plan.bindings().size() > 1)
+            text = mapper.writeValueAsString(Map.of(binding, text));
+        var valid = plan.validate(text, binding);
         if (!valid.isOk()) return Responses.send(valid);
-        var owner = new DesignSamples.Owner(scope, service.actor().id(), body.subject(), body.revision());
+        var owner = DesignSamples.Owner.of(scope, service.actor().id(), body.subject(), body.revision(), binding, plan);
         var handle = samples.put(owner, session(), body.sample());
         String cookie = DesignSamples.COOKIE + "=" + handle.session()
                 + "; Path=/api/v1; HttpOnly; SameSite=Strict" + (security.isSecure() ? "; Secure" : "");
@@ -94,14 +116,38 @@ public class RunResource {
         return Response.noContent().build();
     }
 
-    private Result<String> resolveSample(Configuration service, Scope scope, String subject, long revision,
-                                         String inline, UUID id, Integer limit) {
-        return service.runs().previewDraft(scope, subject, revision, limit).then(draft -> {
-            if (id == null) return Result.ok(inline);
-            if (inline != null) return Result.invalid("invalid-field", "sample", "Choose either sample or sampleId");
-            var owner = new DesignSamples.Owner(scope, service.actor().id(), subject, revision);
-            var sample = samples.get(owner, session(), id);
-            return sample == null ? Result.invalid("not-found", "sampleId", "Sample unavailable") : Result.ok(sample);
+    private record Resolved(Runs.PreviewPlan plan, String text) {}
+
+    private Result<Resolved> resolveSample(Configuration service, Scope scope, String subject, long revision,
+                                           String inline, UUID id, Map<String, UUID> ids, List<RunParameter> parameters,
+                                           Integer limit, Integer resultLimit) {
+        return service.runs().preparePreview(scope, subject, revision, limit, resultLimit, parameters).then(plan -> {
+            // OpenAPI Generator sends an empty map when the caller uses inline text or a single handle.
+            boolean byBinding = ids != null && !ids.isEmpty();
+            if (id == null && !byBinding) return Result.ok(new Resolved(plan, inline));
+            if (inline != null || id != null && byBinding)
+                return Result.invalid("invalid-field", "sample", "Choose one of sample, sampleId or sampleIds");
+            var actor = service.actor().id();
+            var cookie = session();
+            if (id != null) {
+                var owner = DesignSamples.Owner.of(scope, actor, subject, revision, null, plan);
+                var sample = samples.get(owner, cookie, id);
+                return sample == null ? Result.invalid("not-found", "sampleId", "Sample unavailable")
+                        : Result.ok(new Resolved(plan, sample));
+            }
+            var bindings = plan.bindings();
+            if (ids.size() > bindings.size() || ids.containsValue(null)
+                    || !bindings.stream().map(b -> b.alias()).toList().containsAll(ids.keySet()))
+                return Result.invalid("invalid-field", "sampleIds", "Check the input aliases and sample handles");
+            var texts = new LinkedHashMap<String,String>();
+            for (var entry : ids.entrySet()) {
+                var owner = DesignSamples.Owner.of(scope, actor, subject, revision, entry.getKey(), plan);
+                var sample = samples.get(owner, cookie, entry.getValue());
+                if (sample == null) return Result.invalid("not-found", "sampleIds", "Sample unavailable");
+                texts.put(entry.getKey(), sample);
+            }
+            String text = bindings.size() == 1 ? texts.values().iterator().next() : mapper.writeValueAsString(texts);
+            return Result.ok(new Resolved(plan, text));
         });
     }
 
@@ -113,10 +159,9 @@ public class RunResource {
         if (body == null) return Problem.response(400, "missing-body", "A request body is required");
         var scope = new Scope(org, ns, workspace);
         var service = caller.get();
-        var sample = body.sampleId() == null ? Result.ok(body.sample())
-                : resolveSample(service, scope, body.subject(), body.revision(), body.sample(), body.sampleId(), body.limit());
-        return Responses.send(sample.then(text -> service.runs().preview(scope, body.subject(), body.revision(),
-                text, null, null, body.limit())));
+        var sample = resolveSample(service, scope, body.subject(), body.revision(), body.sample(), body.sampleId(),
+                body.sampleIds(), body.parameters(), body.limit(), body.resultLimit());
+        return Responses.send(sample.then(value -> value.plan().preview(value.text(), null, null)));
     }
 
     public record LessonInput(String csv) {}
@@ -131,8 +176,14 @@ public class RunResource {
 
     /** The caller chooses {@code id}, so that it can cancel the preview before the first event arrives. */
     public record StagePreview(String subject, long revision, String sample, String target, UUID id,
-            @Schema(minimum = "1", maximum = "1000", description = "Per-source and result row cap. Defaults to 5.")
-            Integer limit, UUID sampleId) {}
+            @Schema(minimum = "1", maximum = "1000", description = "Rows per input. Defaults to 5.")
+            Integer limit, UUID sampleId,
+            @Schema(minimum = "1", maximum = "1000", description = "Maximum rows in the result and download. Defaults to the input limit.")
+            Integer resultLimit,
+            @Schema(description = "Session handles for the bindings needed by the target. Use instead of sample or sampleId.")
+            Map<String, UUID> sampleIds,
+            @Schema(description = "Non-secret source and stage parameters for this preview only.")
+            List<RunParameter> parameters) {}
 
     /**
      * Previews that this instance is running. A proxy can keep a stream open after its reader has gone, so closing the
@@ -172,7 +223,8 @@ public class RunResource {
         if (body == null) return Problem.response(400, "missing-body", "A request body is required");
         var scope = new Scope(org, ns, workspace);
         var service = caller.get();
-        var sample = resolveSample(service, scope, body.subject(), body.revision(), body.sample(), body.sampleId(), body.limit());
+        var sample = resolveSample(service, scope, body.subject(), body.revision(), body.sample(), body.sampleId(),
+                body.sampleIds(), body.parameters(), body.limit(), body.resultLimit());
         if (!sample.isOk()) return Responses.send(sample);
         long expiry = token.getExpirationTime();
         var key = new RunningPreviews.Key(scope, service.actor().id(), body.id() == null ? UUID.randomUUID() : body.id());
@@ -185,8 +237,9 @@ public class RunResource {
                     }
                     return;
                 }
-                var task = new java.util.concurrent.FutureTask<>(() -> service.runs().preview(scope,body.subject(),
-                        body.revision(),sample.orElseThrow(),body.target(),progress,body.limit()));
+                var resolved = sample.orElseThrow();
+                var task = new java.util.concurrent.FutureTask<>(() ->
+                        resolved.plan().preview(resolved.text(), body.target(), progress));
                 try {
                     send(out,"progress",new dev.mars.jtable.pipeline.execution.Progress.Snapshot("starting",null,0,0,0,0,0,0));
                     Thread.startVirtualThread(task);

@@ -40,7 +40,19 @@ export function exampleRecipe(id: string, version: number, format = 'CSV'): Reci
     stages: [{ kind: 'OUTPUT', name: 'Report', inputs: ['SourceRows'], rejectInvalid: false, statement: 'select id, name from SourceRows order by id' }] }
 }
 
+/** Request settings for the open pipeline. An empty result bound follows the input bound. */
+export const defaultPreviewRows = { input: '5', result: '' }
+
+export function previewLimits(rows: typeof defaultPreviewRows) {
+  const limit = Number(rows.input)
+  const resultLimit = rows.result === '' ? limit : Number(rows.result)
+  return [limit, resultLimit].every(n => Number.isInteger(n) && n >= 1 && n <= 1000)
+    ? { limit, resultLimit } : undefined
+}
+
 interface Props {
+  rows: typeof defaultPreviewRows
+  changeRows: (next: typeof defaultPreviewRows) => void
   tools: Pick<EditorTools, 'held' | 'run' | 'compose'>
   edit: Draft
   name: (next: Partial<Design>) => void
@@ -68,7 +80,7 @@ export function OutputFormat({ recipe: valid, busy, update }: { recipe: Recipe, 
 }
 
 /** The whole pipeline on one page: its name, how its stages connect, and the definition as text. */
-export function PipelineSettings({ tools, edit, name, text, change, busy, place, apply, close, copy, discard }: Props) {
+export function PipelineSettings({ tools, edit, name, text, change, busy, place, apply, close, copy, discard, rows, changeRows }: Props) {
   const current = processing(text)
   const valid = current && typeof current !== 'string' ? current : undefined
   const { design } = edit
@@ -84,6 +96,19 @@ export function PipelineSettings({ tools, edit, name, text, change, busy, place,
       <label>Description<textarea rows={2} maxLength={2000} disabled={busy} value={design.description}
         onChange={e => name({ description: e.target.value })} /></label>
     </div>
+    <h2>Pipeline preview settings</h2>
+    <div className="fields">
+      <label>Preview rows per input
+        <input type="number" required min={1} max={1000} step={1} disabled={busy} value={rows.input}
+          aria-describedby="preview-bounds" onChange={e => changeRows({ ...rows, input: e.target.value })} /></label>
+      <label>Final preview rows
+        <input type="number" min={1} max={1000} step={1} disabled={busy} value={rows.result}
+          placeholder={rows.input || 'Same as input'} aria-describedby="preview-bounds"
+          onChange={e => changeRows({ ...rows, result: e.target.value })} /></label>
+    </div>
+    <p className="hint" id="preview-bounds">Choose 1 to 1,000 rows. Leave the final limit blank to match the input limit.
+      These settings apply to previews and downloads while this pipeline is open. Full runs read all eligible records.</p>
+    {!previewLimits(rows) && <p role="alert" className="failure">Use whole numbers from 1 to 1,000. The input limit is required.</p>}
     {valid && <>
       <div className="tableWrap framed listing"><table>
         <thead><tr><th scope="col">Stage</th><th scope="col">Kind</th><th scope="col">Input</th><th scope="col">Named result</th></tr></thead>

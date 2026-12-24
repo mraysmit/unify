@@ -152,17 +152,18 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
         MissingSample(String alias) { super("Missing sample"); this.alias = alias; }
     }
 
-    Map<String, String> samples(String text) throws java.io.IOException {
+    Map<String, String> samples(String text, java.util.function.Predicate<String> needed) throws java.io.IOException {
         if (bindings.size() == 1) return Map.of(bindings.getFirst().alias(), text);
         var node = JSON.readTree(text);
         if (node == null || !node.isObject()) throw new java.io.IOException("Not a JSON object");
         var result = new HashMap<String, String>();
         for (var binding : bindings) {
             var csv = node.path(binding.alias());
+            if (csv.isMissingNode() && !needed.test(binding.alias())) continue;
             if (!csv.isTextual()) throw new MissingSample(binding.alias());
             result.put(binding.alias(), csv.textValue());
         }
-        if (node.size() != bindings.size()) throw new java.io.IOException("Unknown sample");
+        if (node.size() != result.size()) throw new java.io.IOException("Unknown sample");
         return result;
     }
 }

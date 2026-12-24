@@ -777,10 +777,33 @@
             "format" : "int32",
             "maximum" : 1000,
             "minimum" : 1,
-            "description" : "Per-source and result row cap. Defaults to 5."
+            "description" : "Rows per input. Defaults to 5."
           },
           "sampleId" : {
             "$ref" : "#/components/schemas/UUID"
+          },
+          "resultLimit" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1,
+            "description" : "Maximum rows in the result and download. Defaults to the input limit."
+          },
+          "sampleIds" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Session handles by binding alias. Use instead of sample or sampleId."
+          },
+          "parameters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RunParameter"
+            },
+            "description" : "Non-secret source and stage parameters for this preview only."
           }
         }
       },
@@ -1337,6 +1360,17 @@
           },
           "sample" : {
             "type" : "string"
+          },
+          "binding" : {
+            "type" : "string",
+            "description" : "Reload only this source alias. Omit for a whole-draft sample."
+          },
+          "parameters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RunParameter"
+            },
+            "description" : "Non-secret source parameters. Use the same effective values for preview."
           }
         }
       },
@@ -1493,10 +1527,33 @@
             "format" : "int32",
             "maximum" : 1000,
             "minimum" : 1,
-            "description" : "Per-source and result row cap. Defaults to 5."
+            "description" : "Rows per input. Defaults to 5."
           },
           "sampleId" : {
             "$ref" : "#/components/schemas/UUID"
+          },
+          "resultLimit" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1,
+            "description" : "Maximum rows in the result and download. Defaults to the input limit."
+          },
+          "sampleIds" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Session handles for the bindings needed by the target. Use instead of sample or sampleId."
+          },
+          "parameters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RunParameter"
+            },
+            "description" : "Non-secret source and stage parameters for this preview only."
           }
         }
       },
