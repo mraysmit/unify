@@ -3,8 +3,12 @@ package dev.mars.unify.postgres;
 import dev.mars.jtable.definitions.DraftSubject;
 import dev.mars.jtable.host.Configuration.*;
 import dev.mars.jtable.host.HostContext;
+import dev.mars.jtable.host.RunParameter;
 import dev.mars.jtable.host.RunStore;
 import dev.mars.jtable.host.Runs.*;
+import dev.mars.jtable.pipeline.execution.Diagnostics.JoinCounts;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.sql.*;
 import java.util.*;
@@ -25,7 +29,9 @@ abstract class RunQueries extends Versions implements RunStore {
                 r.getString("engine"), r.getString("engine_version"), r.getInt("records_read"), r.getInt("records_written"),
                 r.getInt("rejected"), r.getString("issue"), instant(r, "submitted_at"), instant(r, "started_at"),
                 instant(r, "ended_at"),r.getInt("skipped"),r.getString("output_format"),r.getBoolean("replaces"),r.getString("phase"),
-                r.getString("output_name"));
+                r.getString("output_name"), r.getString("pipeline_name"), r.getObject("repeat_of", UUID.class),
+                JSON.readValue(r.getString("stage_rows"), new TypeReference<Map<String,Long>>() {}),
+                List.of(JSON.readValue(r.getString("join_counts"), JoinCounts[].class)));
     }
 
     private static String engine(dev.mars.jtable.pipeline.execution.Recipe recipe) {
@@ -41,45 +47,63 @@ abstract class RunQueries extends Versions implements RunStore {
         return first("""
                 insert into run_record(id,org,ns,mode,actor,reader_id,reader_version,draft_revision,
                     pipeline_id,pipeline_version,status,records_read,records_written,rejected,issue,engine_version,engine,output_format,skipped,
-                    submitted_at,started_at,ended_at)
-                select gen_random_uuid(),?,?,'PREVIEW',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,t.started,t.started,t.finished
+                    pipeline_name,stage_rows,join_counts,submitted_at,started_at,ended_at)
+                select gen_random_uuid(),?,?,'PREVIEW',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,t.started,t.started,t.finished
                 from (select now() - ? * interval '1 millisecond' started, now() finished) t returning *
                 """, RunQueries::map, scope.org(), scope.ns(), actor, draft.design().readerId(), draft.design().readerVersion(),
                 draft.revision(), key.isNew() ? null : key.pipeline().value(), key.isNew() ? null : draft.baseVersion(),
                 result.status(), result.read(), result.written(), result.rejected(), result.issue(), result.engineVersion(),
-                engine(draft.design().recipe()), output(draft.design().recipe()).format(), result.skipped(), elapsedMillis);
+                engine(draft.design().recipe()), output(draft.design().recipe()).format(), result.skipped(), draft.design().name(),
+                JSON.writeValueAsString(result.stageRows()), JSON.writeValueAsString(result.joins()), elapsedMillis);
     }
 
-    @Override public Run submitted(UUID ns, String actor, UUID key) {
-        return first("select * from run_record where ns=? and actor=? and submission=?", RunQueries::map, ns, actor, key);
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Override public Submission submitted(UUID ns, String actor, UUID key, List<RunParameter> parameters) {
+        return first("""
+                select *, parameter_digest=sha256(convert_to(?, 'UTF8')) as same_parameters
+                from run_record where ns=? and actor=? and submission=?
+                """, r -> new Submission(map(r), r.getBoolean("same_parameters")),
+                JSON.writeValueAsString(parameters), ns, actor, key);
     }
 
-    @Override public Run enqueue(Scope scope, Actor actor, UUID key, Version version) {
+    @Override public Run enqueue(Scope scope, Actor actor, UUID key, Version version, List<RunParameter> parameters, UUID repeatOf) {
+        var body = JSON.writeValueAsString(parameters);
         return first("""
                 insert into run_record(id,org,ns,mode,actor,actor_groups,submission,pipeline_id,pipeline_version,
-                                       reader_id,reader_version,engine,output_format,replaces,output_name,status)
-                values(gen_random_uuid(),?,?,'EXECUTION',?,?,?,?,?,?,?,?,?,?,?,'QUEUED') returning *
+                                       reader_id,reader_version,engine,output_format,replaces,output_name,status,queued_parameters,parameter_digest,pipeline_name,repeat_of)
+                values(gen_random_uuid(),?,?,'EXECUTION',?,?,?,?,?,?,?,?,?,?,?,'QUEUED',?,sha256(convert_to(?, 'UTF8')),?,?) returning *
                 """, RunQueries::map, scope.org(), scope.ns(), actor.id(), actor.groups(), key,
                 version.id(), version.version(), version.readerId(), version.readerVersion(), engine(version.recipe()),
                 output(version.recipe()).format(), Boolean.TRUE.equals(output(version.recipe()).replace()),
                 version.recipe() == null || version.recipe().outputConnection() == null ? null
-                        : version.recipe().outputConnection().resource());
+                        : version.recipe().outputConnection().resource(), body, body, version.name(), repeatOf);
     }
 
     @Override public Run run(UUID ns, UUID id) {
         return first("select * from run_record where ns=? and id=?", RunQueries::map, ns, id);
     }
 
-    @Override public List<Run> history(UUID ns, int limit, UUID before) {
+    @Override public List<Run> history(UUID ns, int limit, UUID before, Filter filter) {
         String query = "select * from run_record where ns=? ";
-        if (before != null) query += "and (submitted_at,id)<(select submitted_at,id from run_record where ns=? and id=?) ";
-        return query(query + "order by submitted_at desc,id desc limit ?", RunQueries::map,
-                before == null ? new Object[]{ns, limit} : new Object[]{ns, ns, before, limit});
+        List<Object> args = new ArrayList<>();
+        args.add(ns);
+        if (filter.pipelineId() != null) { query += "and pipeline_id=? "; args.add(filter.pipelineId()); }
+        if (filter.status() != null) { query += "and status=? "; args.add(filter.status()); }
+        if (filter.from() != null) { query += "and submitted_at>=? "; args.add(Timestamp.from(filter.from())); }
+        if (filter.to() != null) { query += "and submitted_at<? "; args.add(Timestamp.from(filter.to())); }
+        if (before != null) {
+            query += "and (submitted_at,id)<(select submitted_at,id from run_record where ns=? and id=?) ";
+            args.add(ns);
+            args.add(before);
+        }
+        args.add(limit);
+        return query(query + "order by submitted_at desc,id desc limit ?", RunQueries::map, args.toArray());
     }
 
     @Override public Run cancel(UUID ns, UUID id) {
         return first("""
-                update run_record set cancel_requested=true,
+                update run_record set cancel_requested=true, queued_parameters=null,
                     status=case when status='QUEUED' then 'CANCELLED' else status end,
                     ended_at=case when status='QUEUED' then clock_timestamp() else ended_at end,
                     actor_groups=case when status='QUEUED' then '{}' else actor_groups end
@@ -90,15 +114,20 @@ abstract class RunQueries extends Versions implements RunStore {
 
     @Override public Claim claim() {
         return first("""
-                update run_record set status='RUNNING', started_at=clock_timestamp(),claim=gen_random_uuid(),
-                    lease_until=clock_timestamp()+interval '15 seconds'
-                where id=(select id from run_record where status='QUEUED'
-                         order by submitted_at,id limit 1 for update skip locked)
-                returning *
+                with job as (select id,queued_parameters from run_record where status='QUEUED'
+                             order by submitted_at,id limit 1 for update skip locked)
+                update run_record r set status='RUNNING', started_at=clock_timestamp(),claim=gen_random_uuid(),
+                    lease_until=clock_timestamp()+interval '15 seconds', queued_parameters=null
+                from job where r.id=job.id
+                returning r.*,job.queued_parameters as claimed_parameters
                 """, r -> new Claim(new Scope(r.getObject("org", UUID.class), r.getObject("ns", UUID.class), null),
                 new Actor(new HostContext.Principal(r.getString("actor"), null),
                         Set.of((String[]) r.getArray("actor_groups").getArray())),
-                map(r), r.getObject("claim", UUID.class)));
+                map(r), r.getObject("claim", UUID.class), parameters(r.getString("claimed_parameters"))));
+    }
+
+    private static List<RunParameter> parameters(String body) {
+        return body == null ? List.of() : List.of(JSON.readValue(body, RunParameter[].class));
     }
 
     @Override public boolean heartbeat(Claim job, int read, int written, boolean publish, String phase) {
@@ -113,10 +142,12 @@ abstract class RunQueries extends Versions implements RunStore {
     @Override public boolean finish(Claim job, Metrics result) {
         return update("""
                 update run_record set status=?,destination=?,records_read=?,records_written=?,rejected=?,
-                    issue=?,engine_version=?,skipped=?,phase=null,ended_at=clock_timestamp(),claim=null,lease_until=null,actor_groups='{}'
+                    issue=?,engine_version=?,skipped=?,stage_rows=?::jsonb,join_counts=?::jsonb,
+                    phase=null,ended_at=clock_timestamp(),claim=null,lease_until=null,actor_groups='{}'
                 where id=? and claim=? and status='RUNNING' and lease_until>clock_timestamp()
                 """, result.status(), result.destination(), result.read(), result.written(), result.rejected(),
-                result.issue(), result.engineVersion(), result.skipped(), job.run().id(), job.token()) == 1;
+                result.issue(), result.engineVersion(), result.skipped(), JSON.writeValueAsString(result.stageRows()),
+                JSON.writeValueAsString(result.joins()), job.run().id(), job.token()) == 1;
     }
 
     @Override public void reap() {

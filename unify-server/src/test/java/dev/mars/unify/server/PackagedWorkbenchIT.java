@@ -54,7 +54,7 @@ class PackagedWorkbenchIT {
     private final String ns = UUID.randomUUID().toString();
     private final String path = "/api/v1/orgs/" + org + "/namespaces/" + ns + "/capabilities";
     private final Path ui = Path.of("../unify-ui");
-    private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:19-alpine");
+    private final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18.6-alpine");
     private static final String CSV = "id,name\n" + java.util.stream.IntStream.rangeClosed(1, 12)
             .mapToObj(i -> "%03d,sample-%d\n".formatted(i, i)).collect(java.util.stream.Collectors.joining());
     private static final String LIVE = CSV.replace("sample-", "server-");
@@ -74,6 +74,9 @@ class PackagedWorkbenchIT {
         this.storage = storage;
         Files.writeString(Files.createDirectories(storage.resolve(org).resolve(ns)).resolve("input.csv"), LIVE);
         postgres.start();
+        try (var db = postgres.createConnection("")) {
+            assertEquals(18, db.getMetaData().getDatabaseMajorVersion(), "Workbench PostgreSQL major version");
+        }
         provider = new LocalIssuer();
         launch();
     }
@@ -137,6 +140,22 @@ class PackagedWorkbenchIT {
         var request = HttpRequest.newBuilder(URI.create(base + endpoint)).timeout(Duration.ofSeconds(10));
         if (token != null) request.header("Authorization", "Bearer " + token);
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test void singleFlywayBaseline() throws Exception {
+        var baseline = "db/migration/V1__configuration.sql";
+        try (var db = postgres.createConnection(""); var sql = db.createStatement();
+             var rows = sql.executeQuery("select script from flyway_schema_history where success order by installed_rank")) {
+            var applied = new ArrayList<String>();
+            while (rows.next()) applied.add(rows.getString(1));
+            assertEquals(List.of(baseline), applied);
+        }
+        var app = Path.of("target/quarkus-app/app/unify-server-" + System.getProperty("unify.version") + ".jar");
+        try (var jar = new ZipFile(app.toFile())) {
+            var scripts = jar.stream().map(entry -> entry.getName())
+                    .filter(name -> name.startsWith("db/migration/") && name.endsWith(".sql")).toList();
+            assertEquals(List.of(baseline), scripts);
+        }
     }
 
     @Test void packagedContractAndResources() throws Exception {
@@ -419,8 +438,8 @@ class PackagedWorkbenchIT {
         assertEquals(200, events.statusCode(), events.body());
         assertTrue(events.body().startsWith("data:"), events.body());
         assertEquals("COMMITTED", json.readTree(events.body().substring(5)).get("destination").asString());
-        assertEquals(id, operator.runHistory(nid, oid, null, 1).getFirst().getId());
-        assertEquals("PREVIEW", operator.runHistory(nid, oid, id, 1).getFirst().getMode());
+        assertEquals(id, operator.runHistory(nid, oid, null, null, 1, null, null, null).getFirst().getId());
+        assertEquals("PREVIEW", operator.runHistory(nid, oid, id, null, 1, null, null, null).getFirst().getMode());
         for (boolean publishing : List.of(false, true)) {
             var stale = UUID.randomUUID();
             try (var db = postgres.createConnection(""); var sql = db.prepareStatement("""
@@ -1065,6 +1084,350 @@ class PackagedWorkbenchIT {
         return new org.openapitools.client.model.Stage().kind(kind).name(name).inputs(List.of(inputs)).statement(sql).rejectInvalid(false);
     }
 
+    private HttpResponse<String> postJson(UUID nid, String path, Object body) throws Exception {
+        String token = provider.jwt("unify",List.of("administrators"),120,provider.issuer);
+        return client.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/orgs/" + org + "/namespaces/" + nid + path))
+                .header("Content-Type","application/json").header("Authorization","Bearer " + token)
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test @Order(19) void sqlResultContractIsCheckedWithoutReadingRecords() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"SQL contracts")).getId();
+        var id = new DesignResourceApi(api("administrators")).registerProvider(nid,oid,reader("Entries")).getId();
+        var recipe = textRecipe(id);
+        recipe.setStages(List.of(stage(StageKind.SQL,"Filtered","select id, name from SourceRows","SourceRows"),
+                stage(StageKind.OUTPUT,"Report","select * from Filtered","Filtered")));
+        var body = json.valueToTree(recipe);
+        var query = (tools.jackson.databind.node.ObjectNode) body.path("stages").get(0);
+        query.set("expectedSchema",body.path("bindings").get(0).path("fields").deepCopy());
+        var ok = postJson(nid,"/plans/check",Map.of("recipe",body));
+        assertEquals(200,ok.statusCode(),ok.body());
+        ((tools.jackson.databind.node.ObjectNode)query.path("expectedSchema").get(0)).put("type","INT32");
+        var bad = postJson(nid,"/plans/check",Map.of("recipe",body));
+        assertEquals(422,bad.statusCode(),bad.body());
+        assertTrue(bad.body().contains("Filtered") && bad.body().contains("id"),bad.body());
+    }
+
+    @Test @Order(20) void executionParametersAreIsolatedAndIdempotent() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"Run parameters")).getId();
+        var ws = admin.contexts().stream().filter(c -> c.getNamespace().getId().equals(nid))
+                .findFirst().orElseThrow().getWorkspace().getId();
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.registerProvider(nid,oid,reader("Entries")).getId();
+        var recipe = textRecipe(reader);
+        recipe.setStages(List.of(stage(StageKind.SQL,"Filtered","select id, name from SourceRows where id = ?","SourceRows")
+                .addParametersItem(new org.openapitools.client.model.Parameter().name("code").type(LogicalType.STRING).value("1")),
+                stage(StageKind.OUTPUT,"Report","select * from Filtered","Filtered")));
+        var dir = Files.createDirectories(storage.resolve(org).resolve(nid.toString()));
+        String rows = "id,name\n1,Default\n2,Override\n";
+        Files.writeString(dir.resolve("input.csv"),rows);
+        var draft = new DraftInput().baseVersion(0).design(new Design().name("Report").description("")
+                .readerId(reader).readerVersion(1).recipe(recipe));
+        String subject = "new:" + UUID.randomUUID();
+        var applied = design.applyDraft(subject,ws,nid,oid,draft,tag(0));
+        var saved = design.saveDraft(subject,ws,nid,oid,new SaveInput().sample(rows),tag(applied.getRevision()));
+        var pipeline = UUID.fromString(saved.getSubject().substring("pipeline:".length()));
+        var jobs = new RunResourceApi(api("administrators"));
+        admin.addGrant(oid,new GrantInput().group("parameter-operators").role(Role.OPERATOR),nid);
+        try (var playwright = Playwright.create()) {
+            String channel = System.getProperty("unify.browser", System.getProperty("os.name").startsWith("Windows")
+                    ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"parameter-operators");
+                visit(page,"Pipelines");
+                control(page,"Run saved version 1 of Report").click();
+                var code = page.getByLabel("Filtered · code (STRING)");
+                assertEquals("1",code.inputValue());
+                code.fill("2");
+                accessibleWhenZoomed(page);
+                control(page,"Run now").click();
+                page.getByText("accepted. See run history for progress.",new Page.GetByTextOptions().setExact(false)).waitFor();
+                assertEquals("id,name\n2,Override\n",Files.readString(dir.resolve(committedFile(page))));
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+        var input = new HashMap<String,Object>();
+        input.put("submissionKey",UUID.randomUUID());
+        input.put("pipelineId",pipeline);
+        input.put("version",1);
+        input.put("parameters",List.of(Map.of("stage","Filtered","name","unknown","value","private-value")));
+        var rejected = postJson(nid,"/executions",input);
+        assertEquals(422,rejected.statusCode(),rejected.body());
+        assertFalse(rejected.body().contains("private-value"));
+        input.put("parameters",List.of(Map.of("stage","Filtered","name","code","value","2")));
+        var accepted = postJson(nid,"/executions",input);
+        assertEquals(202,accepted.statusCode(),accepted.body());
+        var run = UUID.fromString(json.readTree(accepted.body()).path("id").asText());
+        assertEquals("COMMITTED",terminal(jobs,run,nid,oid).getDestination());
+        assertEquals("id,name\n2,Override\n",Files.readString(dir.resolve(run + ".csv")));
+        assertEquals(run.toString(),json.readTree(postJson(nid,"/executions",input).body()).path("id").asText());
+        input.remove("parameters");
+        assertEquals(409,postJson(nid,"/executions",input).statusCode());
+        var defaults = jobs.submitExecution(nid,oid,new ExecutionInput().pipelineId(pipeline).version(1).submissionKey(UUID.randomUUID()));
+        assertEquals("COMMITTED",terminal(jobs,defaults.getId(),nid,oid).getDestination());
+        assertEquals("id,name\n1,Default\n",Files.readString(dir.resolve(defaults.getId() + ".csv")));
+        assertEquals(recipe,design.loadVersion(pipeline,1,nid,oid).getRecipe());
+        var repeat = postJson(nid,"/runs/"+run+"/repeat",Map.of("submissionKey",UUID.randomUUID()));
+        assertEquals(202,repeat.statusCode(),repeat.body());
+        var fresh = UUID.fromString(json.readTree(repeat.body()).path("id").asText());
+        assertEquals("COMMITTED",terminal(jobs,fresh,nid,oid).getDestination());
+        assertEquals("id,name\n1,Default\n",Files.readString(dir.resolve(fresh+".csv")));
+        var again = jobs.repeatRun(fresh,nid,oid,new org.openapitools.client.model.RepeatInput()
+                .submissionKey(UUID.randomUUID()).addParametersItem(new org.openapitools.client.model.RunParameter()
+                        .stage("Filtered").name("code").value("2")));
+        assertEquals(fresh,again.getRepeatOf());
+        assertEquals("COMMITTED",terminal(jobs,again.getId(),nid,oid).getDestination());
+        assertEquals("id,name\n2,Override\n",Files.readString(dir.resolve(again.getId()+".csv")));
+        assertEquals("id,name\n2,Override\n",Files.readString(dir.resolve(run+".csv")));
+    }
+
+    private record Fixture(UUID ns, UUID ws, String subject, long revision, Path dir) {
+        String workspace() { return "/workspaces/" + ws; }
+    }
+
+    private Fixture fixture(String name) throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,name)).getId();
+        var ws = admin.contexts().stream().filter(c -> c.getNamespace().getId().equals(nid))
+                .findFirst().orElseThrow().getWorkspace().getId();
+        admin.addGrant(oid,new GrantInput().group("smoke-editors").role(Role.EDITOR),nid);
+        admin.addGrant(oid,new GrantInput().group("smoke-operators").role(Role.OPERATOR),nid);
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.registerProvider(nid,oid,reader("Entries")).getId();
+        var dir = Files.createDirectories(storage.resolve(org).resolve(nid.toString()));
+        Files.writeString(dir.resolve("input.csv"),LIVE);
+        String subject = "new:" + UUID.randomUUID();
+        var body = new DraftInput().baseVersion(0).design(new Design().name("Quotes").description("")
+                .readerId(reader).readerVersion(1));
+        var draft = design.applyDraft(subject,ws,nid,oid,body,tag(0));
+        return new Fixture(nid,ws,subject,draft.getRevision(),dir);
+    }
+
+    private enum Method { DELETE }
+
+    private HttpResponse<String> request(UUID nid, String path, Object body, String group, String cookie) throws Exception {
+        var token = provider.jwt("unify",List.of(group),120,provider.issuer);
+        var builder = HttpRequest.newBuilder(URI.create(base + "/api/v1/orgs/" + org + "/namespaces/" + nid + path))
+                .header("Authorization","Bearer " + token).timeout(Duration.ofSeconds(20));
+        if (cookie != null) builder.header("Cookie",cookie);
+        if (body == Method.DELETE) builder.DELETE();
+        else if (body != null) builder.header("Content-Type","application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        var response = client.send(builder.build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals("1",response.headers().firstValue("X-API-Version").orElse("missing"),response.statusCode()+" "+response.body());
+        assertTrue(response.headers().firstValue("X-Correlation-ID").isPresent());
+        return response;
+    }
+
+    private String history(UUID nid, String path, int expected) throws Exception {
+        var reply = request(nid,"/runs" + path,null,"smoke-operators",null);
+        assertEquals(expected,reply.statusCode(),reply.body());
+        return reply.body();
+    }
+
+    private org.openapitools.client.model.Run execute(Fixture f, UUID key) throws Exception {
+        var oid = UUID.fromString(org);
+        var saved = new DesignResourceApi(api("administrators")).saveDraft(f.subject,f.ws,f.ns,oid,
+                new SaveInput().sample(CSV),tag(f.revision));
+        var pipeline = UUID.fromString(saved.getSubject().substring("pipeline:".length()));
+        var jobs = new RunResourceApi(api("smoke-operators"));
+        var run = jobs.submitExecution(f.ns,oid,new ExecutionInput().pipelineId(pipeline).version(1).submissionKey(key));
+        return terminal(jobs,run.getId(),f.ns,oid);
+    }
+
+    @Test @Order(21) void historySmoke() throws Exception {
+        var f = fixture("History filters");
+        var preview = postJson(f.ns,f.workspace()+"/previews",Map.of("subject",f.subject,"revision",f.revision,"sample",CSV));
+        assertEquals(200,preview.statusCode(),preview.body());
+        var run = execute(f,UUID.randomUUID());
+        String filter = "?pipelineId=" + run.getPipelineId() + "&status=COMPLETED";
+        assertEquals(0,json.readTree(history(f.ns,"?status=FAILED",200)).size());
+        assertEquals(0,json.readTree(history(f.ns,"?pipelineId=" + UUID.randomUUID(),200)).size());
+        var page = json.readTree(history(f.ns,filter,200));
+        assertEquals(1,page.size());
+        assertEquals("Quotes",page.get(0).path("pipelineName").asText());
+        String time = page.get(0).path("submittedAt").asText();
+        assertEquals(1,json.readTree(history(f.ns,filter+"&from="+time,200)).size());
+        assertEquals(0,json.readTree(history(f.ns,filter+"&to="+time,200)).size());
+        assertEquals(0,json.readTree(history(f.ns,filter+"&before="+run.getId(),200)).size());
+        for (String query : List.of("status=UNKNOWN","from=bad","from="+time+"&to="+time,"before="+UUID.randomUUID()))
+            history(f.ns,"?"+query,422);
+        var previewId = json.readTree(preview.body()).path("id").asText();
+        assertEquals(409,postJson(f.ns,"/runs/"+previewId+"/repeat",Map.of("submissionKey",UUID.randomUUID())).statusCode());
+        assertFalse(history(f.ns,"",200).contains("sample-"));
+    }
+
+    @Test @Order(22) void repeatSmoke() throws Exception {
+        var f = fixture("Repeat run");
+        var key = UUID.randomUUID();
+        var run = execute(f,key);
+        // Advance the live definition before repeating. A repeat must still resolve version one.
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        String subject = "pipeline:" + run.getPipelineId();
+        var current = design.readDraft(subject,f.ws,f.ns,oid);
+        var inputV2 = new DraftInput().baseVersion(1).design(current.getDesign().description("Second version"));
+        var updated = design.applyDraft(subject,f.ws,f.ns,oid,inputV2,tag(current.getRevision()));
+        assertEquals(2,design.saveDraft(subject,f.ws,f.ns,oid,new SaveInput().sample(CSV),tag(updated.getRevision())).getBaseVersion());
+        String path = "/runs/" + run.getId() + "/repeat";
+        var input = Map.of("submissionKey",UUID.randomUUID());
+        var reply = request(f.ns,path,input,"smoke-operators",null);
+        assertEquals(202,reply.statusCode(),reply.body());
+        var repeated = json.readTree(reply.body());
+        assertEquals(run.getId().toString(),repeated.path("repeatOf").asText());
+        assertEquals(run.getPipelineId().toString(),repeated.path("pipelineId").asText());
+        assertEquals(1,repeated.path("pipelineVersion").asInt());
+        var id = UUID.fromString(repeated.path("id").asText());
+        assertNotEquals(run.getId(),id);
+        assertTrue(reply.headers().firstValue("Location").orElseThrow().endsWith("/runs/" + id));
+        assertEquals("COMMITTED",terminal(new RunResourceApi(api("smoke-operators")),id,f.ns,UUID.fromString(org)).getDestination());
+        assertEquals(LIVE,Files.readString(f.dir.resolve(id+".csv")));
+        assertEquals(id.toString(),json.readTree(request(f.ns,path,input,"smoke-operators",null).body()).path("id").asText());
+        assertEquals(409,request(f.ns,path,Map.of("submissionKey",key),"smoke-operators",null).statusCode());
+        assertEquals(403,request(f.ns,path,input,"smoke-editors",null).statusCode());
+        assertEquals(404,postJson(fixture("Other history").ns,path,input).statusCode());
+        var records = json.readTree(history(f.ns,"?pipelineId="+run.getPipelineId(),200));
+        int executions = 0;
+        for (var record : records) if ("EXECUTION".equals(record.path("mode").asText())) executions++;
+        assertEquals(2,executions);
+        try (var db = postgres.createConnection(""); var insert = db.prepareStatement("""
+                insert into run_record(id,org,ns,mode,actor,submission,pipeline_id,pipeline_version,
+                    reader_id,reader_version,status,claim,lease_until)
+                select ?,org,ns,mode,actor,gen_random_uuid(),pipeline_id,pipeline_version,
+                    reader_id,reader_version,'RUNNING',gen_random_uuid(),now()+interval '1 minute'
+                from run_record where id=?
+                """)) {
+            var active = UUID.randomUUID();
+            insert.setObject(1,active);
+            insert.setObject(2,run.getId());
+            assertEquals(1,insert.executeUpdate());
+            assertEquals(409,postJson(f.ns,"/runs/"+active+"/repeat",Map.of("submissionKey",UUID.randomUUID())).statusCode());
+        }
+        var original = json.readTree(history(f.ns,"/"+run.getId(),200));
+        assertTrue(original.path("repeatOf").isNull());
+        assertEquals(1,original.path("pipelineVersion").asInt());
+    }
+
+    @Test @Order(23) void previewLimitSmoke() throws Exception {
+        var f = fixture("Preview limits");
+        var input = new HashMap<String,Object>(Map.of("subject",f.subject,"revision",f.revision,"sample",CSV));
+        for (int limit : List.of(2,12,1000,0,-1,1001)) {
+            input.put("limit",limit);
+            var reply = postJson(f.ns,f.workspace()+"/previews",input);
+            if (limit < 1 || limit > 1000) assertEquals(422,reply.statusCode(),reply.body());
+            else {
+                assertEquals(200,reply.statusCode(),reply.body());
+                var sample = json.readTree(reply.body()).path("sample");
+                assertEquals(limit,sample.path("limit").asInt());
+                assertEquals(Math.min(limit,12),sample.path("rows").size());
+                assertEquals(limit<12,sample.path("limitReached").asBoolean());
+            }
+        }
+        assertEquals(422,postJson(f.ns,f.workspace()+"/preview-events",input).statusCode());
+        assertEquals(3,json.readTree(history(f.ns,"",200)).size());
+    }
+
+    @Test @Order(24) void sampleSmoke() throws Exception {
+        var f = fixture("Sample session");
+        String root = f.workspace();
+        var input = new HashMap<String,Object>(Map.of("subject",f.subject,"revision",f.revision,"sample",CSV));
+        var accepted = postJson(f.ns,root+"/samples",input);
+        assertEquals(201,accepted.statusCode(),accepted.body());
+        assertFalse(accepted.body().contains("sample-"));
+        var set = accepted.headers().firstValue("Set-Cookie").orElseThrow();
+        assertTrue(set.contains("HttpOnly") && set.contains("SameSite=Strict"),set);
+        String cookie = set.split(";")[0];
+        input.put("sample","id,name\nbad\n");
+        assertEquals(422,request(f.ns,root+"/samples",input,"administrators",cookie).statusCode());
+        input.remove("sample");
+        input.put("sampleId",json.readTree(accepted.body()).path("id").asText());
+        input.put("limit",2);
+        assertEquals(404,postJson(f.ns,root+"/previews",input).statusCode());
+        var second = postJson(f.ns,root+"/samples",Map.of("subject",f.subject,"revision",f.revision,"sample",LIVE));
+        assertEquals(201,second.statusCode(),second.body());
+        String foreign = second.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+        assertEquals(404,request(f.ns,root+"/previews",input,"administrators",foreign).statusCode());
+        var preview = request(f.ns,root+"/previews",input,"administrators",cookie);
+        assertEquals(200,preview.statusCode(),preview.body());
+        assertEquals(2,json.readTree(preview.body()).path("sample").path("rows").size());
+        var stream = request(f.ns,root+"/preview-events",input,"administrators",cookie);
+        assertEquals(200,stream.statusCode(),stream.body());
+        assertTrue(stream.body().contains("sample-1") && stream.body().contains("\"limit\":2"),stream.body());
+        input.put("limit",0);
+        assertEquals(422,request(f.ns,root+"/preview-events",input,"administrators",cookie).statusCode());
+        input.put("limit",2);
+        input.put("sample",CSV);
+        assertEquals(422,request(f.ns,root+"/previews",input,"administrators",cookie).statusCode());
+        input.remove("sample");
+        input.put("revision",f.revision+1);
+        assertEquals(412,request(f.ns,root+"/previews",input,"administrators",cookie).statusCode());
+        input.put("revision",f.revision);
+        assertEquals(204,request(f.ns,root+"/samples",Method.DELETE,"administrators",cookie).statusCode());
+        assertEquals(404,request(f.ns,root+"/previews",input,"administrators",cookie).statusCode());
+        assertFalse(history(f.ns,"",200).contains("sample-"));
+        try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
+    }
+
+    @Test @Order(25) void retentionSmoke() throws Exception {
+        var f = fixture("Retention");
+        var run = execute(f,UUID.randomUUID());
+        var other = fixture("Separate retention");
+        var input = Map.of("subject",other.subject,"revision",other.revision,"sample",CSV);
+        assertEquals(200,postJson(other.ns,other.workspace()+"/previews",input).statusCode());
+        var jobs = new RunResourceApi(api("smoke-operators"));
+        var oid = UUID.fromString(org);
+        var pipeline = run.getPipelineId();
+        assertEquals(2,json.readTree(history(f.ns,"",200)).size());
+        try (var db = postgres.createConnection("");
+             var configure = db.prepareStatement("insert into run_retention(ns,mode,keep_count,max_age) values " +
+                     "(?,'PREVIEW',null,interval '1 day'),(?,'EXECUTION',1,null)");
+             var age = db.prepareStatement("update run_record set ended_at=now()-interval '2 days' where ns=? and mode='PREVIEW'");
+             var purge = db.prepareStatement("select purge_expired_runs(?)")) {
+            age.setObject(1,f.ns);
+            assertEquals(1,age.executeUpdate());
+            configure.setObject(1,f.ns);
+            configure.setObject(2,f.ns);
+            configure.executeUpdate();
+            purge.setObject(1,f.ns);
+            try (var result = purge.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals(1,result.getInt(1));
+            }
+            assertEquals(run.getId().toString(),json.readTree(history(f.ns,"",200)).get(0).path("id").asText());
+            var next = jobs.submitExecution(f.ns,oid,new ExecutionInput().pipelineId(pipeline).version(1).submissionKey(UUID.randomUUID()));
+            assertEquals("COMMITTED",terminal(jobs,next.getId(),f.ns,oid).getDestination());
+            var retained = json.readTree(history(f.ns,"",200));
+            assertEquals(1,retained.size());
+            assertEquals(next.getId().toString(),retained.get(0).path("id").asText());
+            assertEquals(1,json.readTree(history(other.ns,"",200)).size());
+            assertEquals(LIVE,Files.readString(f.dir.resolve(run.getId()+".csv")));
+            try (var rows = db.prepareStatement("""
+                    insert into run_record(id,org,ns,mode,actor,reader_id,reader_version,draft_revision,status,ended_at)
+                    select gen_random_uuid(),org,ns,'PREVIEW',actor,reader_id,reader_version,1,'COMPLETED',now()-interval '3 days'
+                    from run_record cross join generate_series(1,101) where id=?
+                    """)) {
+                // Simulate an existing backlog before a host enables retention.
+                try (var policy = db.prepareStatement("delete from run_retention where ns=?")) {
+                    policy.setObject(1,f.ns);
+                    policy.executeUpdate();
+                }
+                rows.setObject(1,next.getId());
+                assertEquals(101,rows.executeUpdate());
+                configure.executeUpdate();
+                for (int expected : List.of(100,1,0)) {
+                    try (var result = purge.executeQuery()) {
+                        assertTrue(result.next());
+                        assertEquals(expected,result.getInt(1));
+                    }
+                }
+            }
+        }
+    }
+
     @Test @Order(12) void stageFormsParametersAndRelationships() throws Exception {
         var oid = UUID.fromString(org);
         var admin = new AdministrationResourceApi(api("administrators"));
@@ -1108,7 +1471,10 @@ class PackagedWorkbenchIT {
             assertEquals(written.getForm(),outline.getForm());
             assertEquals(List.of("Trades","Desks","Recent"),outline.getDatasets().stream().map(d -> d.getAlias()).toList());
             assertEquals(List.of("desk","traded","office"),outline.getResult().stream().map(f -> f.getName()).toList());
-            assertNull(design.outlineStage(nid,oid,location.position(0)).getForm());
+            var sqlOutline = design.outlineStage(nid,oid,location.position(0));
+            assertNull(sqlOutline.getForm());
+            recipe.getBindings().getFirst().displayName("Trade dates");
+            recipe.getStages().getFirst().expectedSchema(sqlOutline.getResult()).displayName("Recent trades");
             rejected(403, () -> new DesignResourceApi(api("viewers")).outlineStage(nid,oid,location));
 
             String subject = "new:" + UUID.randomUUID();
@@ -1127,6 +1493,21 @@ class PackagedWorkbenchIT {
             var done = terminal(jobs,run,nid,oid);
             assertEquals("COMMITTED",done.getDestination(),done.getIssue());
             assertEquals("desk,traded,office\nB,2026-01-02,South\nB,2026-01-03,South\n",Files.readString(dir.resolve(run + ".csv")));
+            var detail = request(nid,"/runs/"+run,null,"administrators",null);
+            var metrics = json.readTree(detail.body());
+            assertEquals(2,metrics.path("stageRows").path("Named").asInt(),detail.body());
+            var counts = metrics.path("joins").get(0);
+            assertEquals("Named",counts.path("stage").asText());
+            assertEquals(2,counts.path("leftRecords").asInt());
+            assertEquals(1,counts.path("rightUnmatched").asInt());
+            assertFalse(detail.body().contains("South"));
+            var since = new org.openapitools.client.model.RunParameter().stage("Recent").name("since").value("bad-date");
+            var override = new ExecutionInput().pipelineId(pipeline).submissionKey(UUID.randomUUID()).version(1).addParametersItem(since);
+            rejected(422, () -> jobs.submitExecution(nid,oid,override));
+            since.value("2026-01-03");
+            var filtered = terminal(jobs,jobs.submitExecution(nid,oid,override).getId(),nid,oid);
+            assertEquals("COMMITTED",filtered.getDestination(),filtered.getIssue());
+            assertEquals("desk,traded,office\nB,2026-01-03,South\n",Files.readString(dir.resolve(filtered.getId() + ".csv")));
             Files.writeString(dir.resolve("reader-" + desks + ".csv"),deskRows + "B,West\n");
             var stopped = terminal(jobs,jobs.submitExecution(nid,oid,new ExecutionInput().pipelineId(pipeline)
                     .submissionKey(UUID.randomUUID()).version(1)).getId(),nid,oid);
@@ -1139,6 +1520,8 @@ class PackagedWorkbenchIT {
                     .bundle(design.exportBundle(pipeline,1,nid,oid))).getImported();
             var copy = design.loadVersion(ids.get(pipeline.toString()),1,other,oid).getRecipe().getStages();
             assertEquals(recipe.getStages().getFirst().getParameters(),copy.getFirst().getParameters());
+            assertEquals(sqlOutline.getResult(),copy.getFirst().getExpectedSchema());
+            assertEquals("Recent trades",copy.getFirst().getDisplayName());
             assertEquals(recipe.getStages().get(1).getRelationship(),copy.get(1).getRelationship());
         }
     }

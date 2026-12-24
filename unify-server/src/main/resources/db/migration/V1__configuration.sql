@@ -1,7 +1,10 @@
+-- Refuse unsupported servers before creating application objects.
 do $$
+declare
+    major_version integer := current_setting('server_version_num')::integer / 10000;
 begin
-    if current_setting('server_version_num')::integer / 10000 <> 19 then
-        raise exception 'Unify requires PostgreSQL 19';
+    if major_version <> 18 then
+        raise exception 'Unify requires PostgreSQL 18, found PostgreSQL %', major_version;
     end if;
 end $$;
 
@@ -135,6 +138,7 @@ create table draft (
     dirty boolean not null,
     updated_by text not null,
     updated_at timestamptz not null default current_timestamp,
+    recipe jsonb,
     primary key (ws,ns,subject),
     foreign key (org,ws) references workspace(org,id),
     foreign key (org,ns) references namespace(org,id),
@@ -157,3 +161,97 @@ create table workspace_preference (
     foreign key (org,ws) references workspace(org,id) on delete cascade,
     foreign key (org,ns) references namespace(org,id) on delete cascade
 );
+
+create table run_record (
+    id uuid primary key,
+    org uuid not null,
+    ns uuid not null,
+    mode text not null check (mode in ('PREVIEW','EXECUTION')),
+    actor text not null,
+    actor_groups text[] not null default '{}',
+    submission uuid,
+    pipeline_id uuid,
+    pipeline_version integer,
+    pipeline_name text,
+    repeat_of uuid,
+    stage_rows jsonb not null default '{}',
+    join_counts jsonb not null default '[]',
+    reader_id uuid not null,
+    reader_version integer not null,
+    draft_revision bigint,
+    status text not null check (status in ('QUEUED','RUNNING','CANCELLED','FAILED','COMPLETED','ABANDONED')),
+    destination text not null default 'NOT_STARTED'
+        check (destination in ('NOT_STARTED','COMMITTED','UNKNOWN')),
+    engine text not null default 'SQLite' constraint known_engine check (engine in ('SQLite','DuckDB')),
+    engine_version text,
+    records_read integer not null default 0,
+    records_written integer not null default 0,
+    rejected integer not null default 0,
+    issue text,
+    submitted_at timestamptz not null default clock_timestamp(),
+    started_at timestamptz,
+    ended_at timestamptz,
+    cancel_requested boolean not null default false,
+    publishing boolean not null default false,
+    claim uuid,
+    lease_until timestamptz,
+    skipped integer not null default 0 check (skipped >= 0),
+    output_format text not null default 'CSV',
+    replaces boolean not null default false,
+    phase text,
+    -- A null output name keeps the run identifier or the default file name.
+    output_name text,
+    -- Claim or cancellation clears the values. The digest remains for retries.
+    queued_parameters text,
+    parameter_digest bytea not null default sha256(convert_to('[]', 'UTF8')),
+    foreign key (org,ns) references namespace(org,id),
+    foreign key (ns,pipeline_id,pipeline_version) references definition_version,
+    foreign key (ns,reader_id,reader_version) references definition_version,
+    unique (ns,actor,submission),
+    check ((mode='PREVIEW' and submission is null and draft_revision is not null)
+        or (mode='EXECUTION' and submission is not null and pipeline_id is not null and pipeline_version is not null))
+);
+create index run_history on run_record(ns,submitted_at desc,id desc);
+create index run_pipeline_history on run_record(ns,pipeline_id,submitted_at desc,id desc);
+create index run_queue on run_record(submitted_at,id) where status='QUEUED';
+create index run_leases on run_record(lease_until) where status='RUNNING';
+
+-- Retention is opt-in per namespace and mode. Unconfigured history stays intact.
+create table run_retention (
+    ns uuid not null references namespace on delete cascade,
+    mode text not null check (mode in ('PREVIEW','EXECUTION')),
+    keep_count integer check (keep_count > 0),
+    max_age interval check (max_age > interval '0'),
+    primary key (ns,mode),
+    check (num_nonnulls(keep_count,max_age) = 1)
+);
+create index run_completed on run_record(ns,mode,ended_at desc,id desc) where ended_at is not null;
+
+-- The host may also call this between writes. Active jobs and published files are never purged.
+create function purge_expired_runs(target_ns uuid) returns integer language plpgsql as $$
+declare
+    policy run_retention%rowtype;
+    removed integer;
+    total integer := 0;
+begin
+    for policy in select * from run_retention where ns=target_ns order by mode loop
+        delete from run_record where ns=target_ns and id in (
+            select id from run_record
+            where ns=target_ns and mode=policy.mode and ended_at is not null
+              and (policy.max_age is null or ended_at < now() - policy.max_age)
+            order by ended_at desc,id desc
+            limit (100 - total) offset coalesce(policy.keep_count,0)
+        );
+        get diagnostics removed = row_count;
+        total := total + removed;
+    end loop;
+    return total;
+end $$;
+
+create function maintain_run_history() returns trigger language plpgsql as $$
+begin
+    perform purge_expired_runs(new.ns);
+    return null;
+end $$;
+create trigger run_retention_on_completion after insert or update of ended_at on run_record
+    for each row when (new.ended_at is not null) execute function maintain_run_history();

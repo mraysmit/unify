@@ -18,6 +18,10 @@ public record PostgresConfiguration(DataSource dataSource) implements Configurat
         var system = new Actor(new HostContext.Principal("system:bootstrap", "Bootstrap"), Set.of());
         transaction(system, Lock.ADMIN, null, session -> {
             var sql = (PgSession) session;
+            // The baseline checks fresh databases. A server upgrade can change the major version later.
+            int major = sql.first("show server_version_num", row -> row.getInt(1) / 10000);
+            if (major != 18)
+                throw new IllegalStateException("Unify requires PostgreSQL 18, found PostgreSQL " + major);
             if (!sql.exists("select 1 from organisation")) {
                 Administration.install(session, org, "Unify", "", ns, group);
             }
