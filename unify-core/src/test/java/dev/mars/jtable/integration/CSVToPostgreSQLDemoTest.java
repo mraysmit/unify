@@ -62,6 +62,7 @@ class CSVToPostgreSQLDemoTest {
             var db = new DbConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
             assertTrue(db.connect());
             try {
+                assertEquals(18, ((Connection) db.getRawConnection()).getMetaData().getDatabaseMajorVersion());
                 var processor = new PostgreSQLProcessor();
                 var destination = mapping(postgres.getJdbcUrl()).setOption("tableName", "people")
                         .setOption("createTable", true);

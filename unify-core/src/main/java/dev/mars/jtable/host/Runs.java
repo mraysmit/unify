@@ -5,6 +5,9 @@ import dev.mars.jtable.host.Configuration.*;
 import dev.mars.jtable.host.ConfigurationStore.Session;
 import dev.mars.jtable.pipeline.execution.CsvPipeline;
 
+import dev.mars.jtable.pipeline.execution.Diagnostics.JoinCounts;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 import static dev.mars.jtable.host.AccessPolicy.Action.*;
@@ -17,40 +20,63 @@ public record Runs(Configuration service) {
                       int readerVersion, Long draftRevision, String actor, String status, boolean cancelRequested,
                       String destination, String engine, String engineVersion, int recordsRead, int recordsWritten,
                       int rejected, String issue, String submittedAt, String startedAt, String endedAt, int skipped,
-                      String outputFormat, boolean replaces, String phase, String outputName) {}
-    public record Claim(Scope scope, Actor actor, Run run, UUID token) {}
+                      String outputFormat, boolean replaces, String phase, String outputName, String pipelineName,
+                      UUID repeatOf, Map<String,Long> stageRows, List<JoinCounts> joins) {}
+    public record Filter(UUID pipelineId, String status, Instant from, Instant to) {}
+    public record Claim(Scope scope, Actor actor, Run run, UUID token, List<RunParameter> parameters) {}
     public record Preview(UUID id, CsvPipeline.Sample sample) {}
 
     public Result<Preview> preview(Scope scope, String subject, long revision, String sample) {
-        return preview(scope, subject, revision, sample, null, null);
+        return preview(scope, subject, revision, sample, null, null, null);
     }
 
     public Result<Preview> preview(Scope scope, String subject, long revision, String sample, String target,
-                                   dev.mars.jtable.pipeline.execution.Progress progress) {
+                                   dev.mars.jtable.pipeline.execution.Progress progress, Integer limit) {
+        return previewDraft(scope, subject, revision, limit).then(draft -> process(scope, draft, sample, target, progress, limit));
+    }
+
+    public Result<Draft> previewDraft(Scope scope, String subject, long revision, Integer limit) {
+        if (limit != null && (limit < 1 || limit > CsvPipeline.MAX_PREVIEW_ROWS)) return invalid("limit");
         if (scope.ws() == null || subject == null) return invalid("draft");
         return service.designs().draft(scope, subject).then(draft -> {
             if (draft.revision() != revision) return stale(draft.revision());
             if (revision < 1 || draft.design().readerId() == null) return invalid("reader");
             if (service.pipeline() == null) return Result.unavailable("CSV processor unavailable");
-            long start = System.nanoTime();
-            var recipe = draft.design().recipe();
-            if (target != null && (recipe == null || recipe.bindings().stream().noneMatch(b -> b.alias().equals(target))
-                    && recipe.stages().stream().noneMatch(s -> s.name().equals(target)))) return invalid("stage");
-            var outcome = service.pipeline().preview(sample, recipe, progress, target);
-            // Recheck access and the exact revision after processing. Only metadata enters the transaction.
-            Result<Run> recorded = service.check(scope, SAVE, DESIGN, (tx, policy) -> {
-                var current = tx.draft(scope, subject);
-                if (current == null) return missing();
-                if (current.revision() != revision) return stale(current.revision());
-                var reader = tx.summary(scope.ns(), draft.design().readerId());
-                if (reader == null || reader.retired() || reader.kind() != READER_PROVIDER) return invalid("reader");
-                if (!Plans.valid(tx, scope, draft.design())) return invalid("recipe");
-                return Result.ok(tx.recordPreview(scope, service.actor().id(), draft,
-                        (System.nanoTime() - start) / 1_000_000, RunStore.Metrics.of(outcome)));
-            });
-            return recorded.then(run -> outcome.preview() == null ? previewFailure(outcome)
-                    : Result.ok(new Preview(run.id(), outcome.preview())));
+            return Result.ok(draft);
         });
+    }
+
+    public Result<Draft> validateSample(Scope scope, String subject, long revision, String sample) {
+        return previewDraft(scope, subject, revision, null).then(draft -> {
+            var checked = service.pipeline().preview(sample, draft.design().recipe(), null, null, CsvPipeline.MAX_PREVIEW_ROWS);
+            if (checked.preview() == null) return previewFailure(checked);
+            return previewDraft(scope, subject, revision, null);
+        });
+    }
+
+    private Result<Preview> process(Scope scope, Draft draft, String sample, String target,
+                                    dev.mars.jtable.pipeline.execution.Progress progress, Integer limit) {
+        String subject = draft.subject();
+        long revision = draft.revision();
+        long start = System.nanoTime();
+        var recipe = draft.design().recipe();
+        if (target != null && (recipe == null || recipe.bindings().stream().noneMatch(b -> b.alias().equals(target))
+                && recipe.stages().stream().noneMatch(s -> s.name().equals(target)))) return invalid("stage");
+        var outcome = service.pipeline().preview(sample, recipe, progress, target,
+                limit == null ? CsvPipeline.PREVIEW_ROWS : limit);
+        // Recheck access and the exact revision after processing. Only metadata enters the transaction.
+        Result<Run> recorded = service.check(scope, SAVE, DESIGN, (tx, policy) -> {
+            var current = tx.draft(scope, subject);
+            if (current == null) return missing();
+            if (current.revision() != revision) return stale(current.revision());
+            var reader = tx.summary(scope.ns(), draft.design().readerId());
+            if (reader == null || reader.retired() || reader.kind() != READER_PROVIDER) return invalid("reader");
+            if (!Plans.valid(tx, scope, draft.design())) return invalid("recipe");
+            return Result.ok(tx.recordPreview(scope, service.actor().id(), draft,
+                    (System.nanoTime() - start) / 1_000_000, RunStore.Metrics.of(outcome)));
+        });
+        return recorded.then(run -> outcome.preview() == null ? previewFailure(outcome)
+                : Result.ok(new Preview(run.id(), outcome.preview())));
     }
 
     /** The location is the source or stage that stopped the preview. */
@@ -73,14 +99,42 @@ public record Runs(Configuration service) {
     }
 
     public Result<Run> submit(Scope scope, UUID key, UUID id, int version) {
+        return submit(scope, key, id, version, List.of());
+    }
+
+    public Result<Run> submit(Scope scope, UUID key, UUID id, int version, List<RunParameter> supplied) {
+        return service.check(scope, EXECUTE, DESIGN, (tx, policy) ->
+                enqueue(tx, scope, key, id, version, supplied, null));
+    }
+
+    public Result<Run> repeat(Scope scope, UUID original, UUID key, List<RunParameter> supplied) {
         return service.check(scope, EXECUTE, DESIGN, (tx, policy) -> {
-            if (key == null || id == null || version < 1) return invalid("execution");
-            var existing = tx.submitted(scope.ns(), service.actor().id(), key);
-            if (existing != null) {
-                return existing.pipelineId().equals(id) && existing.pipelineVersion() == version
-                        ? Result.ok(existing) : Result.conflict("submission-key-reused", null);
+            var run = tx.run(scope.ns(), original);
+            if (run == null) return missing();
+            if (!"EXECUTION".equals(run.mode()) || run.endedAt() == null)
+                return Result.conflict("not-repeatable", null);
+            return enqueue(tx, scope, key, run.pipelineId(), run.pipelineVersion(), supplied, original);
+        });
+    }
+
+    private Result<Run> enqueue(Session tx, Scope scope, UUID key, UUID id, int version,
+                                List<RunParameter> supplied, UUID repeatOf) {
+        if (key == null || id == null || version < 1) return invalid("execution");
+        List<RunParameter> parameters;
+        try { parameters = RunParameter.ordered(supplied); }
+        catch (IllegalArgumentException error) { return invalid("parameters"); }
+        var existing = tx.submitted(scope.ns(), service.actor().id(), key, parameters);
+        if (existing != null) {
+            return Objects.equals(existing.run().repeatOf(), repeatOf) && existing.sameParameters()
+                    && existing.run().pipelineId().equals(id) && existing.run().pipelineVersion() == version
+                    ? Result.ok(existing.run()) : Result.conflict("submission-key-reused", null);
+        }
+        return resolve(tx, scope, id, version).then(pin -> {
+            try { RunParameter.apply(pin.recipe(), parameters); }
+            catch (IllegalArgumentException error) {
+                return Result.invalid("invalid-parameter", "parameters", error.getMessage());
             }
-            return resolve(tx, scope, id, version).map(pin -> tx.enqueue(scope, service.actor(), key, pin));
+            return Result.ok(tx.enqueue(scope, service.actor(), key, pin, parameters, repeatOf));
         });
     }
 
@@ -107,11 +161,20 @@ public record Runs(Configuration service) {
         });
     }
 
-    public Result<List<Run>> history(Scope scope, int limit, UUID before) {
+    public Result<List<Run>> history(Scope scope, int limit, UUID before, UUID pipelineId,
+                                     String status, String from, String to) {
         return service.check(scope, VIEW_HISTORY, READ, (tx, policy) -> {
             if (limit < 1 || limit > 100) return invalid("limit");
             if (before != null && tx.run(scope.ns(), before) == null) return invalid("before");
-            return Result.ok(tx.history(scope.ns(), limit, before));
+            if (status != null && !Set.of("QUEUED","RUNNING","CANCELLED","FAILED","COMPLETED","ABANDONED").contains(status))
+                return invalid("status");
+            Instant start, end;
+            try { start = from == null ? null : Instant.parse(from); }
+            catch (DateTimeParseException e) { return invalid("from"); }
+            try { end = to == null ? null : Instant.parse(to); }
+            catch (DateTimeParseException e) { return invalid("to"); }
+            if (start != null && end != null && !start.isBefore(end)) return invalid("to");
+            return Result.ok(tx.history(scope.ns(), limit, before, new Filter(pipelineId, status, start, end)));
         });
     }
 

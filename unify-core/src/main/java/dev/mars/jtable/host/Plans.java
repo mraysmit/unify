@@ -81,6 +81,7 @@ public record Plans(Configuration service) {
         var query = source.stages().get(index);
         return query.statement().equals(step.statement()) && query.inputs().equals(step.inputs())
                 && query.parameters().equals(step.parameters())
+                && query.expectedSchema().equals(step.expectedSchema())
                 && contracts(source).equals(contracts(recipe)) && index == recipe.stages().indexOf(step)
                 && source.stages().subList(0,index).equals(recipe.stages().subList(0,index));
     }

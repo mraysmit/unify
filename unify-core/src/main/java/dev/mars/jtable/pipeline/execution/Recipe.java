@@ -7,7 +7,7 @@ import dev.mars.jtable.io.common.stream.Connector;
 
 import java.util.*;
 
-/** A versioned definition contains only typed contracts and statements. Values belong to the operation. */
+/** A versioned definition holds contracts, statements and non-secret defaults. */
 public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, Connector output,
                      @JsonInclude(JsonInclude.Include.NON_NULL) ConnectionPin outputConnection) {
     public Recipe(String engine, List<Binding> bindings, List<Stage> stages, Connector output) {
@@ -44,14 +44,18 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
             if (name == null || name.isBlank() || name.length() > 100 || type == null || value != null && value.length() > 4096)
                 throw new IllegalArgumentException("Invalid parameter");
         }
-        Object argument() {
+        public Object argument() {
             return value == null ? null : ValueNormalizer.fromText(value, ColumnDefinition.nullable(name, type));
         }
     }
     /** What the author expects of the keys in a join. A repeated key on a "one" side fails the stage. */
     public enum Relationship { ONE_TO_ONE, ONE_TO_MANY, MANY_TO_ONE }
     public record Binding(String alias, UUID providerId, int version, List<Field> fields, Connector source,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) ConnectionPin connection) {
+                          @JsonInclude(JsonInclude.Include.NON_NULL) ConnectionPin connection,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String displayName) {
+        public Binding(String alias, UUID providerId, int version, List<Field> fields, Connector source, ConnectionPin connection) {
+            this(alias, providerId, version, fields, source, connection, null);
+        }
         public Binding(String alias, UUID providerId, int version, List<Field> fields, Connector source) {
             this(alias, providerId, version, fields, source, null);
         }
@@ -66,6 +70,7 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
             if (providerId == null || version < 1 || fields.isEmpty() || fields.size() > 128)
                 throw new IllegalArgumentException("Invalid binding");
             check(alias);
+            checkDisplayName(displayName);
             if (source != null) source.validate(false);
         }
         public TableSchema schema() {
@@ -74,25 +79,34 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
     }
     public record Stage(StageKind kind, String name, List<String> inputs, String statement, boolean rejectInvalid,
                         UUID viewId, Integer viewVersion, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Parameter> parameters,
-                        @JsonInclude(JsonInclude.Include.NON_NULL) Relationship relationship) {
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Relationship relationship,
+                        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Field> expectedSchema,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) String displayName) {
+        public Stage(StageKind kind, String name, List<String> inputs, String statement, boolean rejectInvalid,
+                     UUID viewId, Integer viewVersion, List<Parameter> parameters, Relationship relationship) {
+            this(kind, name, inputs, statement, rejectInvalid, viewId, viewVersion, parameters, relationship, null, null);
+        }
         public Stage(StageKind kind, String name, List<String> inputs, String statement, boolean rejectInvalid,
                      UUID viewId, Integer viewVersion) {
             this(kind, name, inputs, statement, rejectInvalid, viewId, viewVersion, null, null);
         }
         public Stage rewrite(String name, List<String> inputs, String statement) {
-            return new Stage(kind, name, inputs, statement, rejectInvalid, viewId, viewVersion, parameters, relationship);
+            return new Stage(kind, name, inputs, statement, rejectInvalid, viewId, viewVersion, parameters, relationship, expectedSchema, displayName);
         }
         public Stage pinned(UUID view) {
-            return new Stage(kind, name, inputs, statement, rejectInvalid, view, viewVersion, parameters, relationship);
+            return new Stage(kind, name, inputs, statement, rejectInvalid, view, viewVersion, parameters, relationship, expectedSchema, displayName);
         }
         public List<LogicalType> types() { return parameters.stream().map(Parameter::type).toList(); }
         public Stage {
             parameters = parameters == null ? List.of() : List.copyOf(parameters);
+            expectedSchema = expectedSchema == null ? List.of() : List.copyOf(expectedSchema);
             check(name);
+            checkDisplayName(displayName);
             Objects.requireNonNull(kind);
             inputs = List.copyOf(inputs);
             if (inputs.isEmpty() || inputs.size() > 16 || new HashSet<>(inputs).size() != inputs.size()
                     || (rejectInvalid && kind != StageKind.VALIDATION) || parameters.size() > 32
+                    || expectedSchema.size() > 128 || (!expectedSchema.isEmpty() && kind != StageKind.SQL)
                     || (relationship != null && kind != StageKind.JOIN)
                     || (viewId == null) != (viewVersion == null) || (viewId != null && (viewVersion < 1 || kind != StageKind.SQL)))
                 throw new IllegalArgumentException("Invalid stage");
@@ -114,6 +128,10 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
         for (var binding : bindings) if (binding.connection() != null) pins.add(binding.connection().saved());
         if (outputConnection != null) pins.add(outputConnection.saved());
         return List.copyOf(pins);
+    }
+    private static void checkDisplayName(String name) {
+        if (name != null && (name.isBlank() || name.length() > 100 || name.chars().anyMatch(Character::isISOControl)))
+            throw new IllegalArgumentException("Invalid stage name");
     }
     private static void check(String name) {
         if (name == null || !name.matches("[A-Za-z][A-Za-z0-9_]{0,62}")) throw new IllegalArgumentException("Invalid alias");

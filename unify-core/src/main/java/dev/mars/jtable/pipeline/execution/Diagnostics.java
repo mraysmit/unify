@@ -139,21 +139,22 @@ public final class Diagnostics {
         return sources.keySet().stream().filter(found::containsKey).map(alias -> new SourceRecords(alias, List.copyOf(found.get(alias)))).toList();
     }
 
-    /** Adds the counts and warnings of every stage that ran. */
+    /** Executions request counts only. Only a preview collects issue details and traces source rows. */
     void describe(List<JoinCounts> joins, List<PreviewIssue> issues) throws IOException {
         for (var step : steps.values()) {
             var stage = step.stage();
-            for (var match : step.plan().matches(engine, tables, step.arguments(), budget, SHOWN)) {
+            for (var match : step.plan().matches(engine, tables, step.arguments(), budget, issues == null ? 0 : SHOWN)) {
                 var left = match.left();
                 var right = match.right();
                 // An inner join loses records on both sides. The left side is the one that the author started from.
                 boolean lefts = match.keepsLeft() || !match.keepsRight();
                 joins.add(new JoinCounts(stage.name(), name(left), left.records(), left.unmatched(), name(right), right.records(), right.unmatched(),
                         (lefts ? left.unmatched() : 0) + (match.keepsRight() ? right.unmatched() : 0)));
+                if (issues == null) continue;
                 if (left.unmatched() > 0 && lefts) issues.add(unmatched(stage.name(), left, right, match.keepsLeft()));
                 if (right.unmatched() > 0 && match.keepsRight()) issues.add(unmatched(stage.name(), right, left, true));
             }
-            if (stage.kind() == StageKind.VALIDATION && stage.rejectInvalid()) {
+            if (issues != null && stage.kind() == StageKind.VALIDATION && stage.rejectInvalid()) {
                 var input = tables.get(stage.inputs().getFirst());
                 var result = tables.get(stage.name());
                 int count = Math.toIntExact(input.rowCount() - result.rowCount());

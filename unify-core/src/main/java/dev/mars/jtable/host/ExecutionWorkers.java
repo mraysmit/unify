@@ -54,10 +54,11 @@ public final class ExecutionWorkers implements AutoCloseable {
         record Plan(Recipe recipe, java.util.Map<Recipe.ConnectionPin, Endpoint> endpoints) {}
         var resolved = caller.check(job.scope(), EXECUTE, Lock.WORKER, (tx, policy) ->
                 Runs.resolve(tx, job.scope(), job.run().pipelineId(), job.run().pipelineVersion()).map(version ->
-                        new Plan(version.recipe(), Connections.endpoints(tx, job.scope(), version.recipe()))));
+                        new Plan(RunParameter.apply(version.recipe(), job.parameters()),
+                                Connections.endpoints(tx, job.scope(), version.recipe()))));
         if (!resolved.isOk()) {
             store.transaction(SYSTEM, Lock.WORKER, null, tx -> Result.ok(tx.finish(job,
-                    new RunStore.Metrics("FAILED", "NOT_STARTED", 0, 0, 0, "dependency-unavailable", null, 0))));
+                    new RunStore.Metrics("FAILED", "NOT_STARTED", 0, 0, 0, null, "dependency-unavailable", 0, java.util.Map.of(), java.util.List.of()))));
             return;
         }
         var plan = resolved.orElseThrow();

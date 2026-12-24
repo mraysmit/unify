@@ -182,7 +182,7 @@ public final class PortableSql {
                                    long budget, int shown) throws IOException {
             if (traits.joins() == 0) return List.of();
             var names = List.copyOf(inputs.keySet());
-            var renderer = new Renderer(engine, inputs, parameters, names);
+            var renderer = new Renderer(engine, inputs, parameters, shown == 0 ? null : names);
             renderer.render(root);
             var result = new ArrayList<Match>();
             for (var pair : renderer.pairs()) result.add(new Match(pair.type().generatesNullsOnRight(), pair.type().generatesNullsOnLeft(),
@@ -193,14 +193,21 @@ public final class PortableSql {
 
         private static Side side(ExecutionEngine engine, Renderer renderer, List<String> inputs, String a, String side, String b,
                                  String other, String on, long budget, int shown, List<String> names) throws IOException {
-            String temp = UUID.randomUUID().toString();
-            var total = renderer.materialize(temp, RECORD, "SELECT COUNT(*) AS c1,1 AS o FROM (" + side + ") " + a, 1);
-            int records;
-            try (var rows = engine.scan(total, 1)) { records = (Integer) rows.nextBatch().value(0, 0); }
-            finally { engine.drop(temp); }
-            var unmatched = read(engine, renderer, "SELECT " + a + ".o AS c1," + a + ".w AS c2," + a + ".o AS o FROM (" + side + ") " + a
-                    + " LEFT JOIN (" + other + ") " + b + " ON " + on + " WHERE " + b + ".o IS NULL", budget, shown, names);
+            String source = " FROM (" + side + ") " + a;
+            int records = count(engine, renderer, source);
+            String missing = source + " LEFT JOIN (" + other + ") " + b + " ON " + on + " WHERE " + b + ".o IS NULL";
+            // Execution history needs two numbers, so leave the trace column out of the entire query.
+            if (shown == 0) return new Side(inputs, records, count(engine, renderer, missing), List.of());
+            var unmatched = read(engine, renderer, "SELECT " + a + ".o AS c1," + a + ".w AS c2," + a + ".o AS o"
+                    + missing, budget, shown, names);
             return new Side(inputs, records, unmatched.records(), unmatched.first());
+        }
+
+        private static int count(ExecutionEngine engine, Renderer renderer, String from) throws IOException {
+            String temp = UUID.randomUUID().toString();
+            var total = renderer.materialize(temp, RECORD, "SELECT COUNT(*) AS c1,1 AS o" + from, 1);
+            try (var rows = engine.scan(total, 1)) { return (Integer) rows.nextBatch().value(0, 0); }
+            finally { engine.drop(temp); }
         }
 
         private record Read(int records, List<Trace> first) {}

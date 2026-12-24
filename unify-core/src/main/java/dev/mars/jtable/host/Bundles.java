@@ -183,7 +183,7 @@ public record Bundles(Configuration service) {
     private static Recipe remap(Recipe recipe, Map<UUID,UUID> ids) {
         return new Recipe(recipe.engine(),recipe.bindings().stream().map(b ->
                 new Recipe.Binding(b.alias(),ids.get(b.providerId()),b.version(),b.fields(),b.source(),
-                        remap(b.connection(),ids))).toList(),
+                        remap(b.connection(),ids),b.displayName())).toList(),
                 recipe.stages().stream().map(s -> s.viewId() == null ? s : s.pinned(ids.get(s.viewId()))).toList(),
                 recipe.output(),remap(recipe.outputConnection(),ids));
     }

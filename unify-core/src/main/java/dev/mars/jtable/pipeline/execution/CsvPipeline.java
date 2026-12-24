@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 /** Both modes share compilation, loading, typed stages and serialization. Only execution opens a file sink. */
 public final class CsvPipeline {
     public static final int PREVIEW_ROWS = 5;
+    public static final int MAX_PREVIEW_ROWS = 1000;
     public static final int SAMPLE_BYTES = 256 * 1024;
     public static final int MAX_ROWS = 250_000;
     private static final Pattern LOCATION = Pattern.compile("^Line ([0-9]{1,9}):");
@@ -59,7 +60,13 @@ public final class CsvPipeline {
                          List<SourceSample> sources, List<RowOrigin> origins, List<PreviewIssue> issues, List<JoinCounts> joins) {}
     /** {@code issue} is the code that a run keeps. {@code problem} explains the same failure to the author. */
     public record Outcome(String status, String destination, int read, int written, int rejected,
-                          String engineVersion, String issue, Sample preview, int skipped, PreviewIssue problem) {}
+                          String engineVersion, String issue, Sample preview, int skipped, PreviewIssue problem,
+                          Map<String,Long> stageRows, List<JoinCounts> joins) {
+        public Outcome {
+            stageRows = Map.copyOf(stageRows);
+            joins = List.copyOf(joins);
+        }
+    }
 
     public String test(UUID org, UUID ns, UUID provider, String format, boolean get) throws IOException {
         return ports.test(org, ns, provider, format, get);
@@ -83,11 +90,16 @@ public final class CsvPipeline {
     }
 
     public Outcome preview(String sample, Recipe recipe, Progress progress, String target) {
+        return preview(sample, recipe, progress, target, PREVIEW_ROWS);
+    }
+
+    public Outcome preview(String sample, Recipe recipe, Progress progress, String target, int limit) {
+        if (limit < 1 || limit > MAX_PREVIEW_ROWS) throw new IllegalArgumentException("Invalid preview limit");
         if (sample == null || sample.isBlank() || sample.getBytes(StandardCharsets.UTF_8).length > SAMPLE_BYTES) {
             return new Outcome("FAILED", "NOT_STARTED", 0, 0, 0, null, "sample-required-or-too-large", null, 0,
-                    new PreviewIssue(Severity.ERROR, null, "Add sample records first. A sample can hold up to 256 KiB.", List.of()));
+                    new PreviewIssue(Severity.ERROR, null, "Add sample records first. A sample can hold up to 256 KiB.", List.of()), Map.of(), List.of());
         }
-        return new Transfer(null, recipe, progress, target, PREVIEW_ROWS, Map.of()).process(null, null, null, sample);
+        return new Transfer(null, recipe, progress, target, limit, Map.of()).process(null, null, null, sample);
     }
 
     public Outcome execute(UUID org, UUID ns, UUID run, Control control) {
@@ -257,6 +269,7 @@ public final class CsvPipeline {
                     var result = engine.load(current, limited(source, source.schema(), taken));
                     skipped += source.skipped();
                     tables.put(current, result);
+                    counts.put(current, result.rowCount());
                     sources.put(current, taken.sample());
                     completed++;
                     return result;
@@ -370,6 +383,7 @@ public final class CsvPipeline {
         }
 
         Outcome process(UUID org, UUID ns, UUID run, String sample) {
+            var joins = new ArrayList<JoinCounts>();
             var buffer = new StringWriter();
             List<List<String>> rows = new ArrayList<>();
             Connector output = recipe == null || target != null && !target.equals(recipe.stages().getLast().name())
@@ -378,6 +392,13 @@ public final class CsvPipeline {
                 version = engine.version();
                 checkpoint();
                 var dataset = prepare(engine, org, ns, sample);
+                if (!preview && !ran.isEmpty()) {
+                    phase = "diagnostics";
+                    guarded(engine, () -> {
+                        diagnostics(engine).describe(joins, null);
+                        return true;
+                    });
+                }
                 phase = "output";
                 checkpoint();
                 var schema = dataset.schema();
@@ -420,7 +441,6 @@ public final class CsvPipeline {
                 }
                 var origins = new ArrayList<RowOrigin>();
                 var issues = new ArrayList<PreviewIssue>();
-                var joins = new ArrayList<JoinCounts>();
                 if (preview) {
                     phase = "diagnostics";
                     try {
@@ -441,19 +461,19 @@ public final class CsvPipeline {
                         columns, Collections.unmodifiableMap(new LinkedHashMap<>(counts)), output.format(),
                         output.database() ? null : buffer.toString(), skipped, List.copyOf(sources.values()), origins, issues, joins) : null;
                 return new Outcome("COMPLETED", committed ? "COMMITTED" : "NOT_STARTED", read, written,
-                        rejected, version, null, result, skipped, null);
+                        rejected, version, null, result, skipped, null, counts, joins);
             } catch (Cancelled e) {
                 return new Outcome("CANCELLED", uncertain(e) ? "UNKNOWN" : "NOT_STARTED", read, written,
-                        rejected, version, null, null, skipped, null);
+                        rejected, version, null, null, skipped, null, counts, joins);
             } catch (IOException | RuntimeException e) {
                 var line = LOCATION.matcher(Objects.toString(e.getMessage(), ""));
                 boolean malformed = phase.equals("input") && line.find();
                 boolean located = phase.equals("input") && Objects.toString(e.getMessage(), "").matches("Record [0-9]+: invalid input");
                 String issue = located ? e.getMessage().split(":")[0].replace(" ", "-") : malformed ? "csv-line-" + line.group(1) : phase + "-failed";
-                if (committed) return new Outcome("COMPLETED", "COMMITTED", read, written, rejected, version, "cleanup-failed", null, skipped, null);
+                if (committed) return new Outcome("COMPLETED", "COMMITTED", read, written, rejected, version, "cleanup-failed", null, skipped, null, counts, joins);
                 String destination = publishing || uncertain(e) ? "UNKNOWN" : "NOT_STARTED";
                 return new Outcome("FAILED", destination, read, written, malformed || located ? 1 : rejected, version, issue, null, skipped,
-                        problem != null && !phase.equals("deadline") ? problem : new PreviewIssue(Severity.ERROR, current, explain(e, output.format()), List.of()));
+                        problem != null && !phase.equals("deadline") ? problem : new PreviewIssue(Severity.ERROR, current, explain(e, output.format()), List.of()), counts, joins);
             } finally {
                 for (var source : staged.values()) try { source.close(); } catch (IOException ignored) {}
             }

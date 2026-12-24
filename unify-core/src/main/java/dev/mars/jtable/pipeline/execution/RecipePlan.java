@@ -31,7 +31,21 @@ public record RecipePlan(List<Step> steps, List<Column> output, ShapeClass shape
     }
 
     private static PortableSql.Plan query(Stage stage, Map<String, TableSchema> inputs) {
-        try { return PortableSql.compile(inputs, stage.statement(), stage.types()); }
+        try {
+            var plan = PortableSql.compile(inputs, stage.statement(), stage.types());
+            var expected = stage.expectedSchema();
+            var actual = plan.schema();
+            if (!expected.isEmpty() && expected.size() != actual.size())
+                throw new PortableSql.QueryProblem("Expected " + expected.size() + " columns but found " + actual.size());
+            for (int i = 0; i < expected.size(); i++) {
+                var field = expected.get(i);
+                var column = actual.column(i);
+                if (!column.name().equals(field.name()) || column.type() != field.type() || column.nullable() != field.nullable())
+                    throw new PortableSql.QueryProblem("Column " + (i + 1) + " (" + column.name()
+                            + ") does not match the expected name, type or nullability");
+            }
+            return plan;
+        }
         catch (PortableSql.QueryProblem problem) { throw new PortableSql.QueryProblem(stage.name() + ": " + problem.getMessage()); }
     }
 
