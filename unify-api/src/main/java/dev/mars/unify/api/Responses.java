@@ -30,7 +30,8 @@ final class Responses {
             case Result.Conflict(var reason, var current) -> {
                 boolean stale = reason.equals("stale-revision");
                 String message = switch (reason) {
-                    case "submission-key-reused" -> "This submission key was used for a different pipeline version.";
+                    case "submission-key-reused" -> "This submission key was used for a different request.";
+                    case "not-repeatable" -> "Only a finished execution can be repeated.";
                     case "preview-cancelled" -> "The preview was cancelled. The destination is unchanged.";
                     case "cannot-cancel" -> "Publication has begun or the run has already finished.";
                     case "newer-version" -> "A newer version was saved. Reopen or save a copy.";

@@ -26,6 +26,9 @@
           },
           "connection" : {
             "$ref" : "#/components/schemas/ConnectionPin"
+          },
+          "displayName" : {
+            "type" : "string"
           }
         }
       },
@@ -385,6 +388,13 @@
           "version" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "parameters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RunParameter"
+            },
+            "description" : "Non-secret overrides by source or stage alias and parameter name. Omit to use saved defaults. A null value binds SQL NULL."
           }
         }
       },
@@ -761,6 +771,16 @@
           },
           "sample" : {
             "type" : "string"
+          },
+          "limit" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1,
+            "description" : "Per-source and result row cap. Defaults to 5."
+          },
+          "sampleId" : {
+            "$ref" : "#/components/schemas/UUID"
           }
         }
       },
@@ -914,6 +934,20 @@
           },
           "after" : {
             "type" : "string"
+          }
+        }
+      },
+      "RepeatInput" : {
+        "type" : "object",
+        "properties" : {
+          "submissionKey" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "parameters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RunParameter"
+            }
           }
         }
       },
@@ -1160,6 +1194,39 @@
           },
           "outputName" : {
             "type" : "string"
+          },
+          "pipelineName" : {
+            "type" : "string"
+          },
+          "repeatOf" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "stageRows" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          },
+          "joins" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/JoinCounts"
+            }
+          }
+        }
+      },
+      "RunParameter" : {
+        "type" : "object",
+        "properties" : {
+          "stage" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "string"
           }
         }
       },
@@ -1243,6 +1310,33 @@
             "items" : {
               "$ref" : "#/components/schemas/JoinCounts"
             }
+          }
+        }
+      },
+      "SampleHandle" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "SampleInput" : {
+        "type" : "object",
+        "properties" : {
+          "subject" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sample" : {
+            "type" : "string"
           }
         }
       },
@@ -1359,6 +1453,15 @@
           },
           "relationship" : {
             "$ref" : "#/components/schemas/Relationship"
+          },
+          "expectedSchema" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Field"
+            }
+          },
+          "displayName" : {
+            "type" : "string"
           }
         }
       },
@@ -1383,6 +1486,16 @@
             "type" : "string"
           },
           "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "limit" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1,
+            "description" : "Per-source and result row cap. Defaults to 5."
+          },
+          "sampleId" : {
             "$ref" : "#/components/schemas/UUID"
           }
         }
@@ -2474,6 +2587,7 @@
         }
       } ],
       "post" : {
+        "description" : "Run a saved version with typed parameters. Retries must reuse the same key, version and overrides.",
         "operationId" : "submitExecution",
         "requestBody" : {
           "content" : {
@@ -2488,6 +2602,26 @@
         "responses" : {
           "default" : {
             "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Submission key reused for a different request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Invalid pipeline, dependency or parameter",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -3103,6 +3237,7 @@
         }
       } ],
       "get" : {
+        "description" : "Filter by pipeline, status and ISO 8601 submission instants. From is inclusive and to is exclusive.",
         "operationId" : "runHistory",
         "parameters" : [ {
           "name" : "before",
@@ -3111,12 +3246,36 @@
             "$ref" : "#/components/schemas/UUID"
           }
         }, {
+          "name" : "from",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
           "name" : "limit",
           "in" : "query",
           "schema" : {
             "type" : "integer",
             "format" : "int32",
             "default" : 25
+          }
+        }, {
+          "name" : "pipelineId",
+          "in" : "query",
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "schema" : {
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -3313,6 +3472,85 @@
           "bearer" : [ ]
         } ],
         "summary" : "Events",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/runs/{id}/repeat" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "description" : "Submit a terminal execution's pinned version with fresh overrides. Omitted values use the saved defaults.",
+        "operationId" : "repeatRun",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RepeatInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202" : {
+            "description" : "New execution or the same repeat request retried",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Run is not repeatable or submission key is already in use",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Repeat",
         "tags" : [ "Run Resource" ]
       }
     },
@@ -3954,6 +4192,106 @@
           "bearer" : [ ]
         } ],
         "summary" : "Cancel Preview",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/workspaces/{ws}/samples" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "description" : "Validate inline sample text for this draft. Keep the session cookie to use the returned handle.",
+        "operationId" : "supplySample",
+        "parameters" : [ {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SampleInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201" : {
+            "description" : "Accepted in memory for this workspace session",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SampleHandle"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Supply",
+        "tags" : [ "Run Resource" ]
+      },
+      "delete" : {
+        "operationId" : "clearSamples",
+        "parameters" : [ {
+          "name" : "ws",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204" : {
+            "description" : "Discard this caller's samples in this workspace session"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Clear Samples",
         "tags" : [ "Run Resource" ]
       }
     },

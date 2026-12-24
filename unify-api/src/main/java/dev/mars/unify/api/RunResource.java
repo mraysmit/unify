@@ -5,11 +5,15 @@ import dev.mars.jtable.host.Configuration;
 import dev.mars.jtable.host.Configuration.Scope;
 import dev.mars.jtable.host.Runs;
 import dev.mars.jtable.host.Runs.Run;
+import dev.mars.jtable.host.RunParameter;
 import io.quarkus.security.Authenticated;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
 import org.eclipse.microprofile.jwt.JsonWebToken;
@@ -22,6 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @RequestScoped
@@ -37,13 +42,68 @@ public class RunResource {
     @Inject ObjectMapper mapper;
     @Inject JsonWebToken token;
     @Inject RunningPreviews previews;
+    @Inject DesignSamples samples;
+    @Context HttpHeaders headers;
+
+    private String session() {
+        var cookie = headers.getCookies().get(DesignSamples.COOKIE);
+        return cookie == null ? null : cookie.getValue();
+    }
+
     @PathParam("org") UUID org;
     @PathParam("ns") UUID ns;
 
-    public record PreviewInput(String subject, long revision, String sample) {}
-    public record ExecutionInput(UUID submissionKey, UUID pipelineId, int version) {}
+    public record PreviewInput(String subject, long revision, String sample,
+            @Schema(minimum = "1", maximum = "1000", description = "Per-source and result row cap. Defaults to 5.")
+            Integer limit, UUID sampleId) {}
+    public record ExecutionInput(UUID submissionKey, UUID pipelineId, int version,
+            @Schema(description = "Non-secret overrides by source or stage alias and parameter name. Omit to use saved defaults. A null value binds SQL NULL.")
+            List<RunParameter> parameters) {}
 
     private Scope scope() { return new Scope(org, ns, null); }
+
+    public record SampleInput(String subject, long revision, String sample) {}
+    public record SampleHandle(UUID id, long revision) {}
+
+    @POST @Path("workspaces/{ws}/samples")
+    @Operation(operationId = "supplySample", description = "Validate inline sample text for this draft. Keep the session cookie to use the returned handle.")
+    @APIResponse(responseCode = "201", description = "Accepted in memory for this workspace session",
+            content = @Content(schema = @Schema(implementation = SampleHandle.class)))
+    public Response supply(@PathParam("ws") UUID workspace, SampleInput body,
+                           @Context SecurityContext security) {
+        if (body == null) return Problem.response(400, "missing-body", "A request body is required");
+        var scope = new Scope(org, ns, workspace);
+        var service = caller.get();
+        var valid = service.runs().validateSample(scope, body.subject(), body.revision(), body.sample());
+        if (!valid.isOk()) return Responses.send(valid);
+        var owner = new DesignSamples.Owner(scope, service.actor().id(), body.subject(), body.revision());
+        var handle = samples.put(owner, session(), body.sample());
+        String cookie = DesignSamples.COOKIE + "=" + handle.session()
+                + "; Path=/api/v1; HttpOnly; SameSite=Strict" + (security.isSecure() ? "; Secure" : "");
+        return Response.status(201).entity(new SampleHandle(handle.id(), body.revision()))
+                .header("Set-Cookie", cookie).header("Cache-Control", "no-store").build();
+    }
+
+    @DELETE @Path("workspaces/{ws}/samples")
+    @Operation(operationId = "clearSamples")
+    @APIResponse(responseCode = "204", description = "Discard this caller's samples in this workspace session")
+    public Response clearSamples(@PathParam("ws") UUID workspace) {
+        var scope = new Scope(org, ns, workspace);
+        var service = caller.get();
+        samples.clear(scope, service.actor().id(), session());
+        return Response.noContent().build();
+    }
+
+    private Result<String> resolveSample(Configuration service, Scope scope, String subject, long revision,
+                                         String inline, UUID id, Integer limit) {
+        return service.runs().previewDraft(scope, subject, revision, limit).then(draft -> {
+            if (id == null) return Result.ok(inline);
+            if (inline != null) return Result.invalid("invalid-field", "sample", "Choose either sample or sampleId");
+            var owner = new DesignSamples.Owner(scope, service.actor().id(), subject, revision);
+            var sample = samples.get(owner, session(), id);
+            return sample == null ? Result.invalid("not-found", "sampleId", "Sample unavailable") : Result.ok(sample);
+        });
+    }
 
     @POST @Path("workspaces/{ws}/previews")
     @Operation(operationId = "previewCsv")
@@ -51,8 +111,12 @@ public class RunResource {
             content = @Content(schema = @Schema(implementation = Runs.Preview.class)))
     public Response preview(@PathParam("ws") UUID workspace, PreviewInput body) {
         if (body == null) return Problem.response(400, "missing-body", "A request body is required");
-        return Responses.send(caller.get().runs().preview(new Scope(org, ns, workspace),
-                body.subject(), body.revision(), body.sample()));
+        var scope = new Scope(org, ns, workspace);
+        var service = caller.get();
+        var sample = body.sampleId() == null ? Result.ok(body.sample())
+                : resolveSample(service, scope, body.subject(), body.revision(), body.sample(), body.sampleId(), body.limit());
+        return Responses.send(sample.then(text -> service.runs().preview(scope, body.subject(), body.revision(),
+                text, null, null, body.limit())));
     }
 
     public record LessonInput(String csv) {}
@@ -66,7 +130,9 @@ public class RunResource {
     }
 
     /** The caller chooses {@code id}, so that it can cancel the preview before the first event arrives. */
-    public record StagePreview(String subject, long revision, String sample, String target, UUID id) {}
+    public record StagePreview(String subject, long revision, String sample, String target, UUID id,
+            @Schema(minimum = "1", maximum = "1000", description = "Per-source and result row cap. Defaults to 5.")
+            Integer limit, UUID sampleId) {}
 
     /**
      * Previews that this instance is running. A proxy can keep a stream open after its reader has gone, so closing the
@@ -106,8 +172,8 @@ public class RunResource {
         if (body == null) return Problem.response(400, "missing-body", "A request body is required");
         var scope = new Scope(org, ns, workspace);
         var service = caller.get();
-        var draft = service.designs().draft(scope,body.subject());
-        if (!draft.isOk()) return Responses.send(draft);
+        var sample = resolveSample(service, scope, body.subject(), body.revision(), body.sample(), body.sampleId(), body.limit());
+        if (!sample.isOk()) return Responses.send(sample);
         long expiry = token.getExpirationTime();
         var key = new RunningPreviews.Key(scope, service.actor().id(), body.id() == null ? UUID.randomUUID() : body.id());
         StreamingOutput stream = out -> {
@@ -120,7 +186,7 @@ public class RunResource {
                     return;
                 }
                 var task = new java.util.concurrent.FutureTask<>(() -> service.runs().preview(scope,body.subject(),
-                        body.revision(),body.sample(),body.target(),progress));
+                        body.revision(),sample.orElseThrow(),body.target(),progress,body.limit()));
                 try {
                     send(out,"progress",new dev.mars.jtable.pipeline.execution.Progress.Snapshot("starting",null,0,0,0,0,0,0));
                     Thread.startVirtualThread(task);
@@ -158,12 +224,32 @@ public class RunResource {
     }
 
     @POST @Path("executions")
-    @Operation(operationId = "submitExecution")
+    @Operation(operationId = "submitExecution", description = "Run a saved version with typed parameters. Retries must reuse the same key, version and overrides.")
+    @APIResponse(responseCode = "409", description = "Submission key reused for a different request",
+            content = @Content(mediaType = Problem.MEDIA, schema = @Schema(implementation = Problem.class)))
+    @APIResponse(responseCode = "422", description = "Invalid pipeline, dependency or parameter",
+            content = @Content(mediaType = Problem.MEDIA, schema = @Schema(implementation = Problem.class)))
     @APIResponse(responseCode = "202", description = "Durable execution or its original submission",
             content = @Content(schema = @Schema(implementation = Run.class)))
     public Response submit(ExecutionInput body) {
         if (body == null) return Problem.response(400, "missing-body", "A request body is required");
-        var result = caller.get().runs().submit(scope(), body.submissionKey(), body.pipelineId(), body.version());
+        return accepted(caller.get().runs().submit(scope(), body.submissionKey(), body.pipelineId(), body.version(), body.parameters()));
+    }
+
+    public record RepeatInput(UUID submissionKey, List<RunParameter> parameters) {}
+
+    @POST @Path("runs/{id}/repeat")
+    @Operation(operationId = "repeatRun", description = "Submit a terminal execution's pinned version with fresh overrides. Omitted values use the saved defaults.")
+    @APIResponse(responseCode = "202", description = "New execution or the same repeat request retried",
+            content = @Content(schema = @Schema(implementation = Run.class)))
+    @APIResponse(responseCode = "409", description = "Run is not repeatable or submission key is already in use",
+            content = @Content(mediaType = Problem.MEDIA, schema = @Schema(implementation = Problem.class)))
+    public Response repeat(@PathParam("id") UUID id, RepeatInput body) {
+        if (body == null) return Problem.response(400, "missing-body", "A request body is required");
+        return accepted(caller.get().runs().repeat(scope(), id, body.submissionKey(), body.parameters()));
+    }
+
+    private Response accepted(Result<Run> result) {
         if (!result.isOk()) return Responses.send(result);
         var run = result.orElseThrow();
         var location = URI.create("/api/v1/orgs/" + org + "/namespaces/" + ns + "/runs/" + run.id());
@@ -171,11 +257,13 @@ public class RunResource {
     }
 
     @GET @Path("runs")
-    @Operation(operationId = "runHistory")
+    @Operation(operationId = "runHistory", description = "Filter by pipeline, status and ISO 8601 submission instants. From is inclusive and to is exclusive.")
     @APIResponse(responseCode = "200", description = "Namespace history, newest first",
             content = @Content(schema = @Schema(implementation = Run[].class)))
-    public Response history(@QueryParam("limit") @DefaultValue("25") int limit, @QueryParam("before") UUID before) {
-        return Responses.send(caller.get().runs().history(scope(), limit, before));
+    public Response history(@QueryParam("limit") @DefaultValue("25") int limit, @QueryParam("before") UUID before,
+                            @QueryParam("pipelineId") UUID pipelineId, @QueryParam("status") String status,
+                            @QueryParam("from") String from, @QueryParam("to") String to) {
+        return Responses.send(caller.get().runs().history(scope(), limit, before, pipelineId, status, from, to));
     }
 
     @GET @Path("runs/{id}")
