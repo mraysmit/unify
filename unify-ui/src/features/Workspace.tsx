@@ -28,7 +28,7 @@ import { Navigator } from './Navigator'
 import { defaultPreviewRows, exampleRecipe, Origins, OutputFormat, PipelineSettings, previewLimits, processing } from './Processing'
 import { ReaderEditor, ReaderVersion } from './Readers'
 import { downloadFile, previewStatus, Results, type PreviewOutcome, type ResultTab } from './Results'
-import { RunHistory } from './Runs'
+import { RunDetails, RunHistory } from './Runs'
 import { declarations, RunParameters } from './RunParameters'
 import { StageEditor } from './StageEditor'
 import { DefinitionWindow } from './Versions'
@@ -91,7 +91,19 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   /** Java has now accepted the records, so an earlier refusal no longer applies. */
   const accept = () => setPreview(last => last?.sample ? last : undefined)
   const pending = useRef(new Map<string, Submission>())
+  const [promptDesign, setPromptDesign] = useState<{
+    title: string, operation: 'Preview' | 'Save', fields: ReturnType<typeof declarations>,
+    resolve: (values: Submission['parameters'] | null) => void
+  }>()
+  function designInputs(draft: Draft, operation: 'Preview' | 'Save') {
+    const fields = declarations(draft.design.recipe).filter(p => p.sensitive)
+    if (!fields.length) return undefined
+    return new Promise<Submission['parameters'] | null>(resolve => {
+      setPromptDesign({ title: draft.design.name, operation, fields, resolve })
+    })
+  }
   const [promptRun, setPromptRun] = useState<{ title: string, fields: ReturnType<typeof declarations>, submission: Submission, original?: Run, retry?: boolean }>()
+  const [lastRun, setLastRun] = useState<Run>()
   const [runs, setRuns] = useState(0)
   const executable = granted.includes('EXECUTE')
   const [changed, setChanged] = useState(false)
@@ -282,7 +294,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     const primary = recipe?.bindings[0]
     const saved = await client.apply(scope, { ...edit, design: { ...edit.design, recipe,
       readerId: primary?.providerId ?? edit.design.readerId, readerVersion: primary?.version ?? edit.design.readerVersion } },
-    signal, text || undefined)
+    signal, declarations(recipe).some(p => p.sensitive) ? undefined : text || undefined)
     show(saved, true)
     if (text) accept()
     setRefresh(n => n + 1)
@@ -414,13 +426,15 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
           text = await utf8(file, 262144).catch(() => { throw new RequestFailure(0, 'Check the file encoding and 256 KiB size limit.') })
         }
         const draft = await settle()
+        const parameters = await designInputs(draft, 'Preview')
+        if (parameters === null || signal.aborted) return
         const name = target ?? draft.design.recipe?.stages.at(-1)?.name ?? 'Output'
         running.current = { id, controller }
         setProgress({ phase: 'starting', completed: 0, total: 0, read: 0, written: 0 })
         const bindings = draft.design.recipe?.bindings
-        const source = !file && bindings?.length && bindings.every(b => sampleIds.current.has(b.alias))
+        const source = !parameters && !file && bindings?.length && bindings.every(b => sampleIds.current.has(b.alias))
           ? { sampleIds: Object.fromEntries(sampleIds.current) } : { sample: text }
-        const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), { id, ...source, target, ...limits }, setProgress)
+        const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), { id, ...source, ...(parameters && { parameters }), target, ...limits }, setProgress)
         if (file) sampleIds.current.clear()
         setSample(text)
         setPreview({ id, name, sample: result, issues: result.issues, earlier: false })
@@ -479,9 +493,11 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     })
   }
 
-  async function submit(submission: Submission, original?: Run) {
+  async function submit(submission: Submission, original?: Run, sensitive = false) {
     const pin = original ? 'repeat/' + original.id : submission.pipelineId + '/' + submission.version
-    pending.current.set(pin, submission)
+    // An ambiguous delivery retains its key. Never cache sensitive values for a later click.
+    pending.current.set(pin, sensitive ? { pipelineId: submission.pipelineId, version: submission.version,
+      submissionKey: submission.submissionKey } : submission)
     try {
       const accepted = original
         ? await client.repeat(scope, original.id, { submissionKey: submission.submissionKey, parameters: submission.parameters }, signal)
@@ -503,7 +519,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       const retry = pending.current.get('repeat/' + original.id)
       const saved = await client.version(scope, pipelineId, version, signal)
       if (saved.id !== pipelineId || saved.version !== version) throw new RequestFailure(0, 'Check the original version before repeating.')
-      setPromptRun({ title: saved.name + ' · v' + version, fields: retry ? [] : declarations(saved.recipe),
+      setPromptRun({ title: saved.name + ' · v' + version, fields: retry?.parameters ? [] : declarations(saved.recipe),
         submission: retry ?? { pipelineId, version, submissionKey: crypto.randomUUID() }, original, retry: !!retry })
     })
   }
@@ -512,12 +528,12 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     void run(async () => {
       await keep()
       const retry = pending.current.get(item.id + '/' + item.version)
-      if (retry) return submit(retry)
+      if (retry?.parameters) return submit(retry)
       const saved = await client.version(scope, item.id, item.version, signal)
       const fields = declarations(saved.recipe)
-      const submission = { pipelineId: item.id, version: item.version, submissionKey: crypto.randomUUID() }
+      const submission = retry ?? { pipelineId: item.id, version: item.version, submissionKey: crypto.randomUUID() }
       if (!fields.length) return submit(submission)
-      setPromptRun({ title: saved.name + ' · v' + saved.version, fields, submission })
+      setPromptRun({ title: saved.name + ' · v' + saved.version, fields, submission, retry: !!retry })
     })
   }
 
@@ -552,7 +568,9 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     if (needsSample()) return
     void run(async () => {
       const draft = await settle()
-      const saved = await client.save(scope, draft, signal, sample, note || undefined)
+      const parameters = await designInputs(draft, 'Save')
+      if (parameters === null || signal.aborted) return
+      const saved = await client.save(scope, draft, signal, sample, note || undefined, parameters)
       accept()
       show(saved)
       setRefresh(n => n + 1)
@@ -634,11 +652,18 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         setLeaving(undefined)
         void run(async () => { await next?.() })
       }} />
+    {promptDesign && <RunParameters title={promptDesign.title} operation={promptDesign.operation} fields={promptDesign.fields}
+      cancel={() => { setPromptDesign(undefined); promptDesign.resolve(null) }}
+      submit={values => {
+        setPromptDesign(undefined)
+        promptDesign.resolve(values.map(({ stage, name, value }) => ({ stage, name, value: value ?? undefined })))
+      }} />}
     {promptRun && <RunParameters original={promptRun.original} retry={promptRun.retry} title={promptRun.title} fields={promptRun.fields} cancel={() => setPromptRun(undefined)}
       submit={values => {
         setPromptRun(undefined)
         const parameters = values.map(p => ({ ...p, value: p.value ?? undefined }))
-        void run(() => submit(promptRun.retry ? promptRun.submission : { ...promptRun.submission, parameters }, promptRun.original))
+        const sensitive = promptRun.fields.some(p => p.sensitive)
+        void run(() => submit(promptRun.retry && !sensitive ? promptRun.submission : { ...promptRun.submission, parameters }, promptRun.original, sensitive))
       }} />}
     <Dialog title="Save version" subtitle={edit && edit.design.name + ' · ' + (edit.baseVersion ? 'based on v' + edit.baseVersion : 'first version')}
       open={panelled === 'save'} close={() => openWindow(undefined)} footer={<>
@@ -647,8 +672,19 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         onKeyDown={e => { if (e.key === 'Enter') saveVersion() }} /></label>
       <p className="hint">Saving applies your edits and checks the sample again. Saved versions never change.</p>
     </Dialog>
+    <RunDetails detail={lastRun} close={() => setLastRun(undefined)} />
     <DefinitionWindow item={inspecting} close={() => { inspect(undefined); setFailure(''); setMessage('') }} outcome={inspecting && outcome}
       client={client} scope={scope} signal={signal} run={run} busy={busy}
+      bindView={editable && typed && !paged && granted.includes('BIND') ? async (item, version) => {
+        const recipe = await composed()
+        if (!recipe) throw new RequestFailure(0, 'Open a typed pipeline first.')
+        const next = await client.bindView(scope, recipe, item.id, version, signal)
+        updateRecipe(next)
+        selectStage(next.stages.findIndex(s => s.viewId === item.id))
+        inspect(undefined)
+        go('workbench')
+        setMessage('Bound ' + item.name + ' · v' + version + '.')
+      } : undefined}
       published={publisher ? info => { setRefresh(n => n + 1); setMessage(info) } : undefined}
       revise={publisher && !paged ? item => { inspect(undefined); read(item) } : undefined}
       connect={editable && !paged ? item => { inspect(undefined); connect({ connector: item.connector ?? 'FILE', usage: item.endpoint?.usage ?? 'READ' }, item) } : undefined}
@@ -748,7 +784,11 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         start={editable ? item => leave(() => start(item)) : undefined} register={publisher ? () => read() : undefined} />}
       {page === 'pipelines' && <PipelinesPage {...source} context={context} active={edit?.subject} drafts={drafts}
         create={editable ? () => { go('catalogue'); setMessage('Choose Start pipeline on the reader to use.') } : undefined}
-        open={editable ? subject => leave(async () => { show(await client.open(scope, subject, signal)); go('workbench') }) : undefined}
+        lastRun={granted.includes('VIEW_HISTORY') ? id => run(async () => setLastRun(await client.snapshot(scope, id, signal))) : undefined}
+        open={editable ? (subject, configure) => leave(async () => {
+          show(await client.open(scope, subject, signal))
+          go(configure ? 'workbench/settings' : 'workbench')
+        }) : undefined}
         resume={editable ? draft => leave(() => { show(draft); go('workbench') }) : undefined}
         execute={executable ? execute : undefined} download={granted.includes('INSPECT') ? download : undefined}
         exchange={publisher ? close => <BundleExchange client={client} scope={scope} signal={signal} busy={blocked} run={run} close={close}
