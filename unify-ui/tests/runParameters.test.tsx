@@ -1,12 +1,34 @@
-import { beforeAll, expect, test } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, beforeAll, expect, test } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RunParameters, declarations } from '../src/features/RunParameters'
 import { exampleRecipe } from '../src/features/Processing'
+import { StageParameters } from '../src/features/StageParameters'
+
+afterEach(cleanup)
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
+})
+
+test('sensitive declarations clear defaults and require masked input on each operation', async () => {
+  const user = userEvent.setup()
+  const args: unknown[] = []
+  render(<StageParameters value={[{ name: 'filter', type: 'STRING', value: 'old' }]} change={value => args.push(value)} />)
+  await user.click(screen.getByLabelText('Sensitive parameter 1'))
+  expect(args).toEqual([[{ name: 'filter', type: 'STRING', sensitive: true, value: null }]])
+  cleanup()
+  const fields = [{ stage: 'Prices', name: 'filter', type: 'STRING' as const, sensitive: true, value: null }]
+  render(<RunParameters title="Prices" fields={fields} cancel={() => {}} submit={values => args.push(values)} />)
+  const entry = screen.getByLabelText('Prices · filter (STRING)') as HTMLInputElement
+  expect(entry.type).toBe('password')
+  expect(entry.value).toBe('')
+  expect((screen.getByRole('button', { name: 'Run now' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(args).toHaveLength(1)
+  await user.type(entry, 'private')
+  await user.click(screen.getByText('Run now'))
+  expect(args[1]).toEqual([{ stage: 'Prices', name: 'filter', value: 'private' }])
 })
 
 test('run values are scoped to the saved version and only changed values are sent', async () => {
