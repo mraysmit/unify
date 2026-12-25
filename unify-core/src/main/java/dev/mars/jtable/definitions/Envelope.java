@@ -37,8 +37,8 @@ import java.util.Objects;
  * versions are never rewritten, and an older envelope version is upgraded in memory on load.
  *
  * <p>{@link #contentSha256()} hashes a canonical form, with object keys sorted and no
- * insignificant whitespace, so two saves of the same content always hash equally. A revision
- * whose hash equals the latest version's returns that version unchanged.</p>
+ * insignificant whitespace, so two saves of the same content always hash equally. See
+ * {@link DefinitionStore} for the versioning rules for saves and view publications.</p>
  */
 public record Envelope(int envelopeVersion, DefinitionKind kind, JsonNode body) {
 
