@@ -2,6 +2,21 @@
   "openapi" : "3.1.0",
   "components" : {
     "schemas" : {
+      "BindViewInput" : {
+        "type" : "object",
+        "properties" : {
+          "recipe" : {
+            "$ref" : "#/components/schemas/Recipe"
+          },
+          "viewId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "Binding" : {
         "type" : "object",
         "properties" : {
@@ -373,6 +388,9 @@
           },
           "endpoint" : {
             "$ref" : "#/components/schemas/Endpoint"
+          },
+          "pipeline" : {
+            "$ref" : "#/components/schemas/PipelineSummary"
           }
         }
       },
@@ -394,7 +412,7 @@
             "items" : {
               "$ref" : "#/components/schemas/RunParameter"
             },
-            "description" : "Non-secret overrides by source or stage alias and parameter name. Omit to use saved defaults. A null value binds SQL NULL."
+            "description" : "Overrides by source or stage alias and name. Supply every sensitive value on each submission. Other parameters may use saved defaults or SQL NULL."
           }
         }
       },
@@ -593,6 +611,27 @@
         "type" : "string",
         "enum" : [ "ORGANISATION", "NAMESPACE", "WORKSPACE" ]
       },
+      "LastRun" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "pipelineVersion" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "submittedAt" : {
+            "type" : "string"
+          }
+        }
+      },
       "Lesson" : {
         "type" : "object",
         "properties" : {
@@ -713,6 +752,9 @@
           },
           "value" : {
             "type" : "string"
+          },
+          "sensitive" : {
+            "type" : "boolean"
           }
         }
       },
@@ -725,6 +767,30 @@
           "version" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "PipelineSummary" : {
+        "type" : "object",
+        "properties" : {
+          "inputs" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "stageCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "outputFormat" : {
+            "type" : "string"
+          },
+          "engine" : {
+            "type" : "string"
+          },
+          "lastRun" : {
+            "$ref" : "#/components/schemas/LastRun"
           }
         }
       },
@@ -803,7 +869,7 @@
             "items" : {
               "$ref" : "#/components/schemas/RunParameter"
             },
-            "description" : "Non-secret source and stage parameters for this preview only."
+            "description" : "Runtime values for this preview. Sensitive inputs require inline samples and return only schema and counts."
           }
         }
       },
@@ -970,7 +1036,8 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/RunParameter"
-            }
+            },
+            "description" : "Supply fresh values for all sensitive declarations. Previous values are never replayed."
           }
         }
       },
@@ -1382,6 +1449,13 @@
           },
           "note" : {
             "type" : "string"
+          },
+          "parameters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RunParameter"
+            },
+            "description" : "Runtime values for validation only. Required for sensitive declarations."
           }
         }
       },
@@ -1553,7 +1627,7 @@
             "items" : {
               "$ref" : "#/components/schemas/RunParameter"
             },
-            "description" : "Non-secret source and stage parameters for this preview only."
+            "description" : "Runtime values for this preview. Sensitive inputs require inline samples and return only schema and counts."
           }
         }
       },
@@ -2766,6 +2840,66 @@
         } ],
         "summary" : "Lesson",
         "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/plans/bind-view" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "bindView",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BindViewInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Validated recipe pinned to the requested view version",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Recipe"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Bind View",
+        "tags" : [ "Design Resource" ]
       }
     },
     "/api/v1/orgs/{org}/namespaces/{ns}/plans/check" : {
