@@ -1,6 +1,6 @@
 # Packaged API smoke tests
 
-This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR032, FR039–046 and AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
+This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR032, FR035, FR039–047 and AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
 
 ## Running the checks
 
@@ -18,6 +18,7 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 | --- | --- | --- |
 | Startup and contract | Compare the live OpenAPI document and build snapshot. Check readiness, single V1 migration, API version and correlation headers. | Reject invalid credentials and requests outside the caller's scope. |
 | Authoring | Register a reader, apply a draft with its revision, check the plan and save a version. Reopen after restart and verify pinned dependencies. | Reject stale revisions, unknown properties, schema mismatches and unauthorised changes. |
+| Published views and pipelines | Bind a selected publication, execute the original pin after a revision and explicitly upgrade the draft. Compare the flow and latest run with the saved version and history. | Reject operators, missing versions and incompatible input contracts. Preserve the saved consumer. |
 | Samples and previews | Accept a bounded sample for a specific draft revision. Preview inline, by whole-draft handle or with individual binding handles. Accept an empty handle map from the generated Java client with inline data. Set eight input rows and two result rows, then reverse the limits. Compare ordinary and streamed results, source coverage, row origins and download content. | Reject stale or foreign handles, mixed nonempty inputs and invalid limits. Failed sample replacement leaves the prior handle usable. No destination writes. |
 | Execution | Submit the saved version as an Operator. Verify 202, Location, events, terminal outcome and the published file. | Editors receive 403. A changed request using the same submission key receives 409. |
 | History | Filter by pipeline, status and submission time. Verify the recorded name, ordering, cursor boundaries, stage counts and join counts. | Reject malformed ranges and foreign cursors. Inspect responses for sample, credential and record leakage. |
@@ -33,12 +34,17 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 - `bindingSampleSmoke` uses two offline SQLite connections and one older provider version. Mix aliases and source parameters to check isolation. Change the SQL stage parameter, reload one binding and verify both preview routes, the untouched binding and the absence of database files. Check that a failed replacement preserves the previous handle.
 - `sampleFormatSmoke` exercises CSV, JSON, XML, HTTP JSON and offline H2 and SQLite sample contracts. The desktop `previewsExplainTheirResultsAndCanBeCancelled` check loads both files separately, rejects an invalid replacement and checks the original aggregate. Qualify session affinity, proxy cancellation and cross-instance recovery in P07.
 
+- `sensitiveEditorSmoke` checks that the Editor must re-enter a masked value when saving after a preview. Preview downloads are unavailable. Check that the saved declaration has no default.
+- `sensitiveParametersSmoke` checks declaration-only storage, required inputs, ordinary and streamed previews, save, execute, idempotent retries and fresh repeats. Pause claims in PostgreSQL, inspect the queued row, cancel one job, restart with another pending and verify that missing values fail before any destination writes. Check history, events, the exported bundle, responses and both service logs for a unique test value. The Operator must re-enter the value for a new run.
+
+- `publishedViewSmoke` binds a view in a second pipeline, publishes a new version and runs the original consumer against live records. Verify explicit upgrades, role checks, missing versions, incompatible bindings, flow metadata and the latest preview or execution. In the packaged browser, open the last run and select both view versions without editing SQL. Publish the same SQL and dependencies again. Check the HTTP response, reload the new version, open the consumer settings and verify the original consumer pin.
+
 ## Release evidence
 
-The 24 December 2026 clean JDK 25 build passed 755 Java tests, including all 33 packaged tests, and 41 Workbench tests. All 15 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
+The 25 December 2026 clean JDK 25 build passed 762 Java tests, including all 36 packaged tests, and 43 Workbench tests. All 18 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
 The regular build skipped the opt-in MySQL demo. In an earlier run on MySQL 8.4.13, it connected and then failed the writer's connection check. See the [implementation status](IMPLEMENTATION_PLAN.md#verification-and-known-failure) for the failure and follow-up.
 
 Run the smoke tests after each server contract change. Run the full clean verification before merging. Record the JDK, database, test totals, failures and skipped cases. Compare HTTP output with PostgreSQL history and committed files where relevant. Check both generated clients against the same published document. A passing schema comparison alone cannot establish the runtime behaviour.
 
-Sensitive values require a separate test of in-memory delivery to the claiming worker, including restart, cancellation, log redaction and absence from both the queue and history. Automatic selection requires a qualified P04 profile. Keep both out of advertised capabilities until those checks pass.
+The single-instance tests expire the stopped service's lease in PostgreSQL to verify recovery deterministically. P07 still needs two active service instances to qualify owner routing, remote cancellation and failover. Automatic engine selection requires a qualified P04 profile.
