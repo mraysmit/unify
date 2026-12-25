@@ -47,6 +47,7 @@ public class Workbench {
     @PreDestroy
     void shutdown() {
         if (workers != null) workers.close();
+        if (store != null) store.clearPendingInputs();
     }
 
     public record Settings(String issuer, String clientId) {}
