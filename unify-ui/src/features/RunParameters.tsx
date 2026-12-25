@@ -14,21 +14,23 @@ export function declarations(recipe: Recipe | null | undefined) {
 
 type Fields = ReturnType<typeof declarations>
 type Props = {
+  operation?: 'Preview' | 'Save'
   original?: Run | undefined
   retry?: boolean | undefined
   title: string, fields: Fields, cancel: () => void
   submit: (values: Omit<Fields[number], 'type'>[]) => void
 }
 
-export function RunParameters({ title, fields, cancel, submit, original, retry }: Props) {
-  const [values, setValues] = useState(() => fields.map(p => p.value ?? null))
+export function RunParameters({ title, fields, cancel, submit, original, retry, operation }: Props) {
+  const [values, setValues] = useState(() => fields.map(p => p.sensitive ? '' : p.value ?? null))
+  const missing = fields.some((p, i) => p.sensitive && !values[i])
   function run() {
     submit(fields.flatMap(({ stage, name, value }, i) =>
       (value ?? null) === values[i] ? [] : [{ stage, name, value: values[i] }]))
   }
-  return <Dialog open title={original ? 'Repeat run' : 'Run parameters'} subtitle={title} close={cancel} footer={<>
+  return <Dialog open title={operation ? operation + ' parameters' : original ? 'Repeat run' : 'Run parameters'} subtitle={title} close={cancel} footer={<>
     <Button onClick={cancel}>Cancel</Button>
-    <Button type="primary" onClick={run}>{retry ? 'Retry submission' : original ? 'Submit repeat' : 'Run now'}</Button>
+    <Button type="primary" disabled={missing} onClick={run}>{operation ?? (retry ? 'Retry submission' : original ? 'Submit repeat' : 'Run now')}</Button>
   </>}>
     {original && <>
       <dl className="pairs"><dt>Original run</dt><dd><code>{original.id}</code></dd>
@@ -39,9 +41,14 @@ export function RunParameters({ title, fields, cancel, submit, original, retry }
       {retry ? <p className="notice">The previous request was not confirmed. Retry with the same submission key and values.</p>
         : <p>This run reads current data with the original pipeline version. It starts with the saved defaults.</p>}
     </>}
-    {!!fields.length && <p className="hint">Changes apply to this run only. Leave out passwords and tokens.</p>}
+    {!!fields.length && <p className="hint">Values apply to this operation only. Use connection settings for credentials.</p>}
+    {operation && <p className="hint">Sensitive previews show only the schema and counts. These values are never saved.</p>}
     {fields.map((p, i) => {
       const name = p.stage + ' · ' + p.name
+      if (p.sensitive) return <label key={i}>{name + ' (' + p.type + ')'}
+        <input type="password" required maxLength={4096} autoComplete="new-password" value={values[i] ?? ''}
+          onChange={e => { const text = e.target.value; setValues(current => current.map((v, j) => i === j ? text : v)) }} />
+      </label>
       return <div className="fieldRow" key={i}>
         <ParameterInput label={name + ' (' + p.type + ')'} nullLabel={name + ' is null'} value={values[i]}
           change={next => setValues(current => current.map((v, j) => i === j ? next : v))} />
