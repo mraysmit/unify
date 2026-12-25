@@ -9,6 +9,8 @@ import { Choices, PageHeading, SearchField } from './Controls'
 import { HelpTip } from './HelpTip'
 import { LayoutSwitch, Outcome, Pager, useEntries, type Entry, type Source } from './Listing'
 import { kinds } from './Navigator'
+import { engineName } from './Results'
+import { Status } from './Runs'
 
 type Layout = { layout: Context['layout'], setLayout: (layout: Context['layout']) => void }
 type Common = Source & { blocked: boolean, inspect: (entry: Entry) => void }
@@ -129,13 +131,14 @@ export function DefinitionsPage({ blocked, inspect, ...source }: Common) {
 
 type PipelinesProps = Common & {
   context: Context, active?: string, drafts: Draft[]
-  create?: () => void, open?: (subject: string) => void, resume?: (draft: Draft) => void
+  create?: () => void, open?: (subject: string, configure?: boolean) => void, resume?: (draft: Draft) => void
   execute?: (entry: Entry) => void, download?: (entry: Entry) => void
+  lastRun?: (id: string) => void
   /** The import panel, for people who can publish. */
   exchange?: (close: () => void) => React.ReactNode
 }
 
-export function PipelinesPage({ context, active, drafts, blocked, inspect, create, open, resume, execute, download, exchange, ...source }: PipelinesProps) {
+export function PipelinesPage({ context, active, drafts, blocked, inspect, create, open, resume, execute, download, exchange, lastRun, ...source }: PipelinesProps) {
   const entries = useEntries(source, 'pipelines', 'PIPELINE')
   const [importing, setImporting] = useState(false)
   const { data } = entries
@@ -151,14 +154,24 @@ export function PipelinesPage({ context, active, drafts, blocked, inspect, creat
       <SearchField label="Search pipelines" value={entries.q} change={entries.search} disabled={blocked} /></div>
     <Outcome entries={entries} empty="No saved pipelines yet. Start one from a reader in the Catalogue." />
     {!!data?.total && <div className="card tableWrap listing pipelines"><table>
-      <thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Actions <HelpTip about="actions" /></th></tr></thead>
+      <thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Flow</th>
+        <th scope="col">Engine</th><th scope="col">Last run</th><th scope="col">Actions <HelpTip about="actions" /></th></tr></thead>
       <tbody>{data.entries.map(item => <tr key={item.id}>
         <td><strong>{item.name}</strong> {active === 'pipeline:' + item.id && <span className="badge blue">Open in Workbench</span>}<small>{item.description}</small></td>
         <td><span className="badge">v{item.version}</span></td>
+        <td>{item.pipeline && [item.pipeline.inputs.join(' + '), item.pipeline.stageCount + ' stages', item.pipeline.outputFormat].join(' → ')}</td>
+        <td>{engineName(item.pipeline?.engine)}</td>
+        <td>{item.pipeline?.lastRun ? <button className="linkButton" type="button" aria-label={'Last run of ' + item.name}
+          disabled={blocked || !lastRun} onClick={() => item.pipeline?.lastRun && lastRun?.(item.pipeline.lastRun.id)}>
+          <Status run={item.pipeline.lastRun} />
+          <small>{item.pipeline.lastRun.mode === 'PREVIEW' ? 'Preview' : 'Execution'} · v{item.pipeline.lastRun.pipelineVersion} · {new Date(item.pipeline.lastRun.submittedAt).toLocaleString()}</small>
+        </button> : 'Never run'}</td>
         <td><div className="row">
           <Button icon={<EyeOutlined />} disabled={blocked} aria-label={'View ' + item.name} onClick={() => inspect(item)}>View</Button>
           {open && <Button type="primary" icon={<CodeOutlined />} disabled={blocked} aria-label={'Open ' + item.name}
             onClick={() => open('pipeline:' + item.id)}>Open</Button>}
+          {open && <Button disabled={blocked} aria-label={'Configure ' + item.name}
+            onClick={() => open('pipeline:' + item.id, true)}>Configure</Button>}
           {execute && <Button icon={<PlayCircleOutlined />} disabled={blocked} aria-label={'Run saved version ' + item.version + ' of ' + item.name}
             onClick={() => execute(item)}>Run saved version</Button>}
           {download && <Button type="text" icon={<ExportOutlined />} disabled={blocked} aria-label={'Export bundle for ' + item.name}
