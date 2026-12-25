@@ -38,15 +38,43 @@ public record Recipe(String engine, List<Binding> bindings, List<Stage> stages, 
             .enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
     public enum StageKind { TRANSFORMATION, JOIN, SQL, VALIDATION, OUTPUT }
     public record Field(String name, LogicalType type, boolean nullable) {}
-    /** Values for the question marks in a statement, in order. They are saved with the pipeline, so never secrets. */
-    public record Parameter(String name, LogicalType type, String value) {
+    /** Typed input owned by a single operation. A recipe can serialize only its declaration. */
+    public static final class RuntimeValue {
+        private final Object argument;
+        private RuntimeValue(Object argument) { this.argument = argument; }
+        @Override public String toString() { return "[redacted]"; }
+    }
+
+    /** Declarations for the question marks in a statement, in order. */
+    public record Parameter(String name, LogicalType type, String value,
+                            @JsonInclude(JsonInclude.Include.NON_DEFAULT) Boolean sensitive,
+                            @com.fasterxml.jackson.annotation.JsonIgnore RuntimeValue runtime) {
+        public Parameter(String name, LogicalType type, String value, Boolean sensitive) {
+            this(name, type, value, sensitive, null);
+        }
+        public Parameter(String name, LogicalType type, String value) { this(name, type, value, false); }
         public Parameter {
+            sensitive = Boolean.TRUE.equals(sensitive);
+            if (sensitive && value != null) throw new IllegalArgumentException("Sensitive parameters cannot have defaults");
+            if (!sensitive && runtime != null) throw new IllegalArgumentException("Unexpected runtime value");
             if (name == null || name.isBlank() || name.length() > 100 || type == null || value != null && value.length() > 4096)
                 throw new IllegalArgumentException("Invalid parameter");
         }
+        public Parameter bind(String text) {
+            var supplied = new Parameter(name, type, text);
+            var argument = supplied.argument();
+            return sensitive ? new Parameter(name, type, null, true, new RuntimeValue(argument)) : supplied;
+        }
         public Object argument() {
+            if (runtime != null) return runtime.argument;
             return value == null ? null : ValueNormalizer.fromText(value, ColumnDefinition.nullable(name, type));
         }
+    }
+
+    public boolean requiresSensitiveInputs() {
+        return stages.stream().anyMatch(s -> s.parameters().stream().anyMatch(Parameter::sensitive))
+                || bindings.stream().anyMatch(b -> b.connection() != null && b.connection().query() != null &&
+                        b.connection().query().parameters().stream().anyMatch(Parameter::sensitive));
     }
     /** What the author expects of the keys in a join. A repeated key on a "one" side fails the stage. */
     public enum Relationship { ONE_TO_ONE, ONE_TO_MANY, MANY_TO_ONE }
