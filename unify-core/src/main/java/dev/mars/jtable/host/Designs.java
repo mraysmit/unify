@@ -123,6 +123,8 @@ public record Designs(Configuration service) {
                     if (!inspected.isOk()) return inspected.then(ignored -> invalid("recipe"));
                 }
                 if (sample != null) {
+                    if (edit.recipe() != null && edit.recipe().requiresSensitiveInputs())
+                        return Result.invalid("invalid-parameter", "sample", "Apply the draft without a sample, then preview with runtime parameters.");
                     if (service.pipeline() == null) return Result.unavailable("CSV processor unavailable");
                     var checked = service.pipeline().preview(sample, edit.recipe());
                     if (checked.preview() == null) return Runs.previewFailure(checked);
@@ -147,8 +149,14 @@ public record Designs(Configuration service) {
     }
 
     public Result<Draft> save(Scope scope, String subject, long expected, String sample, String note) {
+        return save(scope, subject, expected, sample, note, null);
+    }
+
+    public Result<Draft> save(Scope scope, String subject, long expected, String sample, String note,
+                              List<RunParameter> parameters) {
         if (note != null && !validDescription(note)) return invalid("note");
-        return service.runs().preview(scope, subject, expected, sample)
+        return service.runs().preparePreview(scope, subject, expected, null, null, parameters)
+                .then(plan -> plan.preview(sample, null, null))
                 .then(checked -> saveChecked(scope, subject, expected, note == null ? "" : note));
     }
 
