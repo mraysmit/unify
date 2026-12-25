@@ -258,6 +258,62 @@ public record Plans(Configuration service) {
         });
     }
 
+    public record BindViewInput(Recipe recipe, UUID viewId, int version) {}
+
+    /** Resolve an exact publication and propose an edit. No draft or business data is touched. */
+    public Result<Recipe> bindView(Scope scope, BindViewInput request) {
+        return service.check(scope, BIND, READ, (tx, policy) -> {
+            if (request == null || request.viewId() == null || request.version() < 1 || request.recipe() == null)
+                return invalid("view");
+            var summary = tx.summary(scope.ns(), request.viewId());
+            if (summary == null || summary.kind() != VIEW || summary.retired() || summary.latestVersion() < request.version())
+                return missing();
+            var ref = new VersionRef(new DefinitionId(request.viewId()), request.version());
+            return tx.load(new NamespaceId(scope.ns()), ref).then(stored -> {
+                var body = stored.envelope().body();
+                var source = Recipe.parse(body.path("recipe").asText());
+                return insertView(request, source, body.path("index").asInt()).then(proposed -> {
+                    var primary = proposed.bindings().getFirst();
+                    if (!valid(tx, scope, new Design("", "", primary.providerId(), primary.version(), proposed)))
+                        return invalid("binding");
+                    return inspect(proposed).map(ignored -> proposed);
+                });
+            });
+        });
+    }
+
+    private static Result<Recipe> insertView(BindViewInput request, Recipe source, int index) {
+        var recipe = request.recipe();
+        var stages = new ArrayList<>(recipe.stages());
+        if (!contracts(source).equals(contracts(recipe)) || index >= stages.size()
+                || !source.stages().subList(0, index).equals(stages.subList(0, index)))
+            return Result.invalid("incompatible-view", "viewId", "Match the published inputs and earlier stages first");
+        var query = source.stages().get(index);
+        var next = stages.get(index);
+        boolean replace = request.viewId().equals(next.viewId());
+        try {
+            var pin = new Recipe.Stage(Recipe.StageKind.SQL, replace ? next.name() : query.name(),
+                    query.inputs(), query.statement(), false, request.viewId(), request.version(),
+                    query.parameters(), null, query.expectedSchema(), replace ? next.displayName() : query.displayName());
+            if (replace) {
+                stages.set(index, pin);
+            } else {
+                var shared = next.inputs().stream().filter(query.inputs()::contains).toList();
+                if (next.viewId() != null || shared.size() != 1 || stages.stream().anyMatch(s -> request.viewId().equals(s.viewId())))
+                    return Result.invalid("incompatible-view", "viewId", "The next stage needs one matching input and must be editable");
+                String before = shared.getFirst();
+                var schemas = visible(RecipePlan.scope(recipe, index), next.inputs());
+                String sql = PortableSql.rename(schemas, next.statement(), next.types(), before, pin.name());
+                var inputs = next.inputs().stream().map(i -> i.equals(before) ? pin.name() : i).toList();
+                stages.set(index, next.rewrite(next.name(), inputs, sql));
+                stages.add(index, pin);
+            }
+            return Result.ok(new Recipe(recipe.engine(), recipe.bindings(), stages, recipe.output(), recipe.outputConnection()));
+        } catch (IllegalArgumentException error) {
+            return Result.invalid("incompatible-view", "viewId", "Check the input names and downstream SQL");
+        }
+    }
+
     public Result<Published> publish(Scope scope, String name, UUID pipeline, int version, String stage, int base) {
         return service.check(scope, PUBLISH, DESIGN, (tx, policy) -> {
             if (!validName(name) || version < 1 || pipeline == null || base < 0) return invalid("view");
