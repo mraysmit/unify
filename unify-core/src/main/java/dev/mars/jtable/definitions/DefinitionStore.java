@@ -37,8 +37,9 @@ public interface DefinitionStore {
                                  String note, String principal);
 
     /**
-     * Creates the next version, provided {@code baseVersion} is still the latest. A revision whose
-     * content hash equals the latest version's returns that version unchanged. Every dependency
+     * Creates the next version, provided {@code baseVersion} is still the latest. Publishing a view
+     * always creates a version (FR035). Other definitions reuse the latest version when both
+     * the content hash and dependency pins are unchanged. Every dependency
      * must exist in the same namespace.
      */
     Result<StoredVersion> revise(NamespaceId namespace, DefinitionId definition, int baseVersion, Envelope envelope,
