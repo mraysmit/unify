@@ -335,8 +335,9 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
             <h3>Parameter values</h3>
             {step.parameters.map((p, i) => <div key={i}>
               <strong>{p.name} · {p.type}</strong>
-              <ParameterInput label={'Value of parameter ' + (i + 1)} nullLabel={'Parameter ' + (i + 1) + ' is null'}
-                value={p.value} change={value => patch({ parameters: step.parameters?.map((a, j) => i === j ? { ...a, value } : a) })} />
+              {p.sensitive ? <p className="hint">Sensitive · Enter a value for each preview, save or run.</p>
+                : <ParameterInput label={'Value of parameter ' + (i + 1)} nullLabel={'Parameter ' + (i + 1) + ' is null'}
+                  value={p.value} change={value => patch({ parameters: step.parameters?.map((a, j) => i === j ? { ...a, value } : a) })} />}
             </div>)}
           </fieldset>}
           {pinned && <p className="hint">Pinned view <code>{step.viewId}</code></p>}
