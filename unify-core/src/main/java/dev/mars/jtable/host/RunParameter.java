@@ -6,8 +6,9 @@ import dev.mars.jtable.pipeline.execution.SourceQuery;
 
 import java.util.*;
 
-/** A non-secret override. Stage is a result alias or a source alias for a JDBC query. */
+/** Sensitivity comes from the pinned declaration, never from the submitting client. */
 public record RunParameter(String stage, String name, String value) {
+    @Override public String toString() { return "RunParameter[redacted]"; }
     private record Key(String stage, String name) {}
 
     static List<RunParameter> ordered(List<RunParameter> supplied) {
@@ -20,7 +21,7 @@ public record RunParameter(String stage, String name, String value) {
     }
 
     static Recipe apply(Recipe recipe, List<RunParameter> overrides) {
-        if (overrides.isEmpty()) return recipe;
+        if (overrides.isEmpty() && (recipe == null || !recipe.requiresSensitiveInputs())) return recipe;
         if (recipe == null) throw invalid();
         var values = new HashMap<Key, RunParameter>();
         for (var p : overrides)
@@ -49,12 +50,12 @@ public record RunParameter(String stage, String name, String value) {
         return declarations.stream().map(parameter -> {
             var key = new Key(stage, parameter.name());
             var override = values.get(key);
+            if (parameter.sensitive() && (override == null || override.value == null || override.value.isEmpty()))
+                throw new IllegalArgumentException("Supply every sensitive parameter for this operation.");
             if (override == null) return parameter;
             if (!used.add(key)) throw invalid();
-            var bound = new Parameter(parameter.name(), parameter.type(), override.value);
-            try { bound.argument(); }
+            try { return parameter.bind(override.value); }
             catch (RuntimeException error) { throw invalid(); }
-            return bound;
         }).toList();
     }
 
