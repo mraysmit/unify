@@ -2,7 +2,7 @@
 
 # Unify user guide
 
-**Production Workbench and offline reference · Updated 24 December 2026**
+**Production Workbench and offline reference · Updated 25 December 2026**
 
 Start with the [production Workbench](../README.md#production-workbench). The Java service runs typed stages on SQLite or DuckDB. See [Connectors and exchange](../README.md#connectors-and-exchange) for source formats, deployment settings, prepared downloads and moving versions between namespaces.
 
@@ -17,13 +17,23 @@ After signing in, use **Ctrl+K** to find a page, definition, reader or binding. 
 5. **Ctrl+S** opens **Save version**, with an optional note. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
 6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
 
+### Reuse a published SQL view
+
+1. As a Publisher, open **Pipelines**, choose **View** on the producer and inspect the saved version. Under the SQL stage, enter a new view name or select an existing view. The publish button shows the next version for an existing view. Publishing creates that version even when you use the same saved SQL again.
+2. Open the consuming pipeline with matching typed readers and earlier stages. In **Catalogue**, inspect the view, choose **Inspect v1** or another version, then choose **Use view** for that version. The next editable stage must have exactly one matching input. If the inputs are incompatible, the Workbench keeps the original pipeline.
+3. Preview the result and save when ready. To upgrade later, repeat the selection with a newer version. Existing saved versions keep their original pins.
+
+**Pipelines** shows the saved inputs, stage count including the source, output format and engine. **Last run** opens the latest retained preview or execution, which may refer to an earlier version. **Configure** opens the pipeline settings.
+
 ### SQL contracts and run values
 
 Under **Stage settings**, change **Stage name** to label a source or stage in the flow. The **Result alias** is the identifier used in SQL. Changing the stage name leaves the alias and SQL alone.
 
 On the **Parameters** tab of a SQL stage, declare a name and type for each `?` in statement order. Give each parameter a unique name within that stage. Set saved values in **Stage settings**. Choose **Use result as expected schema** to check the order, names, types and nullability of columns even if a query returns no rows. **Clear expected schema** returns to inferring fields from the SQL.
 
-Choose **Run saved version** to review defaults or change individual values in **Run parameters**. The label gives the stage or source alias, parameter name and type. Select **Null** to bind SQL null. Choose **Run now** to submit values for this execution. The saved version and exported bundle keep their defaults. Pipelines without parameters run immediately. Use only non-secret values here.
+Choose **Run saved version** to review defaults or change individual values in **Run parameters**. The label gives the stage or source alias, parameter name and type. Select **Null** to bind SQL null. Choose **Run now** to submit values for this execution. The saved version and exported bundle keep their defaults. Pipelines without parameters run immediately.
+
+Select **Sensitive** when declaring a SQL or JDBC query parameter to clear its default. Enter a fresh value in the masked field each time you preview, save, run or repeat. Sensitive fields require a nonempty value. Use connection settings for passwords and access tokens. With sensitive parameters, use inline sample records. The preview shows the schema and counts and withholds row details and downloads. The saved version keeps only the declaration.
 
 ### Inspect and repeat a run
 
@@ -31,7 +41,7 @@ Open **Run history** and filter by pipeline, status or local submission time. **
 
 Open **Inspect run** to check the pipeline version, destination, record counts and join matches. For a completed, failed, cancelled or abandoned execution, an Operator can choose **Repeat original run**. Review the original pipeline version and write mode. If the earlier destination outcome is unknown, check the destination first.
 
-Repeating reads current source data. The parameter fields start with the saved defaults. Enter fresh non-secret values and choose **Submit repeat** to create a separate execution. If delivery was uncertain, **Retry submission** sends the same request with the same key.
+Repeating reads current source data. The parameter fields start with the saved defaults. Enter fresh values and choose **Submit repeat** to create a separate execution. If delivery was uncertain, **Retry submission** reuses the same key. Re-enter the same sensitive values. If the service cannot verify the retry, check history before starting a new run.
 
 ### Database and HTTP sources
 
