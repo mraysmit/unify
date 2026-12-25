@@ -93,7 +93,12 @@ public record Runs(Configuration service) {
 
         public List<Recipe.Binding> bindings() { return recipe == null ? List.of() : recipe.bindings(); }
 
+        public boolean sensitive() {
+            return draft.design().recipe() != null && draft.design().recipe().requiresSensitiveInputs();
+        }
+
         public Result<Draft> validate(String sample, String binding) {
+            if (sensitive()) return Result.invalid("invalid-parameter", "sample", "Use inline records with sensitive parameters.");
             if (binding != null && bindings().stream().noneMatch(b -> b.alias().equals(binding))) return invalid("binding");
             var checked = service.pipeline().preview(sample, recipe, null, binding, CsvPipeline.MAX_PREVIEW_ROWS);
             if (checked.preview() == null) return previewFailure(checked);
@@ -124,8 +129,25 @@ public record Runs(Configuration service) {
             return Result.ok(tx.recordPreview(scope, service.actor().id(), draft,
                     (System.nanoTime() - start) / 1_000_000, RunStore.Metrics.of(outcome)));
         });
-        return recorded.then(run -> outcome.preview() == null ? previewFailure(outcome)
-                : Result.ok(new Preview(run.id(), outcome.preview())));
+        boolean sensitive = draft.design().recipe() != null && draft.design().recipe().requiresSensitiveInputs();
+        return recorded.then(run -> {
+            if (outcome.preview() == null) {
+                if (sensitive && !"CANCELLED".equals(outcome.status()))
+                    return Result.invalid("invalid-sample", "sample", "Preview failed. Check the sample and runtime parameters.");
+                return previewFailure(outcome);
+            }
+            return Result.ok(new Preview(run.id(), sensitive ? summary(outcome.preview()) : outcome.preview()));
+        });
+    }
+
+    /** A projection, conversion or origin can reveal a sensitive input even after text substitution. */
+    private static CsvPipeline.Sample summary(CsvPipeline.Sample s) {
+        var warning = new dev.mars.jtable.pipeline.execution.Diagnostics.PreviewIssue(
+                dev.mars.jtable.pipeline.execution.Diagnostics.Severity.WARNING, null,
+                "Sensitive parameters used. Only schema and counts are available.", List.of());
+        return new CsvPipeline.Sample(s.columns(), List.of(), s.limit(), s.limitReached(), null, s.engineVersion(),
+                s.engine(), s.lineage(), s.stageRows(), s.format(), null, s.skipped(), List.of(), List.of(),
+                List.of(warning), s.joins());
     }
 
     /** The location is the source or stage that stopped the preview. */
@@ -183,7 +205,8 @@ public record Runs(Configuration service) {
             catch (IllegalArgumentException error) {
                 return Result.invalid("invalid-parameter", "parameters", error.getMessage());
             }
-            return Result.ok(tx.enqueue(scope, service.actor(), key, pin, parameters, repeatOf));
+            var queued = tx.enqueue(scope, service.actor(), key, pin, parameters, repeatOf);
+            return queued == null ? Result.unavailable("Sensitive input capacity reached") : Result.ok(queued);
         });
     }
 
