@@ -1554,6 +1554,319 @@ class PackagedWorkbenchIT {
         try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
     }
 
+    private HttpResponse<String> draftRequest(Fixture f, String method, long revision, Object body) throws Exception {
+        var endpoint = "/api/v1/orgs/"+org+"/namespaces/"+f.ns+f.workspace()+"/drafts/"+f.subject;
+        if (method.equals("POST")) endpoint += "/versions";
+        var token = provider.jwt("unify",List.of("administrators"),120,provider.issuer);
+        return client.send(HttpRequest.newBuilder(URI.create(base+endpoint)).timeout(Duration.ofSeconds(20))
+                .header("Authorization","Bearer "+token).header("Content-Type","application/json")
+                .header("If-Match",tag(revision)).method(method,HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                .build(),HttpResponse.BodyHandlers.ofString());
+    }
+
+    private tools.jackson.databind.JsonNode pipelineEntry(Fixture f, UUID pipeline) throws Exception {
+        var page = request(f.ns,"/definitions?kind=PIPELINE&limit=25",null,"administrators",null);
+        assertEquals(200,page.statusCode(),page.body());
+        for (var entry : json.readTree(page.body()).required("entries"))
+            if (pipeline.toString().equals(entry.required("id").asText())) return entry;
+        return fail("Pipeline missing from listing");
+    }
+
+    @Test @Order(31) void publishedViewSmoke() throws Exception {
+        var f = fixture("View consumers");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.readDraft(f.subject,f.ws,f.ns,oid).getDesign().getReaderId();
+        var producer = textRecipe(reader);
+        String query = "select id, name from SourceRows where id = '001'";
+        producer.setStages(List.of(stage(StageKind.SQL,"Selected",query,"SourceRows"),
+                stage(StageKind.OUTPUT,"Report","select id, name from Selected","Selected")));
+        var author = new DraftInput().baseVersion(0).design(new Design().name("View source").description("")
+                .readerId(reader).readerVersion(1).recipe(producer));
+        var applied = design.applyDraft(f.subject,f.ws,f.ns,oid,author,tag(f.revision));
+        var saved = design.saveDraft(f.subject,f.ws,f.ns,oid,new SaveInput().sample(CSV),tag(applied.getRevision()));
+        UUID id = UUID.fromString(saved.getSubject().substring(9));
+        var publication = new org.openapitools.client.model.ViewInput().name("Selection").pipelineId(id)
+                .version(1).stage("Selected").baseVersion(0);
+        var view = design.publishView(f.ns,oid,publication);
+        var base = textRecipe(reader);
+        var input = new HashMap<String,Object>(Map.of("recipe",base,"viewId",view.getId(),"version",1));
+        var reply = request(f.ns,"/plans/bind-view",input,"smoke-editors",null);
+        assertEquals(200,reply.statusCode(),reply.body());
+        var bound = json.readValue(reply.body(),org.openapitools.client.model.Recipe.class);
+        assertEquals(2,bound.getStages().size());
+        assertEquals(view.getId(),bound.getStages().getFirst().getViewId());
+        assertEquals(1,bound.getStages().getFirst().getViewVersion());
+        assertEquals(List.of("Selected"),bound.getStages().getLast().getInputs());
+        assertEquals(403,request(f.ns,"/plans/bind-view",input,"smoke-operators",null).statusCode());
+        var wrong = textRecipe(design.registerProvider(f.ns,oid,reader("Different reader")).getId());
+        input.put("recipe",wrong);
+        assertEquals(422,postJson(f.ns,"/plans/bind-view",input).statusCode());
+        input.put("recipe",base);
+        input.put("version",2);
+        assertEquals(404,postJson(f.ns,"/plans/bind-view",input).statusCode());
+        String subject = "new:"+UUID.randomUUID();
+        var consumer = new DraftInput().baseVersion(0).design(new Design().name("Saved consumer").description("")
+                .readerId(reader).readerVersion(1).recipe(bound));
+        var draft = design.applyDraft(subject,f.ws,f.ns,oid,consumer,tag(0));
+        var copy = design.saveDraft(subject,f.ws,f.ns,oid,new SaveInput().sample(CSV),tag(draft.getRevision()));
+        UUID copyId = UUID.fromString(copy.getSubject().substring(9));
+        var flow = pipelineEntry(f,copyId).required("pipeline");
+        assertEquals("SourceRows",flow.required("inputs").get(0).asText());
+        assertEquals(3,flow.required("stageCount").asInt());
+        assertEquals("CSV",flow.required("outputFormat").asText());
+        assertEquals("sqlite",flow.required("engine").asText());
+        assertFalse(flow.hasNonNull("lastRun"));
+
+        producer.getStages().getFirst().statement(query.replace("001","002"));
+        var changed = design.applyDraft(saved.getSubject(),f.ws,f.ns,oid,author.baseVersion(1),tag(saved.getRevision()));
+        design.saveDraft(saved.getSubject(),f.ws,f.ns,oid,new SaveInput().sample(CSV),tag(changed.getRevision()));
+        var latest = design.publishView(f.ns,oid,publication.version(2).baseVersion(1));
+        assertEquals(view.getId(),latest.getId());
+        assertEquals(2,latest.getVersion());
+        var jobs = new RunResourceApi(api("administrators"));
+        var accepted = jobs.submitExecution(f.ns,oid,new ExecutionInput().pipelineId(copyId).version(1).submissionKey(UUID.randomUUID()));
+        assertEquals("COMPLETED",terminal(jobs,accepted.getId(),f.ns,oid).getStatus());
+        assertEquals("id,name\n001,server-1\n",Files.readString(f.dir.resolve(accepted.getId()+".csv")));
+        var last = pipelineEntry(f,copyId).required("pipeline").required("lastRun");
+        assertEquals(accepted.getId().toString(),last.required("id").asText());
+        assertEquals("EXECUTION",last.required("mode").asText());
+        assertEquals("COMPLETED",last.required("status").asText());
+        assertEquals(1,last.required("pipelineVersion").asInt());
+        assertFalse(last.has("actor"));
+        input.put("recipe",bound);
+        var upgrade = postJson(f.ns,"/plans/bind-view",input);
+        assertEquals(200,upgrade.statusCode(),upgrade.body());
+        var newer = json.readValue(upgrade.body(),org.openapitools.client.model.Recipe.class);
+        assertEquals(2,newer.getStages().size());
+        assertEquals(2,newer.getStages().getFirst().getViewVersion());
+        assertEquals(1,design.loadVersion(copyId,1,f.ns,oid).getRecipe().getStages().getFirst().getViewVersion());
+        var next = design.applyDraft(copy.getSubject(),f.ws,f.ns,oid,
+                consumer.baseVersion(1).design(consumer.getDesign().recipe(newer)),tag(copy.getRevision()));
+        var preview = jobs.previewCsv(f.ws,f.ns,oid,new PreviewInput().subject(copy.getSubject()).revision(next.getRevision()).sample(CSV));
+        assertEquals("002",preview.getSample().getRows().getFirst().getFirst());
+        var recent = pipelineEntry(f,copyId).required("pipeline").required("lastRun");
+        assertEquals("PREVIEW",recent.required("mode").asText());
+        assertEquals(preview.getId().toString(),recent.required("id").asText());
+        assertFalse(pipelineEntry(f,id).required("pipeline").required("lastRun").equals(recent));
+
+        var uiDraft = new DraftInput().baseVersion(0).design(new Design().name("Desktop consumer").description("")
+                .readerId(reader).readerVersion(1).recipe(base));
+        design.applyDraft("new:"+UUID.randomUUID(),f.ws,f.ns,oid,uiDraft,tag(0));
+        new AdministrationResourceApi(api("administrators")).addGrant(oid,
+                new GrantInput().group("view-authors").role(Role.PUBLISHER),f.ns);
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"view-authors");
+                visit(page,"Pipelines");
+                var row = page.getByRole(AriaRole.ROW).filter(new Locator.FilterOptions().setHasText("Saved consumer")).first();
+                row.getByText("SourceRows → 3 stages → CSV").waitFor();
+                row.getByText("SQLite").waitFor();
+                control(page,"Last run of Saved consumer").press("Enter");
+                page.getByText(preview.getId().toString()).waitFor();
+                page.keyboard().press("Escape");
+                control(page,"Continue Desktop consumer").click();
+                visit(page,"Catalogue");
+                control(page,"Inspect Selection").click();
+                control(page,"Inspect v1").click();
+                control(page,"Use view v1").press("Enter");
+                page.getByText("Bound Selection · v1.").waitFor();
+                sample(page,CSV);
+                control(page,"Preview pipeline").click();
+                page.getByText("Report · Preview").waitFor();
+                assertEquals(List.of("001|sample-1"),rows(page));
+                visit(page,"Catalogue");
+                control(page,"Inspect Selection").click();
+                control(page,"Inspect v2").click();
+                control(page,"Use view v2").click();
+                page.getByText("Bound Selection · v2.").waitFor();
+                control(page,"Preview pipeline").click();
+                page.waitForFunction("() => document.querySelector('.sample tbody')?.textContent.includes('sample-2')");
+                assertEquals(List.of("002|sample-2"),rows(page));
+                visit(page,"Pipelines");
+                control(page,"View View source").click();
+                control(page,"Inspect v2").click();
+                page.getByLabel("Publish Selected to").selectOption(view.getId().toString());
+                var published = page.waitForResponse(response -> response.url().endsWith("/views"),
+                        () -> control(page,"Publish Selection v3").click());
+                assertEquals(200,published.status(),published.text());
+                assertEquals(3,json.readTree(published.text()).required("version").asInt());
+                assertEquals(query.replace("001","002"),design.loadVersion(view.getId(),3,f.ns,oid)
+                        .getRecipe().getStages().getFirst().getStatement());
+                page.getByText("Published Selection · v3").waitFor();
+                page.keyboard().press("Escape");
+                control(page,"Configure Saved consumer").press("Enter");
+                page.getByLabel("Preview rows per input").waitFor();
+                assertEquals(1,design.loadVersion(copyId,1,f.ns,oid).getRecipe().getStages().getFirst().getViewVersion());
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    @Test @Order(30) void sensitiveEditorSmoke() throws Exception {
+        var f = fixture("Sensitive editor");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.readDraft(f.subject,f.ws,f.ns,oid).getDesign().getReaderId();
+        var recipe = textRecipe(reader);
+        recipe.setStages(List.of(stage(StageKind.SQL,"Chosen","select id from SourceRows where name = ?","SourceRows")
+                        .addParametersItem(new org.openapitools.client.model.Parameter().name("entry")
+                                .type(LogicalType.STRING).sensitive(true)),
+                stage(StageKind.OUTPUT,"Report","select * from Chosen","Chosen")));
+        var edited = new DraftInput().baseVersion(0).design(new Design().name("Private selection").description("")
+                .readerId(reader).readerVersion(1).recipe(recipe));
+        design.applyDraft(f.subject,f.ws,f.ns,oid,edited,tag(f.revision));
+        new AdministrationResourceApi(api("administrators")).addGrant(oid,
+                new GrantInput().group("private-editor").role(Role.EDITOR),f.ns);
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"private-editor");
+                visit(page,"Pipelines");
+                control(page,"Continue Private selection").click();
+                sample(page,CSV);
+                control(page,"Preview pipeline").click();
+                var field = page.getByLabel("Chosen · entry (STRING)");
+                assertEquals("password",field.getAttribute("type"));
+                field.fill("sample-2");
+                control(page,"Preview").press("Enter");
+                page.getByText("Report · Preview").waitFor();
+                assertEquals(0,page.getByText("Download preview CSV").count());
+                saveVersion(page);
+                assertEquals("",field.inputValue());
+                field.fill("sample-3");
+                control(page,"Save").press("Enter");
+                page.getByText("Saved version 1.").waitFor();
+                assertFalse(history(f.ns,"",200).contains("sample-"));
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    @Test @Order(29) void sensitiveParametersSmoke() throws Exception {
+        var f = fixture("Private arguments");
+        var oid = UUID.fromString(org);
+        var admin = new DesignResourceApi(api("administrators"));
+        var reader = admin.readDraft(f.subject,f.ws,f.ns,oid).getDesign().getReaderId();
+        var jobs = new RunResourceApi(api("administrators"));
+        var secret = "canary-"+UUID.randomUUID();
+        var records = "id,name\n1,Other\n2,"+secret+"\n";
+        Files.writeString(f.dir.resolve("input.csv"),records);
+        var declaration = new HashMap<String,Object>(Map.of("name","needle","type","STRING","sensitive",true));
+        var recipe = Map.of("engine","sqlite","bindings",textRecipe(reader).getBindings(),"stages",List.of(
+                Map.of("kind","SQL","name","Matched","inputs",List.of("SourceRows"),"rejectInvalid",false,
+                        "statement","select id from SourceRows where name = ?","parameters",List.of(declaration)),
+                Map.of("kind","OUTPUT","name","Report","inputs",List.of("Matched"),"rejectInvalid",false,"statement","select id from Matched")));
+        var draft = Map.of("baseVersion",0,"design",Map.of("name","Private filter","description","",
+                "readerId",reader,"readerVersion",1,"recipe",recipe));
+        var applied = draftRequest(f,"PUT",f.revision,draft);
+        assertEquals(200,applied.statusCode(),applied.body());
+        assertFalse(applied.body().contains("\"runtime\""));
+        long revision = json.readTree(applied.body()).required("revision").asLong();
+        declaration.put("value",secret);
+        var unsafe = draftRequest(f,"PUT",revision,draft);
+        assertTrue(Set.of(400,422).contains(unsafe.statusCode()));
+        assertFalse(unsafe.body().contains(secret));
+        var values = List.of(Map.of("stage","Matched","name","needle","value",secret));
+        var preview = new HashMap<String,Object>(Map.of("subject",f.subject,"revision",revision,"sample",records));
+        assertEquals(422,postJson(f.ns,f.workspace()+"/previews",preview).statusCode());
+        preview.put("parameters",values);
+        for (var route : List.of("/previews","/preview-events")) {
+            var result = postJson(f.ns,f.workspace()+route,preview);
+            assertEquals(200,result.statusCode());
+            assertFalse(result.body().contains(secret));
+            assertTrue(result.body().contains("\"Matched\":1"));
+        }
+        assertEquals(422,draftRequest(f,"POST",revision,Map.of("sample",records)).statusCode());
+        var saved = draftRequest(f,"POST",revision,Map.of("sample",records,"parameters",values));
+        assertEquals(200,saved.statusCode());
+        assertFalse(saved.body().contains(secret));
+        var pipeline = UUID.fromString(json.readTree(saved.body()).required("subject").asText().substring("pipeline:".length()));
+        assertFalse(json.writeValueAsString(admin.loadVersion(pipeline,1,f.ns,oid)).contains(secret));
+        assertFalse(json.writeValueAsString(admin.exportBundle(pipeline,1,f.ns,oid)).contains(secret));
+        var input = new HashMap<String,Object>(Map.of("submissionKey",UUID.randomUUID(),"pipelineId",pipeline,"version",1));
+        assertEquals(422,postJson(f.ns,"/executions",input).statusCode());
+        input.put("parameters",values);
+        var accepted = postJson(f.ns,"/executions",input);
+        assertEquals(202,accepted.statusCode());
+        assertFalse(accepted.body().contains(secret));
+        var run = UUID.fromString(json.readTree(accepted.body()).required("id").asText());
+        assertEquals("COMPLETED",terminal(jobs,run,f.ns,oid).getStatus());
+        assertEquals("id\n2\n",Files.readString(f.dir.resolve(run+".csv")));
+        var events = request(f.ns,"/runs/"+run+"/events",null,"administrators",null);
+        assertEquals(200,events.statusCode());
+        assertFalse(events.body().contains(secret));
+        assertEquals(run.toString(),json.readTree(postJson(f.ns,"/executions",input).body()).required("id").asText());
+        var changed = List.of(Map.of("stage","Matched","name","needle","value","Other"));
+        input.put("parameters",changed);
+        assertEquals(409,postJson(f.ns,"/executions",input).statusCode());
+        var repeat = "/runs/"+run+"/repeat";
+        assertEquals(422,postJson(f.ns,repeat,Map.of("submissionKey",UUID.randomUUID())).statusCode());
+        var again = postJson(f.ns,repeat,Map.of("submissionKey",UUID.randomUUID(),"parameters",changed));
+        var repeated = UUID.fromString(json.readTree(again.body()).required("id").asText());
+        assertEquals("COMPLETED",terminal(jobs,repeated,f.ns,oid).getStatus());
+        assertEquals("id\n1\n",Files.readString(f.dir.resolve(repeated+".csv")));
+
+        new AdministrationResourceApi(api("administrators")).addGrant(oid,
+                new GrantInput().group("private-operator").role(Role.OPERATOR),f.ns);
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"private-operator");
+                visit(page,"Pipelines");
+                control(page,"Run saved version 1 of Private filter").click();
+                var field = page.getByLabel("Matched · needle (STRING)");
+                assertEquals("password",field.getAttribute("type"));
+                assertEquals("",field.inputValue());
+                assertTrue(control(page,"Run now").isDisabled());
+                field.fill(secret);
+                var response = page.waitForResponse(r -> r.url().endsWith("/executions") && r.status()==202,
+                        () -> control(page,"Run now").press("Enter"));
+                var submitted = UUID.fromString(json.readTree(response.text()).required("id").asText());
+                assertEquals("COMPLETED",terminal(jobs,submitted,f.ns,oid).getStatus());
+                assertEquals("id\n2\n",Files.readString(f.dir.resolve(submitted+".csv")));
+                control(page,"Run saved version 1 of Private filter").click();
+                assertEquals("",field.inputValue());
+                control(page,"Cancel").click();
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+
+        // Hold the real worker at the claim boundary without relying on file size or scheduling.
+        input.put("parameters",values);
+        UUID lost;
+        try (var db = postgres.createConnection(""); var sql = db.createStatement()) {
+            sql.execute("""
+                create function pause_claim() returns trigger language plpgsql as $$
+                begin if old.status='QUEUED' and new.status='RUNNING' then return null; end if; return new; end $$;
+                create trigger pause_claim before update on run_record for each row execute function pause_claim()
+                """);
+            try {
+                input.put("submissionKey",UUID.randomUUID());
+                var cancelled = UUID.fromString(json.readTree(postJson(f.ns,"/executions",input).body()).required("id").asText());
+                assertEquals("CANCELLED",jobs.cancelRun(cancelled,f.ns,oid).getStatus());
+                input.put("submissionKey",UUID.randomUUID());
+                lost = UUID.fromString(json.readTree(postJson(f.ns,"/executions",input).body()).required("id").asText());
+                assertEquals("QUEUED",jobs.getRun(lost,f.ns,oid).getStatus());
+                try (var rows = sql.executeQuery("select to_jsonb(r)::text from run_record r")) {
+                    while (rows.next()) assertFalse(rows.getString(1).contains(secret));
+                }
+                assertFalse(history(f.ns,"",200).contains(secret));
+                assertFalse(Files.readString(log).contains(secret));
+                shutdown();
+                assertFalse(Files.readString(log).contains(secret));
+                sql.executeUpdate("update run_record set lease_until=clock_timestamp()-interval '1 second' where id='"+lost+"'");
+            } finally { sql.execute("drop trigger pause_claim on run_record; drop function pause_claim()"); }
+        }
+        launch();
+        var failed = terminal(new RunResourceApi(api("administrators")),lost,f.ns,oid);
+        assertEquals("FAILED",failed.getStatus());
+        assertEquals("sensitive-parameters-unavailable",failed.getIssue());
+        assertEquals("NOT_STARTED",failed.getDestination());
+        assertFalse(Files.exists(f.dir.resolve(lost+".csv")));
+        assertEquals(409,postJson(f.ns,"/executions",input).statusCode());
+        assertFalse(history(f.ns,"",200).contains(secret));
+        assertFalse(Files.readString(log).contains(secret));
+    }
+
     @Test @Order(28) void sampleLifetimeSmoke() throws Exception {
         var oid = UUID.fromString(org);
         var f = fixture("Sample lifetime");
