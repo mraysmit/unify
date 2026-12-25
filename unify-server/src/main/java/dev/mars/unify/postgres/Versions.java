@@ -3,6 +3,9 @@ package dev.mars.unify.postgres;
 import dev.mars.jtable.definitions.*;
 import dev.mars.jtable.host.Configuration.Entry;
 import dev.mars.jtable.host.Configuration.Page;
+import dev.mars.jtable.host.Configuration.LastRun;
+import dev.mars.jtable.host.Configuration.PipelineSummary;
+import dev.mars.jtable.pipeline.execution.Recipe;
 import dev.mars.jtable.host.Connections;
 
 import java.sql.*;
@@ -13,9 +16,11 @@ abstract class Versions extends Sql implements DefinitionStore {
 
     public Page list(UUID ns, boolean catalogue, String search, String kind, String category,
                      CatalogueQuery.Cursor after, int limit) {
-        String filter = """
+        String tables = """
                 from definition d join definition_version v
                      on (d.ns,d.id,d.latest)=(v.ns,v.definition_id,v.version)
+                """;
+        String filter = """
                 where d.ns=? and d.retired_at is null
                   and (not ? or d.kind in ('READER_PROVIDER','WRITER_PROVIDER','VIEW'))
                   and (?='' or d.kind=?)
@@ -23,7 +28,7 @@ abstract class Versions extends Sql implements DefinitionStore {
                   and strpos(lower(concat_ws(' ',d.name,d.id::text,v.envelope->'body'->>'description')),lower(?))>0
                 """;
         var args = new ArrayList<Object>(List.of(ns, catalogue, kind, kind, category, category, search));
-        long total = first("select count(*) " + filter, r -> r.getLong(1), args.toArray());
+        long total = first("select count(*) " + tables + filter, r -> r.getLong(1), args.toArray());
         if (after != null) {
             filter += " and (lower(d.name),d.id)>(lower(?),?) ";
             args.add(after.name());
@@ -33,11 +38,20 @@ abstract class Versions extends Sql implements DefinitionStore {
         var entries = query("""
                 select d.id,d.name,d.kind,v.envelope->'body'->>'description',v.envelope->'body'->>'category',
                        v.envelope->'body'->>'connector',d.latest,d.revision,
-                       case when d.kind='CONNECTION' then v.envelope end
+                       case when d.kind='CONNECTION' then v.envelope end,
+                       case when d.kind='PIPELINE' then v.envelope->'body'->>'recipe' end,
+                       latest.id,latest.mode,latest.status,latest.pipeline_version,latest.submitted_at
+                """ + tables + """
+                left join lateral (
+                    select id,mode,status,pipeline_version,submitted_at from run_record
+                    where d.kind='PIPELINE' and ns=d.ns and pipeline_id=d.id
+                    order by submitted_at desc,id desc limit 1
+                ) latest on true
                 """ + filter + " order by lower(d.name),d.id limit ?", r -> new Entry(
                 r.getObject(1, UUID.class), r.getString(2), r.getString(3), r.getString(4),
                 r.getString(5), r.getString(6), r.getInt(7), r.getLong(8), r.getString(9) == null ? null
-                        : Connections.endpoint(Envelope.parse(r.getString(9)).body())), args.toArray());
+                        : Connections.endpoint(Envelope.parse(r.getString(9)).body()),
+                "PIPELINE".equals(r.getString(3)) ? pipeline(r) : null), args.toArray());
         String next = null;
         if (entries.size() > limit) {
             entries.removeLast();
@@ -45,6 +59,16 @@ abstract class Versions extends Sql implements DefinitionStore {
             next = new CatalogueQuery.Cursor(last.name(), new DefinitionId(last.id())).encode();
         }
         return new Page(List.copyOf(entries), total, next);
+    }
+
+    private static PipelineSummary pipeline(ResultSet r) throws SQLException {
+        var recipe = Recipe.parse(r.getString(10));
+        var id = r.getObject(11, UUID.class);
+        var last = id == null ? null : new LastRun(id, r.getString(12), r.getString(13), r.getInt(14),
+                r.getTimestamp(15).toInstant().toString());
+        if (recipe == null) return new PipelineSummary(List.of("Source"), 2, "CSV", "sqlite", last);
+        var inputs = recipe.bindings().stream().map(b -> b.displayName() == null ? b.alias() : b.displayName()).toList();
+        return new PipelineSummary(inputs, recipe.stages().size() + 1, recipe.destination().format(), recipe.engine(), last);
     }
 
     private static DefinitionSummary summary(ResultSet r) throws SQLException {
@@ -88,9 +112,11 @@ abstract class Versions extends Sql implements DefinitionStore {
         if (current == null || current.retired()) return missing();
         if (current.latestVersion() != base) return Result.conflict("newer-version", current.latestVersion());
         if (current.kind() != envelope.kind()) return Result.invalid("kind", "kind", "Definition kind changed");
-        var previous = load(ns, new VersionRef(id, base)).orElseThrow();
-        if (previous.sha256().equals(envelope.contentSha256()) && previous.dependencies().equals(pins)) {
-            return Result.ok(previous);
+        // FR035 assigns a version to each explicit publication, even for unchanged SQL.
+        if (current.kind() != DefinitionKind.VIEW) {
+            var previous = load(ns, new VersionRef(id, base)).orElseThrow();
+            if (previous.sha256().equals(envelope.contentSha256()) && previous.dependencies().equals(pins))
+                return Result.ok(previous);
         }
         if (update("update definition set latest=latest+1,revision=revision+1 where ns=? and id=? and latest=?",
                 ns.value(), id.value(), base) != 1) return Result.conflict("newer-version", null);
