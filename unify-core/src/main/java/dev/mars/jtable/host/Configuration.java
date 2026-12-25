@@ -68,8 +68,10 @@ public record Configuration(ConfigurationStore store, Actor actor, dev.mars.jtab
                           String layout, long preferenceRevision, boolean manageOrganisation) {}
     public record Preference(String layout, long revision) {}
     public record Grant(UUID id, UUID org, UUID ns, String group, Role role) {}
+    public record LastRun(UUID id, String mode, String status, int pipelineVersion, String submittedAt) {}
+    public record PipelineSummary(List<String> inputs, int stageCount, String outputFormat, String engine, LastRun lastRun) {}
     public record Entry(UUID id, String name, String kind, String description, String category,
-                        String connector, int version, long revision, Endpoint endpoint) {}
+                        String connector, int version, long revision, Endpoint endpoint, PipelineSummary pipeline) {}
     public record Page(List<Entry> entries, long total, String next) {}
     public record Design(String name, String description, UUID readerId, Integer readerVersion, Recipe recipe) {}
     public record Draft(String subject, Design design, int baseVersion, long revision, boolean dirty) {}
