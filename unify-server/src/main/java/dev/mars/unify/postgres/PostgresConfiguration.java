@@ -13,7 +13,13 @@ import java.util.*;
 import java.util.function.Function;
 
 /** Explicit local transactions. Neither the host nor the HTTP layer owns a JDBC connection. */
-public record PostgresConfiguration(DataSource dataSource) implements ConfigurationStore {
+public final class PostgresConfiguration implements ConfigurationStore {
+    private final DataSource dataSource;
+    private final PendingInputs inputs = new PendingInputs();
+
+    public PostgresConfiguration(DataSource dataSource) { this.dataSource = dataSource; }
+    public void clearPendingInputs() { inputs.clear(); }
+
     public void initialize(UUID org, UUID ns, String group) {
         var system = new Actor(new HostContext.Principal("system:bootstrap", "Bootstrap"), Set.of());
         transaction(system, Lock.ADMIN, null, session -> {
@@ -33,8 +39,9 @@ public record PostgresConfiguration(DataSource dataSource) implements Configurat
                                                Function<Session, Result<T>> work) {
         try (var connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
+            var tx = new PgSession(connection, inputs);
+            boolean committed = false;
             try {
-                var tx = new PgSession(connection);
                 // Serialize structure and grant changes against all users. Independent namespace writes can run together.
                 tx.query(lock == Lock.ADMIN ? "select pg_advisory_xact_lock(1902,1)"
                         : "select pg_advisory_xact_lock_shared(1902,1)", r -> true);
@@ -47,8 +54,10 @@ public record PostgresConfiguration(DataSource dataSource) implements Configurat
                 }
                 tx.query("select set_config('unify.actor', ?, true)", r -> true, actor.id());
                 var result = work.apply(tx);
-                if (result.isOk()) connection.commit();
-                else connection.rollback();
+                if (result.isOk()) {
+                    connection.commit();
+                    committed = true;
+                } else connection.rollback();
                 return result;
             } catch (SqlFailure failure) {
                 connection.rollback();
@@ -56,6 +65,8 @@ public record PostgresConfiguration(DataSource dataSource) implements Configurat
             } catch (SQLException | RuntimeException failure) {
                 connection.rollback();
                 throw failure;
+            } finally {
+                tx.completed(committed);
             }
         } catch (SQLException error) {
             if ("23505".equals(error.getSQLState())) return Result.conflict("duplicate-name-or-grant", null);
