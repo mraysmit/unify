@@ -2,6 +2,7 @@ package dev.mars.unify.api;
 
 import dev.mars.jtable.host.Configuration;
 import dev.mars.jtable.host.Plans;
+import dev.mars.jtable.host.RunParameter;
 import dev.mars.jtable.host.Bundles;
 import dev.mars.jtable.host.Configuration.*;
 import io.quarkus.security.Authenticated;
@@ -31,7 +32,9 @@ public class DesignResource {
     @PathParam("ns") UUID ns;
 
     public record DraftInput(int baseVersion, Design design, String sample) {}
-    public record SaveInput(String sample, String note) {}
+    public record SaveInput(String sample, String note,
+            @Schema(description = "Runtime values for validation only. Required for sensitive declarations.")
+            java.util.List<RunParameter> parameters) {}
     public record ProviderInput(String kind, String name, String description, String category, String connector) {}
     public record PreferencesInput(String layout) {}
 
@@ -102,6 +105,14 @@ public class DesignResource {
             content = @Content(schema = @Schema(implementation = dev.mars.jtable.host.Designs.Revision[].class)))
     public Response versions(@PathParam("id") UUID id, @QueryParam("before") @DefaultValue("2147483647") int before) {
         return Responses.send(caller.get().designs().revisions(scope(null),id,before));
+    }
+
+    @POST @Path("plans/bind-view")
+    @Operation(operationId = "bindView")
+    @APIResponse(responseCode = "200", description = "Validated recipe pinned to the requested view version",
+            content = @Content(schema = @Schema(implementation = dev.mars.jtable.pipeline.execution.Recipe.class)))
+    public Response bindView(Plans.BindViewInput body) {
+        return Responses.send(caller.get().plans().bindView(scope(null), body));
     }
 
     @POST @Path("plans/rename-result")
@@ -236,7 +247,8 @@ public class DesignResource {
             @PathParam("subject") String subject,
             SaveInput body, @HeaderParam("If-Match") String etag) {
         return Responses.conditional(etag, revision ->
-                caller.get().designs().save(scope(ws), subject, revision, body == null ? null : body.sample(), body == null ? null : body.note()));
+                caller.get().designs().save(scope(ws), subject, revision, body == null ? null : body.sample(),
+                        body == null ? null : body.note(), body == null ? null : body.parameters()));
     }
 
     @PUT @Path("workspaces/{ws}/preferences")
