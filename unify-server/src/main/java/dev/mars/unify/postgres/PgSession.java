@@ -8,7 +8,7 @@ import java.sql.*;
 import java.util.*;
 
 final class PgSession extends RunQueries implements Session {
-    PgSession(Connection connection) { super(connection); }
+    PgSession(Connection connection, PendingInputs inputs) { super(connection, inputs); }
 
     @Override public List<Context> contexts(Actor actor) {
         return query("""
