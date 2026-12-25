@@ -24,17 +24,26 @@ const endpoint = z.object({
   headers: z.array(z.string()).nullish(),
 })
 export type Endpoint = z.infer<typeof endpoint>
+const runStatus = z.enum(['QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'ABANDONED'])
+const pipeline = z.object({
+  inputs: z.array(z.string()), stageCount: z.int(), outputFormat: z.string(), engine: z.string(),
+  lastRun: z.object({
+    id: z.uuid(), mode: z.enum(['EXECUTION', 'PREVIEW']), status: runStatus, pipelineVersion: z.int(), submittedAt: z.string(),
+  }).nullish(),
+})
 const entry = z.object({
   id: z.uuid(), kind: z.string(), name: z.string(), description: z.string(),
   version: z.number(), category: z.string().nullish(), connector: z.string().nullish(), endpoint: endpoint.nullish(),
 })
-const page = z.object({ entries: z.array(entry.extend({ revision: z.number() })), next: z.string().nullish(), total: z.number() })
+const page = z.object({ entries: z.array(entry.extend({ revision: z.number(), pipeline: pipeline.nullish() })), next: z.string().nullish(), total: z.number() })
 export const types = ['STRING', 'INT32', 'DOUBLE', 'BOOLEAN', 'DATE', 'TIME', 'LOCAL_DATETIME'] as const
 const logical = z.enum(types)
 const field = z.strictObject({ name: z.string(), type: logical, nullable: z.boolean() })
 const pin = z.strictObject({ id: z.uuid(), version: z.int().positive() })
 /** A saved connection and its file, table, source query or HTTP request path. */
-const parameters = z.array(z.strictObject({ name: z.string(), type: logical, value: z.string().nullish() })).nullish()
+const parameters = z.array(z.strictObject({
+  name: z.string(), type: logical, value: z.string().nullish(), sensitive: z.boolean().optional(),
+}).refine(p => !p.sensitive || p.value == null, 'Sensitive parameters cannot have defaults')).nullish()
 const choice = pin.extend({ resource: text, query: z.strictObject({ statement: z.string(), parameters }).nullish() })
 export type ConnectionPin = z.infer<typeof choice>
 export const connectors = ['FILE', 'H2', 'SQLITE', 'HTTP_JSON'] as const
@@ -130,7 +139,7 @@ const run = z.object({
   pipelineName: z.string().nullish(), repeatOf: z.uuid().nullish(),
   stageRows: sample.shape.stageRows, joins: sample.shape.joins.optional(),
   pipelineVersion: z.number().nullish(), readerId: z.uuid(), readerVersion: z.number(),
-  actor: z.string(), status: z.enum(['QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'ABANDONED']),
+  actor: z.string(), status: runStatus,
   cancelRequested: z.boolean(), destination: z.enum(['NOT_STARTED', 'COMMITTED', 'UNKNOWN']),
   engine: z.string(), engineVersion: z.string().nullish(), recordsRead: z.number(), recordsWritten: z.number(),
   outputFormat: z.string().optional(), skipped: z.number().optional(), replaces: z.boolean().optional(), phase: z.string().nullish(), outputName: text,
@@ -233,7 +242,7 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
   const root = (s: Scope) => 'orgs/' + s.org + '/namespaces/' + s.ns
   const workspace = (s: Selection) => root(s) + '/workspaces/' + s.ws
   const subject = (s: Selection, key: string) => workspace(s) + '/drafts/' + encodeURIComponent(key)
-  async function definitions(s: Scope, kind: 'CONNECTION' | 'PIPELINE', signal: AbortSignal) {
+  async function definitions(s: Scope, kind: 'CONNECTION' | 'PIPELINE' | 'VIEW', signal: AbortSignal) {
     const entries: Page['entries'] = []
     let cursor: string | null | undefined
     do {
@@ -255,6 +264,7 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
       send(probe, root(s) + '/providers/' + id + '/versions/' + version +
         '/connection?live=' + (mode !== 'validate') + '&get=' + (mode === 'get'), signal, 'POST'),
     connections: (s: Scope, signal: AbortSignal) => definitions(s, 'CONNECTION', signal),
+    views: (s: Scope, signal: AbortSignal) => definitions(s, 'VIEW', signal),
     pipelines: (s: Scope, signal: AbortSignal) => definitions(s, 'PIPELINE', signal),
     checkConnection: (s: Scope, settings: ConnectionSettings, mode: 'validate' | 'test' | 'get', signal: AbortSignal) =>
       send(probe, root(s) + '/connections/check?live=' + (mode !== 'validate') + '&get=' + (mode === 'get'), signal, 'POST', settings),
@@ -281,13 +291,15 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
       send(draft, subject(s, edit.subject), signal, 'PUT', {
         baseVersion: edit.baseVersion, design: edit.design, sample,
       }, edit.revision),
-    save: (s: Selection, edit: Draft, signal: AbortSignal, sample: string, note?: string) =>
-      send(draft, subject(s, edit.subject) + '/versions', signal, 'POST', { sample, note }, edit.revision),
+    save: (s: Selection, edit: Draft, signal: AbortSignal, sample: string, note?: string, parameters?: Submission['parameters']) =>
+      send(draft, subject(s, edit.subject) + '/versions', signal, 'POST', { sample, note, parameters }, edit.revision),
     rewire: (s: Scope, value: Recipe, stage: string, before: string, after: string, signal: AbortSignal) =>
       send(z.object({ after: z.string() }), root(s) + '/plans/rename', signal, 'POST',
         { recipe: value, stage, before, after }),
     outline: (s: Scope, value: Recipe, position: number, signal: AbortSignal) =>
       send(outline, root(s) + '/plans/outline', signal, 'POST', { recipe: value, position }),
+    bindView: (s: Scope, value: Recipe, viewId: string, version: number, signal: AbortSignal) =>
+      send(recipe, root(s) + '/plans/bind-view', signal, 'POST', { recipe: value, viewId, version }),
     compose: (s: Scope, input: Composition, signal: AbortSignal) =>
       send(composed, root(s) + '/plans/compose', signal, 'POST', input),
     lesson: (s: Scope, signal: AbortSignal, csv?: string) =>
