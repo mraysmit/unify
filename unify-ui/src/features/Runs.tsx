@@ -12,7 +12,10 @@ const outcomes = {
 } as const
 const destinations = { NOT_STARTED: 'Not started', COMMITTED: 'Committed', UNKNOWN: 'Unknown' } as const
 
-function Status({ run }: { run: Run }) {
+const kind = (item: Run) => item.mode === 'PREVIEW' ? 'Preview' : 'Execution'
+const when = (item: Run) => new Date(item.startedAt ?? item.submittedAt).toLocaleString()
+
+export function Status({ run }: { run: Pick<Run, 'status'> }) {
   const [label, colour] = outcomes[run.status]
   return <span className={'badge ' + colour}>{label}</span>
 }
@@ -132,8 +135,6 @@ export function RunHistory({ client, org, ns, executable, refresh, workbench, re
   const cancelling = (item: Run) => !item.endedAt && executable && <Button disabled={item.cancelRequested} onClick={() => cancel(item.id)}>
     {item.cancelRequested ? 'Cancellation requested' : 'Cancel run'}</Button>
   const detail = items.find(item => item.id === opened)
-  const kind = (item: Run) => item.mode === 'PREVIEW' ? 'Preview' : 'Execution'
-  const when = (item: Run) => new Date(item.startedAt ?? item.submittedAt).toLocaleString()
 
   return <>
     <PageHeading title="Run history" about="runs" description="Inspect outcomes, record counts and the definitions used for each run.">
@@ -173,12 +174,19 @@ export function RunHistory({ client, org, ns, executable, refresh, workbench, re
         if (last) setCursors([...cursors, last.id])
       }}>Older runs</Button>
     </div>}
-    <Dialog wide open={!!detail} close={() => open(undefined)} title={detail ? kind(detail) + ' · ' + (detail.pipelineName || 'Pipeline') + (detail.pipelineVersion ? ' v' + detail.pipelineVersion : '') : ''}
-      subtitle={detail && when(detail) + ' · submitted by ' + detail.actor}
-      footer={detail && <>{cancelling(detail)}
+    <RunDetails detail={detail} close={() => open(undefined)}>
+      {detail && <>{cancelling(detail)}
         {executable && repeat && detail.mode === 'EXECUTION' && detail.endedAt && detail.pipelineId && detail.pipelineVersion &&
           <Button type="primary" onClick={() => { open(undefined); repeat(detail) }}>Repeat original run</Button>}
-        <Button onClick={() => open(undefined)}>Close</Button></>}>
+      </>}
+    </RunDetails>
+  </>
+}
+
+export function RunDetails({ detail, close, children }: { detail?: Run, close: () => void, children?: React.ReactNode }) {
+  return <Dialog wide open={!!detail} close={close} title={detail ? kind(detail) + ' · ' + (detail.pipelineName || 'Pipeline') + (detail.pipelineVersion ? ' v' + detail.pipelineVersion : '') : ''}
+      subtitle={detail && when(detail) + ' · submitted by ' + detail.actor}
+      footer={<>{children}<Button onClick={close}>Close</Button></>}>
       {detail && <>
         <div className="row"><Status run={detail} /><span className="badge">{kind(detail)}</span><span className="badge blue">{engineName(detail.engine)} {detail.engineVersion}</span></div>
         <dl className="stats small">{([['Records read', detail.recordsRead], ['Records prepared', detail.recordsWritten], ['Rejected', detail.rejected],
@@ -196,5 +204,4 @@ export function RunHistory({ client, org, ns, executable, refresh, workbench, re
         {detail.destination === 'UNKNOWN' && <p className="notice amber"><WarningOutlined /><span>Check the destination before repeating this run.</span></p>}
       </>}
     </Dialog>
-  </>
 }
