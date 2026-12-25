@@ -3,7 +3,7 @@ import { URLSearchParams as NodeSearchParams } from 'node:url'
 import { once } from 'node:events'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { discover, settings } from '../src/api/client'
-import { configuration, type Draft } from '../src/api/configuration'
+import { configuration, type Draft, type Recipe } from '../src/api/configuration'
 import { useWorkspace, keyOf, selection } from '../src/state/workspace'
 import { identity } from '../src/api/identity'
 import { createWorkbench } from '../src/store/api/workbench'
@@ -29,6 +29,10 @@ const record = { id: crypto.randomUUID(), mode: 'EXECUTION', readerId: ws, reade
   pipelineName: 'Holdings', repeatOf: ws, stageRows: { Trades: 12 }, joins: [{ stage: 'Named',
     left: 'Trades', leftRecords: 12, leftUnmatched: 0, right: 'Desks', rightRecords: 2, rightUnmatched: 1, reported: 0 }],
   recordsRead: 12, recordsWritten: 12, rejected: 0, submittedAt: '2026-01-01T00:00:00Z' }
+const viewRequests: string[] = []
+const output: Recipe = { engine: 'sqlite', bindings: [{ alias: 'Source', providerId: org, version: 1,
+  fields: [{ name: 'id', type: 'STRING', nullable: false }] }],
+  stages: [{ kind: 'OUTPUT', name: 'Report', inputs: ['Source'], statement: 'select id from Source', rejectInvalid: false }] }
 const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json')
   if (req.url === '/ui/config.json') {
@@ -42,6 +46,16 @@ const server = createServer((req, res) => {
       id_token: 'e30.' + claims + '.fixture' }))
   } else if (req.url === '/api/v1/contexts') {
     res.end(JSON.stringify([current]))
+  } else if (req.url?.endsWith('/plans/bind-view') && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => { body += String(chunk) })
+    req.on('end', () => {
+      viewRequests.push(body)
+      res.end(JSON.stringify({ ...output, stages: [
+        { ...output.stages[0], name: 'Picked', kind: 'SQL', viewId: ws, viewVersion: 3 },
+        { ...output.stages[0], inputs: ['Picked'], statement: 'select id from Picked' },
+      ] }))
+    })
   } else if (req.url?.includes('/catalogue?') || req.url?.includes('/definitions?')) {
     const url = new URL(req.url, location.origin)
     const late = url.pathname.includes(ns)
@@ -147,6 +161,15 @@ beforeAll(async () => {
   jsdom.reconfigure({ url: 'http://127.0.0.1:' + address.port + '/ui/' })
 })
 afterAll(() => { server.close(); server.closeAllConnections() })
+
+test('binding sends the chosen view version and returns a new pinned recipe without changing the original', async () => {
+  const client = configuration(() => 'grant', () => {})
+  const result = await client.bindView({ org, ns }, output, ws, 3, new AbortController().signal)
+  expect(viewRequests.map(request => JSON.parse(request))).toEqual([{ recipe: output, viewId: ws, version: 3 }])
+  expect(result.stages[0]).toMatchObject({ viewId: ws, viewVersion: 3 })
+  expect(result.stages[1]?.inputs).toEqual(['Picked'])
+  expect(output.stages).toHaveLength(1)
+})
 
 test('only validated payloads and safe errors reach the cache', async () => {
   const scope = { org, ns }
