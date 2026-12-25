@@ -14,7 +14,22 @@ import java.sql.*;
 import java.util.*;
 
 abstract class RunQueries extends Versions implements RunStore {
-    RunQueries(Connection connection) { super(connection); }
+    private final PendingInputs inputs;
+    private UUID reserved;
+    private UUID cancelled;
+
+    RunQueries(Connection connection, PendingInputs inputs) {
+        super(connection);
+        this.inputs = inputs;
+    }
+
+    void completed(boolean committed) {
+        if (reserved != null) {
+            if (committed) inputs.committed(reserved);
+            else inputs.discard(reserved);
+        }
+        if (committed && cancelled != null) inputs.discard(cancelled);
+    }
 
     private static String instant(ResultSet r, String field) throws SQLException {
         var time = r.getTimestamp(field);
@@ -60,24 +75,33 @@ abstract class RunQueries extends Versions implements RunStore {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Override public Submission submitted(UUID ns, String actor, UUID key, List<RunParameter> parameters) {
-        return first("""
-                select *, parameter_digest=sha256(convert_to(?, 'UTF8')) as same_parameters
-                from run_record where ns=? and actor=? and submission=?
-                """, r -> new Submission(map(r), r.getBoolean("same_parameters")),
-                JSON.writeValueAsString(parameters), ns, actor, key);
+        // Compare locally even for conflicts. A retry may contain sensitive values for a different version.
+        return first("select * from run_record where ns=? and actor=? and submission=?", r -> {
+            var saved = r.getBytes("parameter_digest");
+            var actual = inputs.verifier(key, JSON.writeValueAsBytes(parameters), saved.length == 33);
+            return new Submission(map(r), java.security.MessageDigest.isEqual(saved, actual));
+        }, ns, actor, key);
     }
 
     @Override public Run enqueue(Scope scope, Actor actor, UUID key, Version version, List<RunParameter> parameters, UUID repeatOf) {
-        var body = JSON.writeValueAsString(parameters);
+        var id = UUID.randomUUID();
+        boolean sensitive = version.recipe() != null && version.recipe().requiresSensitiveInputs();
+        if (sensitive) {
+            if (!inputs.reserve(id, parameters)) return null;
+            reserved = id;
+        }
+        var body = sensitive ? inputs.owner : JSON.writeValueAsString(parameters);
+        var verifier = inputs.verifier(key, JSON.writeValueAsBytes(parameters), sensitive);
         return first("""
                 insert into run_record(id,org,ns,mode,actor,actor_groups,submission,pipeline_id,pipeline_version,
-                                       reader_id,reader_version,engine,output_format,replaces,output_name,status,queued_parameters,parameter_digest,pipeline_name,repeat_of)
-                values(gen_random_uuid(),?,?,'EXECUTION',?,?,?,?,?,?,?,?,?,?,?,'QUEUED',?,sha256(convert_to(?, 'UTF8')),?,?) returning *
-                """, RunQueries::map, scope.org(), scope.ns(), actor.id(), actor.groups(), key,
+                                       reader_id,reader_version,engine,output_format,replaces,output_name,status,queued_parameters,parameter_digest,pipeline_name,repeat_of,lease_until)
+                values(?,?,?,'EXECUTION',?,?,?,?,?,?,?,?,?,?,?,'QUEUED',?,?,?,?,
+                       case when ? then clock_timestamp()+interval '15 seconds' end) returning *
+                """, RunQueries::map, id, scope.org(), scope.ns(), actor.id(), actor.groups(), key,
                 version.id(), version.version(), version.readerId(), version.readerVersion(), engine(version.recipe()),
                 output(version.recipe()).format(), Boolean.TRUE.equals(output(version.recipe()).replace()),
                 version.recipe() == null || version.recipe().outputConnection() == null ? null
-                        : version.recipe().outputConnection().resource(), body, body, version.name(), repeatOf);
+                        : version.recipe().outputConnection().resource(), body, verifier, version.name(), repeatOf, sensitive);
     }
 
     @Override public Run run(UUID ns, UUID id) {
@@ -102,19 +126,24 @@ abstract class RunQueries extends Versions implements RunStore {
     }
 
     @Override public Run cancel(UUID ns, UUID id) {
-        return first("""
+        var run = first("""
                 update run_record set cancel_requested=true, queued_parameters=null,
+                    lease_until=case when status='QUEUED' then null else lease_until end,
                     status=case when status='QUEUED' then 'CANCELLED' else status end,
                     ended_at=case when status='QUEUED' then clock_timestamp() else ended_at end,
                     actor_groups=case when status='QUEUED' then '{}' else actor_groups end
                 where ns=? and id=? and mode='EXECUTION' and status in ('QUEUED','RUNNING','CANCELLED')
                       and not publishing returning *
                 """, RunQueries::map, ns, id);
+        if (run != null) cancelled = id;
+        return run;
     }
 
     @Override public Claim claim() {
-        return first("""
+        var job = first("""
                 with job as (select id,queued_parameters from run_record where status='QUEUED'
+                             and (queued_parameters is null or queued_parameters not like '@%'
+                                  or (queued_parameters=? and lease_until>clock_timestamp()))
                              order by submitted_at,id limit 1 for update skip locked)
                 update run_record r set status='RUNNING', started_at=clock_timestamp(),claim=gen_random_uuid(),
                     lease_until=clock_timestamp()+interval '15 seconds', queued_parameters=null
@@ -123,10 +152,16 @@ abstract class RunQueries extends Versions implements RunStore {
                 """, r -> new Claim(new Scope(r.getObject("org", UUID.class), r.getObject("ns", UUID.class), null),
                 new Actor(new HostContext.Principal(r.getString("actor"), null),
                         Set.of((String[]) r.getArray("actor_groups").getArray())),
-                map(r), r.getObject("claim", UUID.class), parameters(r.getString("claimed_parameters"))));
+                map(r), r.getObject("claim", UUID.class), parameters(r.getObject("id", UUID.class),
+                        r.getString("claimed_parameters"))), inputs.owner);
+        if (job == null || job.parameters() != null) return job;
+        finish(job, new Metrics("FAILED", "NOT_STARTED", 0, 0, 0, null,
+                "sensitive-parameters-unavailable", 0, Map.of(), List.of()));
+        return null;
     }
 
-    private static List<RunParameter> parameters(String body) {
+    private List<RunParameter> parameters(UUID id, String body) {
+        if (inputs.owner.equals(body)) return inputs.take(id);
         return body == null ? List.of() : List.of(JSON.readValue(body, RunParameter[].class));
     }
 
@@ -151,6 +186,20 @@ abstract class RunQueries extends Versions implements RunStore {
     }
 
     @Override public void reap() {
+        var pending = inputs.committedIds();
+        if (!pending.isEmpty()) {
+            var active = query("""
+                    update run_record set lease_until=clock_timestamp()+interval '15 seconds'
+                    where status='QUEUED' and queued_parameters=? and lease_until>clock_timestamp() returning id
+                    """, r -> r.getObject("id", UUID.class), inputs.owner);
+            // Includes cancellations made through another instance. Ignore concurrent, uncommitted submissions.
+            for (UUID id : pending) if (!active.contains(id)) inputs.discard(id);
+        }
+        update("""
+                update run_record set status='FAILED',ended_at=clock_timestamp(),lease_until=null,
+                    queued_parameters=null,actor_groups='{}',issue='sensitive-parameters-unavailable'
+                where status='QUEUED' and queued_parameters like '@%' and lease_until<=clock_timestamp()
+                """);
         update("""
                 update run_record set status='ABANDONED',ended_at=clock_timestamp(),claim=null,
                     lease_until=null,actor_groups='{}',issue='worker-lease-expired',
