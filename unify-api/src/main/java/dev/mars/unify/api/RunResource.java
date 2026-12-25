@@ -62,10 +62,10 @@ public class RunResource {
             Integer resultLimit,
             @Schema(description = "Session handles by binding alias. Use instead of sample or sampleId.")
             Map<String, UUID> sampleIds,
-            @Schema(description = "Non-secret source and stage parameters for this preview only.")
+            @Schema(description = "Runtime values for this preview. Sensitive inputs require inline samples and return only schema and counts.")
             List<RunParameter> parameters) {}
     public record ExecutionInput(UUID submissionKey, UUID pipelineId, int version,
-            @Schema(description = "Non-secret overrides by source or stage alias and parameter name. Omit to use saved defaults. A null value binds SQL NULL.")
+            @Schema(description = "Overrides by source or stage alias and name. Supply every sensitive value on each submission. Other parameters may use saved defaults or SQL NULL.")
             List<RunParameter> parameters) {}
 
     private Scope scope() { return new Scope(org, ns, null); }
@@ -89,6 +89,7 @@ public class RunResource {
         var prepared = service.runs().preparePreview(scope, body.subject(), body.revision(), null, null, body.parameters());
         if (!prepared.isOk()) return Responses.send(prepared);
         var plan = prepared.orElseThrow();
+        if (plan.sensitive()) return Responses.send(Result.invalid("invalid-parameter", "sample", "Use inline records with sensitive parameters."));
         var binding = body.binding();
         if (body.parameters() != null && body.parameters().stream().anyMatch(p ->
                 binding != null ? !binding.equals(p.stage()) : plan.bindings().stream().noneMatch(b -> b.alias().equals(p.stage()))))
@@ -125,6 +126,7 @@ public class RunResource {
             // OpenAPI Generator sends an empty map when the caller uses inline text or a single handle.
             boolean byBinding = ids != null && !ids.isEmpty();
             if (id == null && !byBinding) return Result.ok(new Resolved(plan, inline));
+            if (plan.sensitive()) return Result.invalid("invalid-parameter", "sample", "Use inline records with sensitive parameters.");
             if (inline != null || id != null && byBinding)
                 return Result.invalid("invalid-field", "sample", "Choose one of sample, sampleId or sampleIds");
             var actor = service.actor().id();
@@ -182,7 +184,7 @@ public class RunResource {
             Integer resultLimit,
             @Schema(description = "Session handles for the bindings needed by the target. Use instead of sample or sampleId.")
             Map<String, UUID> sampleIds,
-            @Schema(description = "Non-secret source and stage parameters for this preview only.")
+            @Schema(description = "Runtime values for this preview. Sensitive inputs require inline samples and return only schema and counts.")
             List<RunParameter> parameters) {}
 
     /**
@@ -289,7 +291,9 @@ public class RunResource {
         return accepted(caller.get().runs().submit(scope(), body.submissionKey(), body.pipelineId(), body.version(), body.parameters()));
     }
 
-    public record RepeatInput(UUID submissionKey, List<RunParameter> parameters) {}
+    public record RepeatInput(UUID submissionKey,
+            @Schema(description = "Supply fresh values for all sensitive declarations. Previous values are never replayed.")
+            List<RunParameter> parameters) {}
 
     @POST @Path("runs/{id}/repeat")
     @Operation(operationId = "repeatRun", description = "Submit a terminal execution's pinned version with fresh overrides. Omitted values use the saved defaults.")
