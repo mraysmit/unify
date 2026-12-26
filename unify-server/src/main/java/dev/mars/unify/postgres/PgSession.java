@@ -94,6 +94,20 @@ final class PgSession extends RunQueries implements Session {
 
     @Override public void remove(Structure item) {
         if (item.kind() == Kind.WORKSPACE) update("delete from draft where ws=?", item.id());
+        if (item.kind() == Kind.NAMESPACE) {
+            // The cascade drops this namespace's preferences. Keep each session's place in
+            // the recency order without copying the removed layout over the default layout.
+            update("""
+                    insert into workspace_preference(principal,org,ns,ws,layout,changed_at)
+                    select p.principal,p.org,n.id,p.ws,'cards',p.changed_at
+                    from workspace_preference p join namespace n on n.org=p.org and n.name='default'
+                    where p.ns=? and not exists (
+                        select 1 from workspace_preference newer where newer.principal=p.principal
+                        and newer.ws=p.ws and newer.changed_at>p.changed_at)
+                    on conflict(principal,ws,ns) do update set changed_at=excluded.changed_at
+                    where workspace_preference.changed_at<excluded.changed_at
+                    """, item.id());
+        }
         update("delete from " + table(item.kind()) + " where id=?", item.id());
     }
 
