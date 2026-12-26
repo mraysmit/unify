@@ -168,6 +168,7 @@ export type Grant = z.infer<typeof grant>
 export type Revision = z.infer<typeof revision>
 export type Version = z.infer<typeof version>
 export type Context = z.infer<typeof context>
+export type Structure = z.infer<typeof structure>
 export type Page = z.infer<typeof page>
 export type Draft = z.infer<typeof draft>
 export type Design = z.infer<typeof design>
@@ -241,6 +242,7 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
   }
 
   const root = (s: Scope) => 'orgs/' + s.org + '/namespaces/' + s.ns
+  const itemPath = (item: Structure) => 'orgs/' + item.org + '/structure/' + item.kind + '/' + item.id
   const workspace = (s: Selection) => root(s) + '/workspaces/' + s.ws
   const subject = (s: Selection, key: string) => workspace(s) + '/drafts/' + encodeURIComponent(key)
   async function definitions(s: Scope, kind: 'CONNECTION' | 'PIPELINE' | 'VIEW', signal: AbortSignal) {
@@ -282,6 +284,10 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
       send(preference, workspace(s) + '/preferences', signal, 'PUT', { layout }, revision),
     create: (org: string, input: Schema['StructureInput'], signal: AbortSignal) =>
       send(structure, 'orgs/' + org + '/structure', signal, 'POST', input),
+    renameStructure: (item: Structure, name: string, description: string, signal: AbortSignal) =>
+      send(structure, itemPath(item), signal, 'PUT', { kind: item.kind, name, description }, item.revision),
+    removeStructure: (item: Structure, signal: AbortSignal) =>
+      send(structure, itemPath(item), signal, 'DELETE', undefined, item.revision),
     register: (s: Scope, input: Schema['ProviderInput'], signal: AbortSignal) =>
       send(version, root(s) + '/providers', signal, 'POST', input),
     revise: (s: Scope, id: string, revision: number, input: Schema['ProviderInput'], signal: AbortSignal) =>
