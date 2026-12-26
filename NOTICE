@@ -22,6 +22,14 @@ This product includes software developed by Mark Andrew Ray-Smith Cityline Ltd.
 
 This software contains the following third-party components:
 
+Oracle JDBC Thin (com.oracle.database.jdbc:ojdbc17:23.26.4.0.0)
+  Oracle Free Use Terms and Conditions
+  https://www.oracle.com/downloads/licenses/oracle-free-license.html
+
+Microsoft JDBC Driver for SQL Server (com.microsoft.sqlserver:mssql-jdbc:13.6.3.jre11)
+  MIT License
+  https://github.com/microsoft/mssql-jdbc/blob/main/LICENSE
+
 PostgreSQL JDBC Driver (org.postgresql:postgresql:42.6.0)
   License: BSD 2-Clause License
   Copyright (c) 1997, PostgreSQL Global Development Group
