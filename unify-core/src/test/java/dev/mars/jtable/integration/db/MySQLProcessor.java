@@ -17,6 +17,7 @@ package dev.mars.jtable.integration.db;
 
 import dev.mars.jtable.core.model.ITable;
 import dev.mars.jtable.io.common.datasource.DbConnection;
+import dev.mars.jtable.io.common.mapping.ColumnMapping;
 import dev.mars.jtable.io.common.mapping.MappingConfiguration;
 import dev.mars.jtable.io.files.jdbc.JDBCMappingReader;
 import dev.mars.jtable.io.files.jdbc.JDBCMappingWriter;
@@ -52,15 +53,8 @@ public class MySQLProcessor {
             throw new SQLException("Database connection is not established");
         }
 
-        JDBCMappingReader reader = new JDBCMappingReader();
-
-        try {
-            reader.readFromDatabase(table, mappingConfiguration);
-            logger.info("Successfully read {} rows from MySQL database", table.getRowCount());
-        } catch (Exception e) {
-            logger.error("Error reading from MySQL database: {}", e.getMessage(), e);
-            throw new SQLException("Failed to read from MySQL database", e);
-        }
+        new JDBCMappingReader().readFromDatabase(table, mappingConfiguration, connection);
+        logger.info("Successfully read {} rows from MySQL database", table.getRowCount());
     }
 
     /**
@@ -80,71 +74,16 @@ public class MySQLProcessor {
             throw new SQLException("Database connection is not established");
         }
 
-        // Create table if specified in options
-        if (Boolean.TRUE.equals(mappingConfiguration.getOptions().get("createTable"))) {
-            createTableIfNotExists(connection, mappingConfiguration);
-        }
-
-        JDBCMappingWriter writer = new JDBCMappingWriter();
-
-        try {
-            writer.writeToDatabase(table, mappingConfiguration);
-            logger.info("Successfully wrote {} rows to MySQL database", table.getRowCount());
-        } catch (Exception e) {
-            logger.error("Error writing to MySQL database: {}", e.getMessage(), e);
-            throw new SQLException("Failed to write to MySQL database", e);
-        }
+        new MySQLWriter().writeToDatabase(table, mappingConfiguration, connection);
+        logger.info("Successfully wrote {} rows to MySQL database", table.getRowCount());
     }
 
-    /**
-     * Creates a table in MySQL if it doesn't exist, based on the mapping configuration.
-     *
-     * @param connection the database connection
-     * @param mappingConfiguration the mapping configuration
-     * @throws SQLException if a database error occurs
-     */
-    private void createTableIfNotExists(DbConnection connection, 
-                                      MappingConfiguration mappingConfiguration) throws SQLException {
-        String tableName = (String) mappingConfiguration.getOptions().get("tableName");
-        if (tableName == null || tableName.trim().isEmpty()) {
-            throw new SQLException("Table name is required for table creation");
-        }
-
-        StringBuilder createTableSQL = new StringBuilder();
-        createTableSQL.append("CREATE TABLE IF NOT EXISTS ").append(tableName).append(" (");
-
-        boolean first = true;
-        for (var columnMapping : mappingConfiguration.getColumnMappings()) {
-            if (!first) {
-                createTableSQL.append(", ");
-            }
-            
-            String columnName = columnMapping.getTargetColumnName();
-            String dataType = mapDataTypeToMySQL(columnMapping.getTargetColumnType());
-            
-            createTableSQL.append(columnName).append(" ").append(dataType);
-            
-            // Add primary key constraint for id columns
-            if ("id".equalsIgnoreCase(columnName)) {
-                createTableSQL.append(" PRIMARY KEY AUTO_INCREMENT");
-            }
-            
-            first = false;
-        }
-        
-        createTableSQL.append(") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
-        logger.debug("Creating MySQL table with SQL: {}", createTableSQL.toString());
-
-        try (Connection conn = connection.getConnection();
-             Statement stmt = conn.createStatement()) {
-            
-            stmt.executeUpdate(createTableSQL.toString());
-            logger.info("Successfully created/verified MySQL table: {}", tableName);
-            
-        } catch (SQLException e) {
-            logger.error("Error creating MySQL table {}: {}", tableName, e.getMessage(), e);
-            throw e;
+    private static final class MySQLWriter extends JDBCMappingWriter {
+        @Override
+        protected String columnDefinition(ColumnMapping mapping) {
+            String name = mapping.getTargetColumnName();
+            String type = mapDataTypeToMySQL(mapping.getTargetColumnType());
+            return name + " " + type + ("id".equalsIgnoreCase(name) ? " PRIMARY KEY AUTO_INCREMENT" : "");
         }
     }
 
@@ -154,7 +93,7 @@ public class MySQLProcessor {
      * @param genericType the generic data type
      * @return the MySQL-specific data type
      */
-    private String mapDataTypeToMySQL(String genericType) {
+    private static String mapDataTypeToMySQL(String genericType) {
         if (genericType == null) {
             return "TEXT";
         }
