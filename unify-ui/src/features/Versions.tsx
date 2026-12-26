@@ -38,10 +38,10 @@ function PublishView({ stage, views, busy, publish }: {
 }
 
 function settings(endpoint: Endpoint): [string, string][] {
-  const http = endpoint.connector === 'HTTP_JSON'
+  const timed = ['HTTP_JSON', 'ORACLE', 'SQLSERVER'].includes(endpoint.connector)
   return [['Endpoint', endpoint.location], ['Credential reference', endpoint.credential ?? 'None'],
     ['Used for', uses[endpoint.usage] ?? endpoint.usage],
-    ...(http ? [['Connect timeout', (endpoint.connectTimeoutMs ?? 10000) + ' ms'], ['Read timeout', (endpoint.readTimeoutMs ?? 30000) + ' ms']] as [string, string][] : [])]
+    ...(timed ? [['Connect timeout', (endpoint.connectTimeoutMs ?? 10000) + ' ms'], ['Read timeout', (endpoint.readTimeoutMs ?? 30000) + ' ms']] as [string, string][] : [])]
 }
 
 type WindowProps = Omit<Props, 'item'> & {
