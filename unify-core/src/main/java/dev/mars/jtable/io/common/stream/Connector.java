@@ -6,7 +6,7 @@ import java.util.Set;
 public record Connector(String format, Integer first, Integer last, Integer headerRecord, Boolean skipBlank,
                         String delimiter, String quote, String nullToken, String separator, String member,
                         String root, String row, String namespace, Boolean indented, Boolean replace) {
-    public static final Set<String> FORMATS = Set.of("CSV", "JSON", "XML", "H2", "SQLITE", "HTTP_JSON");
+    public static final Set<String> FORMATS = Set.of("CSV", "JSON", "XML", "H2", "SQLITE", "ORACLE", "SQLSERVER", "HTTP_JSON");
     public static final Connector CSV = of("CSV");
     public static Connector of(String format) {
         return new Connector(format,null,null,null,null,null,null,null,null,null,null,null,null,null,null);
@@ -38,7 +38,8 @@ public record Connector(String format, Integer first, Integer last, Integer head
     public String rootName() { return root == null ? "records" : root; }
     public String rowName() { return row == null ? "row" : row; }
     public String uri() { return namespace == null ? "" : namespace; }
-    public boolean database() { return format.equals("H2") || format.equals("SQLITE"); }
+    public boolean remoteDatabase() { return format.equals("ORACLE") || format.equals("SQLSERVER"); }
+    public boolean database() { return remoteDatabase() || format.equals("H2") || format.equals("SQLITE"); }
     public void validate(boolean output) {
         if (output && (format.equals("HTTP_JSON") || first != null || last != null || skipBlank != null
                 || header() > 1 || database() && replace != null)
