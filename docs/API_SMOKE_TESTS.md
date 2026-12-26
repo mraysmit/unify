@@ -1,6 +1,6 @@
 # Packaged API smoke tests
 
-This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR032, FR035, FR039–047 and AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
+This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57, AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
 
 ## Running the checks
 
@@ -40,9 +40,13 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 
 - `publishedViewSmoke` binds a view in a second pipeline, publishes a new version and runs the original consumer against live records. Verify explicit upgrades, role checks, missing versions, incompatible bindings, flow metadata and the latest preview or execution. In the packaged browser, open the last run and select both view versions without editing SQL. Publish the same SQL and dependencies again. Check the HTTP response, reload the new version, open the consumer settings and verify the original consumer pin.
 
+- `structureSmoke` checks AC57 through the generated client. Reject Viewer changes, stale revisions, changes to the default namespace name, default namespace removal and last-workspace removal. Delete an empty namespace, verify the same workspace returns to its original default layout and remove the empty organisation without changing another organisation.
+
+Run the companion `browserManagesStructure` test with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#structureSmoke+browserManagesStructure"`. It checks recovery from a conflicting edit, pending drafts, saved pipeline preservation, non-empty namespace protection and administrator actions in Edge. The browser signs in again to verify that the selection survives a reload.
+
 ## Release evidence
 
-The 26 December 2026 clean JDK 25 build passed 781 Java tests, including all 37 packaged tests, and 45 Workbench tests. All 19 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
+The 26 December 2026 JDK 25 build and packaged rerun passed 783 Java tests, including all 39 packaged tests, and 46 Workbench tests. All 20 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
 The packaged smoke scenarios check authoring, connection pins and driver handshakes. Separate [connector tests](../README.md#oracle-and-microsoft-sql-server) passed against Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCP and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. The MySQL 8.4.13 CSV integration test also passed. See the [verification record](IMPLEMENTATION_PLAN.md#database-verification).
 
