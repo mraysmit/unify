@@ -96,6 +96,7 @@ class PackagedWorkbenchIT {
                 "UNIFY_DB_URL", postgres.getJdbcUrl(),
                 "UNIFY_DB_USER", postgres.getUsername(), "UNIFY_DB_PASSWORD", postgres.getPassword()));
         builder.environment().put("UNIFY_WORKERS", "1");
+        builder.environment().put("UNIFY_SECRET_TEST_JDBC",UUID.randomUUID().toString());
         if (sampleTimeout != null) builder.command().add(1, "-Dunify.samples.idle-timeout=" + sampleTimeout);
         process = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
         var listening = Pattern.compile("Listening on: (http://127[.]0[.]0[.]1:[0-9]+)");
@@ -1522,6 +1523,67 @@ class PackagedWorkbenchIT {
         assertEquals(201,response.statusCode(),response.body());
         assertEquals(cookie,response.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0]);
         return json.readTree(response.body()).required("id").asText();
+    }
+
+    private void checkPackagedDriver(Fixture f, String format, ConnectionResourceApi connections) throws Exception {
+        try (var socket = new java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))) {
+            String url = format.equals("ORACLE") ? "jdbc:oracle:thin:@//127.0.0.1:" + socket.getLocalPort() + "/FREEPDB1"
+                    : "jdbc:sqlserver://127.0.0.1:" + socket.getLocalPort() + ";databaseName=Ledger";
+            Files.writeString(f.dir.resolve("databases.properties"),
+                    "probe.url=" + url + "\nprobe.login=test:UNIFY_SECRET_TEST_JDBC");
+            var settings = connection("Probe",format,"READ",url);
+            settings.getEndpoint().credential("probe").connectTimeoutMs(1500).readTimeoutMs(1500);
+            socket.setSoTimeout(8000);
+            var seen = new java.util.concurrent.CompletableFuture<Integer>();
+            Thread.startVirtualThread(() -> {
+                try (var peer = socket.accept()) {
+                    peer.setSoTimeout(3000);
+                    seen.complete(peer.getInputStream().read());
+                } catch (Exception failure) { seen.completeExceptionally(failure); }
+            });
+            var probe = connections.checkConnectionSettings(f.ns,UUID.fromString(org),settings,false,true);
+            assertFalse(probe.getSuccessful());
+            assertTrue(Set.of("UNREACHABLE","TIMED_OUT").contains(probe.getOutcome().getValue()),probe.getDetail());
+            assertTrue(seen.get(9,TimeUnit.SECONDS) >= 0, format);
+        }
+    }
+
+    @Test @Order(32) void remoteJdbcSmoke() throws Exception {
+        var f = fixture("Remote databases");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var connections = new ConnectionResourceApi(api("administrators"));
+        for (var format : List.of("ORACLE","SQLSERVER")) {
+            String url = format.equals("ORACLE") ? "jdbc:oracle:thin:@tcps://oracle.example.org:2484/ledger"
+                    : "jdbc:sqlserver://sql.example.org:1433;databaseName=Ledger";
+            var settings = connection(format,format,"BOTH",url);
+            rejected(422, () -> connections.createConnection(f.ns,oid,settings));
+            settings.getEndpoint().credential("finance/ledger");
+            assertTrue(connections.checkConnectionSettings(f.ns,oid,settings,false,false).getSuccessful());
+            var denied = connections.checkConnectionSettings(f.ns,oid,settings,false,true);
+            assertEquals("NOT_PERMITTED",denied.getOutcome().getValue());
+            checkPackagedDriver(f,format,connections);
+            var saved = connections.createConnection(f.ns,oid,settings);
+            var reader = design.registerProvider(f.ns,oid,reader(format+" reader").connector(format)).getId();
+            var recipe = textRecipe(reader);
+            var source = recipe.getBindings().getFirst();
+            source.getSource().setFormat(format);
+            source.setConnection(pin(saved.getId(),1,null).query(new org.openapitools.client.model.SourceQuery()
+                    .statement("SELECT id, name FROM Finance.Holdings WHERE id > ?")
+                    .addParametersItem(new org.openapitools.client.model.Parameter().name("min").type(LogicalType.INT32).value("0"))));
+            recipe.setOutput(new org.openapitools.client.model.Connector().format(format));
+            recipe.setOutputConnection(pin(saved.getId(),1,"Finance.Report"));
+            var subject = "new:"+UUID.randomUUID();
+            var body = new DraftInput().baseVersion(0).design(new Design().name(format+" report").description("")
+                    .readerId(reader).readerVersion(1).recipe(recipe));
+            var draft = design.applyDraft(subject,f.ws,f.ns,oid,body,tag(0));
+            var copy = design.saveDraft(subject,f.ws,f.ns,oid,new SaveInput().sample(CSV),tag(draft.getRevision()));
+            var pipeline = UUID.fromString(copy.getSubject().substring(9));
+            var restored = design.loadVersion(pipeline,1,f.ns,oid).getRecipe();
+            assertEquals(source.getConnection(),restored.getBindings().getFirst().getConnection());
+            assertEquals(recipe.getOutputConnection(),restored.getOutputConnection());
+            assertEquals(format,pipelineEntry(f,pipeline).required("pipeline").required("outputFormat").asText());
+        }
     }
 
     @Test @Order(27) void sampleFormatSmoke() throws Exception {
