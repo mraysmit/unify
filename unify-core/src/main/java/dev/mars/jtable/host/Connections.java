@@ -117,6 +117,8 @@ public record Connections(Configuration service) {
         var files = new HashMap<String, String>();
         for (var binding : recipe.bindings()) {
             var pin = binding.connection();
+            if (pin == null && binding.connector().remoteDatabase())
+                return problem("connection", "Choose a saved database connection for " + binding.alias());
             if (pin == null) continue;
             String format = binding.connector().format();
             var found = check(endpoints.get(pin.saved()), format, false, pin, binding.alias());
@@ -126,6 +128,7 @@ public record Connections(Configuration service) {
         }
         var pin = recipe.outputConnection();
         var output = recipe.destination();
+        if (pin == null && output.remoteDatabase()) return problem("connection", "Choose a saved database connection for the output");
         var endpoint = pin == null ? null : endpoints.get(pin.saved());
         var found = pin == null ? Result.ok(true) : check(endpoint, output.format(), true, pin, "the output");
         if (!found.isOk() || output.database()) return found;
