@@ -30,6 +30,7 @@ const record = { id: crypto.randomUUID(), mode: 'EXECUTION', readerId: ws, reade
     left: 'Trades', leftRecords: 12, leftUnmatched: 0, right: 'Desks', rightRecords: 2, rightUnmatched: 1, reported: 0 }],
   recordsRead: 12, recordsWritten: 12, rejected: 0, submittedAt: '2026-01-01T00:00:00Z' }
 const viewRequests: string[] = []
+const structureRequests: string[][] = []
 const output: Recipe = { engine: 'sqlite', bindings: [{ alias: 'Source', providerId: org, version: 1,
   fields: [{ name: 'id', type: 'STRING', nullable: false }] }],
   stages: [{ kind: 'OUTPUT', name: 'Report', inputs: ['Source'], statement: 'select id from Source', rejectInvalid: false }] }
@@ -46,6 +47,13 @@ const server = createServer((req, res) => {
       id_token: 'e30.' + claims + '.fixture' }))
   } else if (req.url === '/api/v1/contexts') {
     res.end(JSON.stringify([current]))
+  } else if (req.url === '/api/v1/orgs/' + org + '/structure/WORKSPACE/' + ws) {
+    let body = ''
+    req.on('data', chunk => { body += String(chunk) })
+    req.on('end', () => {
+      structureRequests.push([req.method ?? '', req.headers['if-match'] ?? '', body])
+      res.end(JSON.stringify({ ...current.workspace, name: 'Review', description: 'Closing', revision: 2 }))
+    })
   } else if (req.url?.endsWith('/plans/bind-view') && req.method === 'POST') {
     let body = ''
     req.on('data', chunk => { body += String(chunk) })
@@ -198,6 +206,19 @@ test('clearing the session cancels in-flight requests and discards all metadata'
   clear()
   await pending
   expect(store.getState().api.queries).toEqual({})
+})
+
+test('structure updates use the owner and revision of the item originally opened', async () => {
+  const client = configuration(() => 'grant', () => { throw Error('Unexpected logout') })
+  const signal = new AbortController().signal
+  const [context] = await client.contexts(signal)
+  if (!context) throw Error('Missing scope')
+  const changed = await client.renameStructure(context.workspace, 'Review', 'Closing', signal)
+  await client.removeStructure(changed, signal)
+  expect(structureRequests).toEqual([
+    ['PUT', '"1"', JSON.stringify({ kind: 'WORKSPACE', name: 'Review', description: 'Closing' })],
+    ['DELETE', '"2"', ''],
+  ])
 })
 
 test('validated workspace preferences are scoped and cleared on exit', async () => {
