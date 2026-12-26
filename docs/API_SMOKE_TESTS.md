@@ -44,9 +44,16 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 
 Run the companion `browserManagesStructure` test with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#structureSmoke+browserManagesStructure"`. It checks recovery from a conflicting edit, pending drafts, saved pipeline preservation, non-empty namespace protection and administrator actions in Edge. The browser signs in again to verify that the selection survives a reload.
 
+### Sensitive JDBC source checks
+
+- `sensitiveJdbcSourceSmoke` creates a named SQLite query in Edge. Switching an ordinary parameter to **Sensitive** clears its default. Preview and save take fresh masked values before the database exists. Reject execution with a missing value. Supply different account values for the first execution and its repeat, then compare each output CSV with the matching source row. Check the version, exported bundle, responses, history and service log for the unique test marker.
+- `browserReloadsSensitiveJdbcSamples` exercises an offline join. Load a database example and a second input file, replace the second file with invalid data and check that the earlier sample survives. Each validation uses an inline preview with fresh values. No sample handle or live connection is needed.
+
+Run both with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#sensitiveJdbcSourceSmoke+browserReloadsSensitiveJdbcSamples"`.
+
 ## Release evidence
 
-The 26 December 2026 JDK 25 build and packaged rerun passed 783 Java tests, including all 39 packaged tests, and 46 Workbench tests. All 20 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
+The clean JDK 25 build on 26 December 2026 passed 785 Java tests and 46 Workbench tests with no failures or skips. The 41 packaged tests included all 21 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
 The packaged smoke scenarios check authoring, connection pins and driver handshakes. Separate [connector tests](../README.md#oracle-and-microsoft-sql-server) passed against Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCP and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. The MySQL 8.4.13 CSV integration test also passed. See the [verification record](IMPLEMENTATION_PLAN.md#database-verification).
 
