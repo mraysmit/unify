@@ -16,6 +16,46 @@ class EndpointTest {
 
     private static String field(Endpoint endpoint) { return endpoint.problem() == null ? null : endpoint.problem().field(); }
 
+    @ParameterizedTest @CsvSource({
+            "ORACLE,jdbc:oracle:thin:@tcps://ora.example.org:2484/ledger.example.org",
+            "ORACLE,jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1",
+            "SQLSERVER,jdbc:sqlserver://sql.example.org:1433;databaseName=Ledger"
+    })
+    void remoteDatabasesRequireAReferenceAndSupportTablesQueriesAndAppend(String kind, String url) {
+        var db = new Endpoint(kind, "BOTH", url, "finance/ledger", 1000, 5000);
+        assertNull(db.problem());
+        assertEquals("credential", field(at(kind, url)));
+        var format = dev.mars.jtable.io.common.stream.Connector.of(kind);
+        assertTrue(format.database());
+        format.validate(true);
+        assertNull(db.unusable(kind, true, "Finance.Report"));
+        assertNotNull(db.unusable(kind, true, "a.b.c"));
+        assertNotNull(db.unusable(kind, true, "Report; DELETE"));
+        assertTrue(db.serves(kind, true));
+        assertFalse(db.serves("SQLITE", false));
+        var query = new SourceQuery("SELECT id FROM Finance.Report WHERE id > ?",
+                List.of(new Recipe.Parameter("min", dev.mars.jtable.core.schema.LogicalType.INT32, "0")));
+        assertNull(db.sourceProblem(kind, new ConnectionPin(UUID.randomUUID(), 1, null, query)));
+        assertNotNull(db.sourceProblem(kind, new ConnectionPin(UUID.randomUUID(), 1, null,
+                new SourceQuery("SELECT id INTO copy FROM Finance.Report", List.of()))));
+    }
+
+    @ParameterizedTest @CsvSource({
+            "ORACLE,jdbc:oracle:thin:user/secret@//localhost:1521/db",
+            "ORACLE,jdbc:oracle:thin:@//external.example.org:1521/db",
+            "ORACLE,jdbc:oracle:thin:@tcps://host:2484/db?password=secret",
+            "ORACLE,jdbc:oracle:thin:@tcps://host:65536/db",
+            "SQLSERVER,jdbc:sqlserver://host:1433;databaseName=db;trustServerCertificate=true",
+            "SQLSERVER,jdbc:sqlserver://user:secret@host:1433;databaseName=db",
+            "SQLSERVER,jdbc:sqlserver://host:0;databaseName=db",
+            "SQLSERVER,jdbc:sqlserver://host:1433;databaseName=db;password=secret"
+    })
+    void remoteUrlsCannotOverrideDriverSettings(String kind, String url) {
+        var problem = at(kind, url).problem();
+        assertEquals("location", problem.field());
+        assertFalse(problem.message().contains("secret"));
+    }
+
     @Test void acceptsEachKindOfLocation() {
         assertEquals(List.of(), at("FILE", ".").folder());
         assertEquals(List.of("feeds", "daily rates"), at("FILE", " ./feeds/daily rates ").folder());
