@@ -15,9 +15,11 @@ public record SourceQuery(String statement, List<Recipe.Parameter> parameters) {
             throw new IllegalArgumentException("Invalid source query");
     }
 
-    public String problem() {
+    public String problem() { return problem(false); }
+
+    String problem(boolean qualified) {
         var syntax = new Syntax(statement);
-        if (!syntax.select()) return "Use SELECT columns FROM table with optional WHERE comparisons to ? and ORDER BY. "
+        if (!syntax.select(qualified)) return "Use SELECT columns FROM table with optional WHERE comparisons to ? and ORDER BY. "
                 + "Functions, literals and multiple statements are not supported";
         if (syntax.count != parameters.size()) return "Supply one parameter for each ? in the source query";
         for (int i = 0; i < parameters.size(); i++) {
@@ -34,7 +36,7 @@ public record SourceQuery(String statement, List<Recipe.Parameter> parameters) {
     private static final class Syntax {
         private static final String NAME = "[a-zA-Z_][a-zA-Z_0-9]{0,127}";
         private static final Pattern IDENTIFIER = Pattern.compile(NAME + "|\"" + NAME + "\"");
-        private static final Pattern TOKEN = Pattern.compile(IDENTIFIER + "|<=|>=|<>|!=|[=<>?*,]");
+        private static final Pattern TOKEN = Pattern.compile(IDENTIFIER + "|<=|>=|<>|!=|[=<>?*,.]");
         private final List<String> tokens = new ArrayList<>();
         private int index, count;
 
@@ -58,7 +60,7 @@ public record SourceQuery(String statement, List<Recipe.Parameter> parameters) {
             return index < tokens.size() && IDENTIFIER.matcher(tokens.get(index++)).matches();
         }
 
-        boolean select() {
+        boolean select(boolean qualified) {
             if (!take("SELECT")) return false;
             take("DISTINCT");
             if (!take("*")) {
@@ -67,6 +69,7 @@ public record SourceQuery(String statement, List<Recipe.Parameter> parameters) {
                 } while (take(","));
             }
             if (!take("FROM") || !name()) return false;
+            if (qualified && take(".") && !name()) return false;
             if (take("WHERE")) {
                 do {
                     if (!name()) return false;
