@@ -373,9 +373,22 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       if (new TextEncoder().encode(combined).length > 262144)
         throw new RequestFailure(0, 'The combined sample exceeds 256 KiB.')
       const draft = await settle()
+      const parameters = await designInputs(draft, 'Preview')
+      if (parameters === null || signal.aborted) return
       try {
-        const handle = await client.supplySample(scope, draft, signal, { binding: alias, sample: text })
-        sampleIds.current.set(alias, handle.id)
+        if (parameters) {
+          // Sensitive drafts cannot use stored sample handles. Check just the replacement
+          // against its pinned reader, even if the other inputs have no samples yet.
+          const checked = await streamPreview(draft, {
+            id: crypto.randomUUID(), sample: JSON.stringify({ [alias]: text }), target: alias,
+            parameters, limit: 1000, resultLimit: 1,
+          })
+          if (!checked) return
+          sampleIds.current.clear()
+        } else {
+          const handle = await client.supplySample(scope, draft, signal, { binding: alias, sample: text })
+          sampleIds.current.set(alias, handle.id)
+        }
         setSample(combined)
         outdate()
         setMessage('Loaded sample for ' + alias + '.')
@@ -415,11 +428,27 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     return true
   }
 
+  async function streamPreview(draft: Draft, input: Parameters<typeof client.previewEvents>[3]) {
+    const controller = new AbortController()
+    running.current = { id: input.id, controller }
+    setProgress({ phase: 'starting', completed: 0, total: 0, read: 0, written: 0 })
+    try {
+      return await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), input, setProgress)
+    } catch (error) {
+      if (!controller.signal.aborted) throw error
+      setMessage('Preview cancelled. The destination is unchanged.')
+      return undefined
+    } finally {
+      running.current = undefined
+      setProgress(undefined)
+      setRuns(n => n + 1)
+    }
+  }
+
   function previewInput(file?: File, target?: string) {
     if (!limits || (!file && needsSample())) return
     void run(async () => {
       const id = crypto.randomUUID()
-      const controller = new AbortController()
       let text = sample
       try {
         if (file) {
@@ -429,18 +458,16 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         const parameters = await designInputs(draft, 'Preview')
         if (parameters === null || signal.aborted) return
         const name = target ?? draft.design.recipe?.stages.at(-1)?.name ?? 'Output'
-        running.current = { id, controller }
-        setProgress({ phase: 'starting', completed: 0, total: 0, read: 0, written: 0 })
         const bindings = draft.design.recipe?.bindings
         const source = !parameters && !file && bindings?.length && bindings.every(b => sampleIds.current.has(b.alias))
           ? { sampleIds: Object.fromEntries(sampleIds.current) } : { sample: text }
-        const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), { id, ...source, ...(parameters && { parameters }), target, ...limits }, setProgress)
+        const result = await streamPreview(draft, { id, ...source, ...(parameters && { parameters }), target, ...limits })
+        if (!result) return
         if (file) sampleIds.current.clear()
         setSample(text)
         setPreview({ id, name, sample: result, issues: result.issues, earlier: false })
         setTab('results')
       } catch (error) {
-        if (controller.signal.aborted) { setMessage('Preview cancelled. The destination is unchanged.'); return }
         if (file && preview?.sample && !preview.earlier && error instanceof RequestFailure) {
           setMessage('Reload failed. Showing the last accepted sample.')
           setFailure(error.message)
@@ -451,7 +478,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
           throw new RequestFailure(404, 'Sample unavailable. Reload the input samples and preview again.')
         if (error instanceof PreviewFailure) editSample(text)
         throw error
-      } finally { running.current = undefined; setProgress(undefined); setRuns(n => n + 1) }
+      }
     })
   }
   function cancelPreview() {
