@@ -1900,6 +1900,182 @@ class PackagedWorkbenchIT {
         } finally { provider.browserGroups = List.of("administrators"); }
     }
 
+    @Test @Order(35) void sensitiveJdbcSourceSmoke() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"Private source queries")).getId();
+        for (var role : List.of(Role.EDITOR,Role.OPERATOR))
+            admin.addGrant(oid,new GrantInput().group("ledger-users").role(role),nid);
+        var design = new DesignResourceApi(api("administrators"));
+        design.registerProvider(nid,oid,reader("Entries").connector("SQLITE"));
+        var connection = new ConnectionResourceApi(api("administrators")).createConnection(nid,oid,
+                connection("Ledger","SQLITE","READ","jdbc:sqlite:ledger.db"));
+        var dir = Files.createDirectories(storage.resolve(org).resolve(nid.toString()));
+        var jobs = new RunResourceApi(api("administrators"));
+        String marker = "private-" + UUID.randomUUID();
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"ledger-users");
+                visit(page,"Catalogue");
+                control(page,"Start pipeline from Entries").click();
+                page.getByLabel("Pipeline name").fill("Ledger filter");
+                control(page,"Back to Workbench").click();
+                page.getByLabel("Connection for SourceRows").selectOption(connection.getId() + "/1");
+                page.getByLabel("Source type for SourceRows").selectOption("query");
+                page.getByLabel("SQL for SourceRows").fill("SELECT id, name FROM entries WHERE account = ?");
+                control(page,"Add parameter").click();
+                page.getByLabel("Name of parameter 1").fill("account");
+                page.getByLabel("Value of parameter 1").fill(marker + "-previous");
+                page.getByLabel("Sensitive parameter 1").check();
+                assertEquals(0,page.getByLabel("Value of parameter 1").count());
+                tab(page,"Sample data").click();
+                page.getByLabel("SQLITE sample").fill("id,name\n0,Sample\n");
+                control(page,"Preview pipeline").click();
+                var field = page.getByLabel("SourceRows · account (STRING)");
+                assertFreshInput(page,field,"Preview");
+                field.fill(marker + "-preview");
+                control(page,"Preview").press("Enter");
+                page.getByText("Report · Preview").waitFor();
+                assertEquals(0,page.getByText("Download preview CSV").count());
+                saveVersion(page);
+                assertFreshInput(page,field,"Save");
+                field.fill(marker + "-save");
+                var saved = page.waitForResponse(r -> r.url().endsWith("/versions") && r.request().method().equals("POST"),
+                        () -> control(page,"Save").press("Enter"));
+                assertEquals(200,saved.status());
+                assertFalse(saved.text().contains(marker));
+                UUID pipeline = UUID.fromString(json.readTree(saved.text()).required("subject").asText().substring("pipeline:".length()));
+                var version = design.loadVersion(pipeline,1,nid,oid);
+                var param = version.getRecipe().getBindings().getFirst().getConnection().getQuery().getParameters().getFirst();
+                assertEquals(Boolean.TRUE,param.getSensitive());
+                assertNull(param.getValue());
+                assertFalse(json.writeValueAsString(version).contains(marker));
+                assertFalse(json.writeValueAsString(design.exportBundle(pipeline,1,nid,oid)).contains(marker));
+                assertFalse(Files.exists(dir.resolve("ledger.db")));
+                // Only the live source can return either of these rows.
+                try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dir.resolve("ledger.db"));
+                     var sql = db.createStatement()) {
+                    sql.execute("create table entries(id integer, name text, account text)");
+                    try (var insert = db.prepareStatement("insert into entries values(1,'North',?),(2,'South',?)")) {
+                        insert.setString(1,marker + "-north");
+                        insert.setString(2,marker + "-south");
+                        insert.executeUpdate();
+                    }
+                }
+                rejected(422, () -> jobs.submitExecution(nid,oid,new ExecutionInput().pipelineId(pipeline)
+                        .version(1).submissionKey(UUID.randomUUID())));
+                visit(page,"Pipelines");
+                control(page,"Run saved version 1 of Ledger filter").click();
+                assertFreshInput(page,field,"Run now");
+                accessibleWhenZoomed(page);
+                field.fill(marker + "-north");
+                var run = page.waitForResponse(r -> r.url().endsWith("/executions"),
+                        () -> control(page,"Run now").press("Enter"));
+                assertEquals(202,run.status());
+                assertFalse(run.text().contains(marker));
+                var id = UUID.fromString(json.readTree(run.text()).required("id").asText());
+                assertEquals("COMMITTED",terminal(jobs,id,nid,oid).getDestination());
+                assertEquals("id,name\n1,North\n",Files.readString(dir.resolve(id+".csv")));
+                control(page,"Run saved version 1 of Ledger filter").click();
+                assertFreshInput(page,field,"Run now");
+                control(page,"Cancel").click();
+                visit(page,"Run history");
+                page.locator(".runs tbody tr").filter(new Locator.FilterOptions().setHasText("Committed")).first()
+                        .getByRole(AriaRole.BUTTON,new Locator.GetByRoleOptions().setName("Inspect run")).click();
+                control(page,"Repeat original run").click();
+                assertFreshInput(page,field,"Submit repeat");
+                field.fill(marker + "-south");
+                var repeat = page.waitForResponse(r -> r.url().endsWith("/repeat"),
+                        () -> control(page,"Submit repeat").press("Enter"));
+                assertEquals(202,repeat.status());
+                assertFalse(repeat.text().contains(marker));
+                var again = UUID.fromString(json.readTree(repeat.text()).required("id").asText());
+                assertEquals("COMMITTED",terminal(jobs,again,nid,oid).getDestination());
+                assertEquals("id,name\n2,South\n",Files.readString(dir.resolve(again+".csv")));
+                var history = request(nid,"/runs",null,"ledger-users",null);
+                assertEquals(200,history.statusCode());
+                assertTrue(history.body().contains(again.toString()));
+                assertFalse(history.body().contains(marker));
+                assertFalse(Files.readString(log).contains(marker));
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    @Test @Order(36) void browserReloadsSensitiveJdbcSamples() throws Exception {
+        var f = fixture("Private input samples");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.registerProvider(f.ns,oid,reader("Offline ledger").connector("SQLITE")).getId();
+        var ledger = new ConnectionResourceApi(api("administrators")).createConnection(f.ns,oid,
+                connection("Local","SQLITE","READ","jdbc:sqlite:offline.db"));
+        var recipe = textRecipe(reader);
+        var source = recipe.getBindings().getFirst();
+        source.getSource().setFormat("SQLITE");
+        source.setConnection(pin(ledger.getId(),1,null).query(new org.openapitools.client.model.SourceQuery()
+                .statement("SELECT id, name FROM entries WHERE account = ?").addParametersItem(
+                        new org.openapitools.client.model.Parameter().name("account").type(LogicalType.STRING).sensitive(true))));
+        var labels = design.readDraft(f.subject,f.ws,f.ns,oid).getDesign().getReaderId();
+        recipe.addBindingsItem(textRecipe(labels).getBindings().getFirst().alias("Labels"));
+        recipe.setStages(List.of(stage(StageKind.JOIN,"Pairs",
+                "select a.id, a.name, b.name as label from SourceRows a join Labels b on a.id = b.id","SourceRows","Labels"),
+                stage(StageKind.OUTPUT,"Report","select * from Pairs","Pairs")));
+        design.applyDraft(f.subject,f.ws,f.ns,oid,new DraftInput().baseVersion(0).design(new Design()
+                .name("Account lookup").description("").readerId(reader).readerVersion(1).recipe(recipe)),tag(f.revision));
+        new AdministrationResourceApi(api("administrators")).addGrant(oid,
+                new GrantInput().group("ledger-samples").role(Role.EDITOR),f.ns);
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"ledger-samples");
+                var handles = new java.util.concurrent.atomic.AtomicInteger();
+                page.onRequest(request -> { if (request.method().equals("POST") && request.url().endsWith("/samples")) handles.incrementAndGet(); });
+                visit(page,"Pipelines");
+                control(page,"Continue Account lookup").click();
+                tab(page,"Sample data").click();
+                var combined = page.getByLabel("SQLITE sample");
+                var field = page.getByLabel("SourceRows · account (STRING)");
+                var marker = "private-" + UUID.randomUUID();
+                control(page,"Use example for SourceRows").click();
+                assertFreshInput(page,field,"Preview");
+                field.fill(marker);
+                control(page,"Preview").click();
+                page.getByText("Loaded sample for SourceRows.").waitFor();
+                assertFalse(json.readTree(combined.inputValue()).required("SourceRows").asText().isBlank());
+                var upload = page.getByLabel("Load records for Labels");
+                upload.setInputFiles(new com.microsoft.playwright.options.FilePayload(
+                        "labels.csv","text/csv","id,name\n001,Label\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                assertFreshInput(page,field,"Preview");
+                field.fill(marker);
+                control(page,"Preview").click();
+                page.getByText("Loaded sample for Labels.").waitFor();
+                String accepted = combined.inputValue();
+                assertEquals("id,name\n001,Label\n",json.readTree(accepted).required("Labels").asText());
+                upload.setInputFiles(new com.microsoft.playwright.options.FilePayload(
+                        "bad.csv","text/csv","wrong,fields\n1,2\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                assertFreshInput(page,field,"Preview");
+                field.fill(marker);
+                control(page,"Preview").click();
+                alert(page,"Kept the previous sample for Labels").waitFor();
+                assertEquals(accepted,combined.inputValue());
+                control(page,"Preview pipeline").click();
+                assertFreshInput(page,field,"Preview");
+                field.fill(marker);
+                control(page,"Preview").click();
+                page.getByText("Report · Preview").waitFor();
+                assertEquals(0,handles.get());
+                assertFalse(Files.exists(f.dir.resolve("offline.db")));
+                assertFalse(history(f.ns,"",200).contains(marker));
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    private static void assertFreshInput(Page page, Locator field, String action) {
+        assertEquals("password",field.getAttribute("type"));
+        assertEquals("",field.inputValue());
+        assertTrue(control(page,action).isDisabled());
+    }
+
     @Test @Order(30) void sensitiveEditorSmoke() throws Exception {
         var f = fixture("Sensitive editor");
         var oid = UUID.fromString(org);
