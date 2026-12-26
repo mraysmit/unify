@@ -17,6 +17,20 @@ After signing in, use **Ctrl+K** to find a page, definition, reader or binding. 
 5. **Ctrl+S** opens **Save version**, with an optional note. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
 6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
 
+### Manage organisation structure
+
+Open **Organisation structure** and choose **Open** on the row for the workspace and namespace you want to use. Check the organisation in the same row. The current selection appears in the header.
+
+Organisation administrators can create an organisation, namespace or workspace. For a new organisation, enter the identity group that will administer it. It starts with a **default** namespace and a **Design** workspace. Access depends on group membership. Namespace administrators can manage their own namespace.
+
+Under **Current selection**, choose **Edit** to change a name or description. If someone else changed the item, choose **Reload details** to replace your edits with the latest version. Review it before saving again.
+
+Choose **Remove** and review the named item before confirming.
+
+- Save or discard outstanding drafts in every namespace before removing a workspace. Saved readers, connections and pipelines remain available in their namespaces. Keep at least one workspace per organisation.
+- Remove only empty namespaces. Workspaces using one return to **default**, keeping their existing default layout. You can describe **default**, but its name is fixed and it cannot be removed.
+- Removing an empty organisation also removes its namespaces, workspaces and grants. At least one organisation must remain.
+
 ### Reuse a published SQL view
 
 1. As a Publisher, open **Pipelines**, choose **View** on the producer and inspect the saved version. Under the SQL stage, enter a new view name or select an existing view. The publish button shows the next version for an existing view. Publishing creates that version even when you use the same saved SQL again.
