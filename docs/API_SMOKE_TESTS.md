@@ -32,6 +32,7 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 - `stageFormsParametersAndRelationships` checks persisted counts on SQLite and DuckDB. `previewLimitSmoke` checks the shared default, independent input and result bounds, identical results over both routes and invalid stream requests. The packaged `browserCompletesPkceWithKeyboard` test additionally checks stale downloads, keyboard entry, 200% zoom and an uncapped execution. `sampleSmoke` checks the cookie, a failed reload, missing and foreign sessions, revision conflict, explicit disposal, streamed results and the destination directory.
 - `sampleLifetimeSmoke` checks both preview routes after idle expiry and after a service restart with a live handle. Compare the restored draft with the original and search history and logs for a unique sample value.
 - `bindingSampleSmoke` uses two offline SQLite connections and one older provider version. Mix aliases and source parameters to check isolation. Change the SQL stage parameter, reload one binding and verify both preview routes, the untouched binding and the absence of database files. Check that a failed replacement preserves the previous handle.
+- `remoteJdbcSmoke` checks that Oracle and SQL Server require credential references, accept pinned query and output connections and save offline with no live database. Both packaged JDBC drivers must send a handshake to a local listener and report its failure. The [live tests](../README.md#oracle-and-microsoft-sql-server) require dedicated test databases.
 - `sampleFormatSmoke` exercises CSV, JSON, XML, HTTP JSON and offline H2 and SQLite sample contracts. The desktop `previewsExplainTheirResultsAndCanBeCancelled` check loads both files separately, rejects an invalid replacement and checks the original aggregate. Qualify session affinity, proxy cancellation and cross-instance recovery in P07.
 
 - `sensitiveEditorSmoke` checks that the Editor must re-enter a masked value when saving after a preview. Preview downloads are unavailable. Check that the saved declaration has no default.
@@ -41,9 +42,9 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 
 ## Release evidence
 
-The 25 December 2026 clean JDK 25 build passed 762 Java tests, including all 36 packaged tests, and 43 Workbench tests. All 18 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
+The 26 December 2026 clean JDK 25 build passed 781 Java tests, including all 37 packaged tests, and 45 Workbench tests. All 19 smoke scenarios above passed as part of the packaged suite. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
-The regular build skipped the opt-in MySQL demo. In an earlier run on MySQL 8.4.13, it connected and then failed the writer's connection check. See the [implementation status](IMPLEMENTATION_PLAN.md#verification-and-known-failure) for the failure and follow-up.
+The packaged smoke scenarios check authoring, connection pins and driver handshakes. Separate [connector tests](../README.md#oracle-and-microsoft-sql-server) passed against Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCP and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. The MySQL 8.4.13 CSV integration test also passed. See the [verification record](IMPLEMENTATION_PLAN.md#database-verification).
 
 Run the smoke tests after each server contract change. Run the full clean verification before merging. Record the JDK, database, test totals, failures and skipped cases. Compare HTTP output with PostgreSQL history and committed files where relevant. Check both generated clients against the same published document. A passing schema comparison alone cannot establish the runtime behaviour.
 
