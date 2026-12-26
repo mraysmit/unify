@@ -1,7 +1,7 @@
 import { Button } from 'antd'
 import { CopyOutlined, DeleteOutlined, InfoCircleOutlined } from './icons'
 import { formats, recipe, type Design, type Draft, type Inspection, type Recipe } from '../api/configuration'
-import { connectorFor } from './Connections'
+import { connectorFor, formatLabel } from './Connections'
 import { EditorPage } from './Controls'
 import type { EditorTools } from './StageEditor'
 
@@ -74,7 +74,7 @@ export function OutputFormat({ recipe: valid, busy, update }: { recipe: Recipe, 
       if (format) update({ ...valid, output: { format }, outputConnection:
         connectorFor(format) === connectorFor(valid.output?.format) ? valid.outputConnection : undefined })
     }}>
-      {formats.filter(f => f !== 'HTTP_JSON').map(f => <option key={f}>{f}</option>)}
+      {formats.filter(f => f !== 'HTTP_JSON').map(f => <option key={f} value={f}>{formatLabel(f)}</option>)}
     </select>
   </label>
 }
