@@ -33,7 +33,7 @@ export const help = {
   actions: { title: 'Pipeline actions', text: 'View shows saved versions. Open edits the pipeline in the Workbench. Run saved version uses live inputs. Export bundle downloads the pipeline and what it depends on.' },
   validate: { title: 'Validate settings', text: 'Checks required fields and syntax without contacting the endpoint.' },
   saveConnection: { title: 'Save connection', text: 'Saves the connection to this namespace. If you came from a pipeline stage, you return to it with the connection selected.' },
-  newStructure: { title: 'New namespace or workspace', text: 'A namespace keeps its own resources and grants. A design workspace gives people a separate set of drafts.', note: 'Needs the Administrator role.' },
+  newStructure: { title: 'Create and manage structure', text: 'A new organisation needs an administrator group. A namespace keeps its own resources and grants. A workspace gives people a separate set of drafts.', note: 'Open a workspace and namespace to edit their details. Save or discard pending drafts before removing a workspace.' },
 } satisfies Record<string, { title: string, text: string, steps?: string[], note?: string }>
 
 export type HelpKey = keyof typeof help
