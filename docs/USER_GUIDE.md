@@ -2,7 +2,7 @@
 
 # Unify user guide
 
-**Production Workbench and offline reference · Updated 25 December 2026**
+**Production Workbench and offline reference · Updated 26 December 2026**
 
 Start with the [production Workbench](../README.md#production-workbench). The Java service runs typed stages on SQLite or DuckDB. See [Connectors and exchange](../README.md#connectors-and-exchange) for source formats, deployment settings, prepared downloads and moving versions between namespaces.
 
@@ -45,7 +45,9 @@ Repeating reads current source data. The parameter fields start with the saved d
 
 ### Database and HTTP sources
 
-For a named H2 or SQLite source, choose **Source query** under **Source type** to filter records at the database. Enter a query such as `SELECT id, name FROM prices WHERE id > ? ORDER BY id`. Choose **Add parameter**, select **INT32** and enter the lower bound. Enter parameters in the same order as the question marks. Values are saved with the pipeline. Use a sample of the expected results for preview. Only a live run executes the query.
+For [Oracle or Microsoft SQL Server](../README.md#oracle-and-microsoft-sql-server), choose the matching database type, enter the approved JDBC URL and credential reference, and test the connection. Select this connection on each source or output. Use the exact case of the table and field names. You can qualify a table with a schema, for example `Finance.Report`. Outputs append to existing tables.
+
+For a named H2, SQLite, Oracle or SQL Server source, choose **Source query** under **Source type** to filter records at the database. Enter a query such as `SELECT id, name FROM prices WHERE id > ? ORDER BY id`. Choose **Add parameter**, select **INT32** and enter the lower bound. Enter parameters in the same order as the question marks. Values are saved with the pipeline. Use a sample of the expected results for preview. Only a live run executes the query.
 
 For an HTTP connection, select **Request headers** by name. The server supplies their values from [namespace settings](../README.md#connectors-and-exchange). **Test with GET request** sends the selected headers. Put authentication details in a credential reference.
 
@@ -53,7 +55,7 @@ For an HTTP connection, select **Request headers** by name. The server supplies 
 
 For multiple inputs, open **Sample data** and expand **Samples by binding**. Paste records, load a UTF-8 file or use an example for each input. A file or example must pass the pinned reader's checks before it replaces the previous records. Changing the source connection or its query parameters clears the affected input. The other inputs keep their records.
 
-Supply CSV with a header for H2 and SQLite query results, and JSON for HTTP. Preview reads these records without contacting the live endpoint. If a session expires or the service restarts, reload the samples. The saved draft remains available.
+Supply CSV with a header for database query results, and JSON for HTTP. Preview reads these records without contacting the live endpoint. If a session expires or the service restarts, reload the samples. The saved draft remains available.
 
 In **Configure pipeline**, set **Preview rows per input** to a whole number from 1 to 1,000. The default is five. Leave **Final preview rows** blank to follow the input limit, or enter a separate limit for the displayed and downloaded result. For example, set eight rows per input and two final rows to inspect just the first two results of a join. A source cap can change matches and totals.
 
