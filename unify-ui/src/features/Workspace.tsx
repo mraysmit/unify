@@ -45,11 +45,11 @@ export function Workspace({ workbench }: Props) {
     <div className="row"><Button type="primary" onClick={refetch}>Retry</Button><Button onClick={() => endSession()}>Sign out</Button></div></section></main>
   if (!context || !currentData) return <p className="opening" role="status">Opening workspace…</p>
   return <ScopedWorkspace key={keyOf(context)} workbench={workbench} context={context}
-    contexts={currentData} reload={refetch} switched={switched} />
+    contexts={currentData} reload={async () => (await refetch()).data ?? []} switched={switched} />
 }
 
 type ScopedProps = Props & {
-  context: Context, contexts: Context[], reload: () => void
+  context: Context, contexts: Context[], reload: () => Promise<Context[]>
   /** Another context was chosen. The page is rebuilt for it, so focus has to be put back on the context button. */
   switched: React.MutableRefObject<boolean>
 }
@@ -463,14 +463,6 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     controller.abort()
   }
 
-  function create(kind: 'WORKSPACE' | 'NAMESPACE', name: string) {
-    void run(async () => {
-      await client.create(scope.org, { name, kind, description: '' }, signal)
-      select(key)
-      reload()
-      setMessage('Created ' + name + '. Open it from Design workspaces or the context menu.')
-    })
-  }
   function read(existing?: Page['entries'][number]) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setMessage('')
@@ -800,7 +792,12 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       {page === 'runs' && (granted.includes('VIEW_HISTORY') ? <RunHistory key={runs} client={client} org={scope.org} ns={scope.ns} refresh={refresh}
         executable={executable} repeat={repeat} workbench={() => go('workbench')} /> : <PageHeading title="Run history" about="runs" description="Your role cannot view runs in this namespace." />)}
       {page === 'structure' && <StructurePage client={client} scope={scope} context={context} contexts={contexts} granted={granted} signal={signal}
-        run={run} busy={blocked} reload={reload} open={choose} create={create} />}
+        run={run} busy={blocked} reload={reload} open={choose} unsaved={changed && !untouched()}
+        updated={(message, next) => {
+          setMessage(message)
+          select(next ?? key)
+          switched.current = !!next
+        }} />}
     </div>
   </Frame>
 }
