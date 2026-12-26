@@ -46,9 +46,10 @@ const parameters = z.array(z.strictObject({
 }).refine(p => !p.sensitive || p.value == null, 'Sensitive parameters cannot have defaults')).nullish()
 const choice = pin.extend({ resource: text, query: z.strictObject({ statement: z.string(), parameters }).nullish() })
 export type ConnectionPin = z.infer<typeof choice>
-export const connectors = ['FILE', 'H2', 'SQLITE', 'HTTP_JSON'] as const
+export const databases = ['H2', 'SQLITE', 'ORACLE', 'SQLSERVER'] as const
+export const connectors = ['FILE', ...databases, 'HTTP_JSON'] as const
 export type ConnectionSettings = { name: string, description: string, endpoint: Endpoint }
-export const formats = ['CSV', 'JSON', 'XML', 'H2', 'SQLITE', 'HTTP_JSON'] as const
+export const formats = ['CSV', 'JSON', 'XML', ...databases, 'HTTP_JSON'] as const
 const connector = z.strictObject({
   format: z.enum(formats), first: z.int().nullish(), last: z.int().nullish(), headerRecord: z.int().nullish(),
   skipBlank: z.boolean().nullish(), delimiter: z.string().nullish(), quote: z.string().nullish(),
