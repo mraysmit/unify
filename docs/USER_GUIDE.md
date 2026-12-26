@@ -61,13 +61,15 @@ Repeating reads current source data. The parameter fields start with the saved d
 
 For [Oracle or Microsoft SQL Server](../README.md#oracle-and-microsoft-sql-server), choose the matching database type, enter the approved JDBC URL and credential reference, and test the connection. Select this connection on each source or output. Use the exact case of the table and field names. You can qualify a table with a schema, for example `Finance.Report`. Outputs append to existing tables.
 
-For a named H2, SQLite, Oracle or SQL Server source, choose **Source query** under **Source type** to filter records at the database. Enter a query such as `SELECT id, name FROM prices WHERE id > ? ORDER BY id`. Choose **Add parameter**, select **INT32** and enter the lower bound. Enter parameters in the same order as the question marks. Values are saved with the pipeline. Use a sample of the expected results for preview. Only a live run executes the query.
+For a named H2, SQLite, Oracle or SQL Server source, choose **Source query** under **Source type** to filter records at the database. Enter a query such as `SELECT id, name FROM prices WHERE id > ? ORDER BY id`. Choose **Add parameter**, select **INT32** and enter the lower bound. Enter parameters in the same order as the question marks. The pipeline saves ordinary defaults. For a **Sensitive** parameter it saves only the name, type and sensitive flag. Use a sample of the expected results for preview. Only a live run executes the query.
 
 For an HTTP connection, select **Request headers** by name. The server supplies their values from [namespace settings](../README.md#connectors-and-exchange). **Test with GET request** sends the selected headers. Put authentication details in a credential reference.
 
 ### Preview results
 
 For multiple inputs, open **Sample data** and expand **Samples by binding**. Paste records, load a UTF-8 file or use an example for each input. A file or example must pass the pinned reader's checks before it replaces the previous records. Changing the source connection or its query parameters clears the affected input. The other inputs keep their records.
+
+If the pipeline has sensitive parameters, loading a file or example opens a masked **Preview** prompt. Enter fresh values to check that input against its reader. You can load inputs in any order. Cancelling or choosing an invalid file keeps the previous records. Choose **Preview pipeline** and enter fresh values again to check the combined result.
 
 Supply CSV with a header for database query results, and JSON for HTTP. Preview reads these records without contacting the live endpoint. If a session expires or the service restarts, reload the samples. The saved draft remains available.
 
