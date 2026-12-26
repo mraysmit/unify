@@ -2,7 +2,7 @@
 
 # Unify technical design
 
-**Version 0.4 · Working design · Updated 25 December 2026**
+**Version 0.4 · Working design · Updated 26 December 2026**
 
 Read the [functional requirements](FUNCTIONAL_DESIGN.md) for observable behavior and the [implementation plan](IMPLEMENTATION_PLAN.md) for the seven delivery milestones and shared production stack.
 
@@ -356,7 +356,7 @@ PreviewResult preview(PreviewRequest request, ExecutionContext context);
 
 `CsvRecordSource` and `CsvRecordSink` are the first implemented connectors on this contract. The source parses RFC 4180 incrementally against an explicit schema, reports errors by the line on which the failing record starts without echoing field contents, and distinguishes the unquoted null token, quoted literals, and empty text. The sink writes canonical text to a temporary file in the target directory and moves it to the target name only on completion, refusing an existing target; verified publication modes remain TD04.
 
-The registry contains CSV, JSON, XML, H2 JDBC, SQLite JDBC, and HTTP JSON implementations when their required capabilities are implemented and verified. It must not register the current NoSQL sample reader as supported. Product verification metadata includes the driver and product versions exercised by release tests; generic JDBC availability is not proof of compatibility.
+The registry contains CSV, JSON, XML, H2 JDBC, SQLite JDBC, Oracle JDBC, Microsoft SQL Server JDBC and HTTP JSON implementations when their required capabilities are implemented and verified. It must not register the current NoSQL sample reader as supported. Product verification metadata includes the driver and product versions exercised by release tests; generic JDBC availability is not proof of compatibility.
 
 ## Execution engines
 
@@ -709,6 +709,7 @@ A connection (FR036) holds where and how to reach an endpoint. It never holds wh
 | Connector | Connection settings |
 | --- | --- |
 | CSV, JSON, XML files | A base directory, and whether the connection may be used for reading, writing or both. Bindings name files relative to it |
+| JDBC (Oracle, SQL Server) | Named connection, exact URL matched against the namespace's `databases.properties`, mandatory credential reference and bounded connect and read timeouts. See [deployment and qualification](../README.md#oracle-and-microsoft-sql-server). |
 | JDBC (H2, SQLite) | The JDBC URL without credentials, the product, and an allow-listed set of driver properties |
 | HTTP JSON | The base endpoint URL, permitted request headers (names only), connect, read and overall timeouts, and whether cleartext is permitted for a non-loopback host |
 
@@ -720,7 +721,7 @@ All connectors also carry a credential reference (optional where the endpoint ne
 - a JDBC property or URL parameter outside the allow-list, which deliberately excludes `password` and similar;
 - a header value, since only header names are stored.
 
-JDBC connections are accepted only for products the connector registry marks as verified (FR020).
+The [product verification record](../README.md#oracle-and-microsoft-sql-server) lists the Oracle and SQL Server releases, driver versions and transports exercised under FR020. Live tests check the saved connection, typed reads and writes, and rollback after a duplicate key. The packaged service tests cover offline authoring and driver handshakes. The H2 compatibility tests provide repeatable local regression coverage.
 
 **Credential references.** A reference is an opaque path such as `workspace/rates-reader`. Unify checks only its form: segments of letters, digits, dots, underscores and hyphens, separated by `/`. The host implements the credential provider:
 
