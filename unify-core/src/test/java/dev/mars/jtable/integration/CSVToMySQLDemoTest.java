@@ -15,245 +15,99 @@
  */
 package dev.mars.jtable.integration;
 
-import dev.mars.jtable.core.model.ITable;
 import dev.mars.jtable.core.table.TableCore;
-import dev.mars.jtable.integration.config.MappingConfigurationManager;
 import dev.mars.jtable.integration.csv.CSVProcessor;
 import dev.mars.jtable.integration.db.DbConnectionManager;
 import dev.mars.jtable.integration.db.MySQLProcessor;
 import dev.mars.jtable.integration.utils.DatabaseProperties;
-import dev.mars.jtable.io.common.datasource.DbConnection;
 import dev.mars.jtable.io.common.mapping.ColumnMapping;
 import dev.mars.jtable.io.common.mapping.MappingConfiguration;
-import dev.mars.jtable.io.common.mapping.JSONMappingSerializer;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Paths;
+import java.nio.file.Path;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Integration test for CSV to MySQL database operations.
- * 
- * This test requires a running MySQL instance. It can be enabled by setting
- * the system property: -Dtest.mysql.enabled=true
- * 
- * Make sure to configure the MySQL connection details in db.properties
- * before running this test.
- */
+/** Opt in with -Dtest.mysql.enabled=true against a disposable database. */
 @EnabledIfSystemProperty(named = "test.mysql.enabled", matches = "true")
-public class CSVToMySQLDemoTest {
-    private static final Logger logger = LoggerFactory.getLogger(CSVToMySQLDemoTest.class);
-
-    private CSVProcessor csvProcessor;
-    private MySQLProcessor mySQLProcessor;
-    private DbConnectionManager connectionManager;
-    private MappingConfigurationManager configManager;
-    private DbConnection dbConnection;
-    private String testTableName;
-
-    @BeforeEach
-    public void setUp() throws SQLException {
-        logger.info("Setting up MySQL integration test");
-        
-        csvProcessor = new CSVProcessor();
-        mySQLProcessor = new MySQLProcessor();
-        connectionManager = new DbConnectionManager();
-        configManager = new MappingConfigurationManager(new JSONMappingSerializer());
-        
-        // Create unique table name for this test
-        testTableName = "test_employees_" + System.currentTimeMillis();
-        
-        // Create database connection
-        try {
-            dbConnection = connectionManager.createMySQLConnection(new DatabaseProperties());
-            logger.info("Successfully connected to MySQL database: {}", mySQLProcessor.getCurrentDatabase(dbConnection));
-        } catch (SQLException e) {
-            logger.error("Failed to connect to MySQL database. Make sure MySQL is running and configured correctly.", e);
-            throw e;
-        }
-    }
-
-    @AfterEach
-    public void tearDown() throws SQLException {
-        logger.info("Cleaning up MySQL integration test");
-        
-        // Clean up test table
-        if (dbConnection != null && dbConnection.isConnected()) {
-            try {
-                if (mySQLProcessor.tableExists(dbConnection, testTableName)) {
-                    mySQLProcessor.executeQuery(dbConnection, "DROP TABLE " + testTableName);
-                    logger.info("Dropped test table: {}", testTableName);
-                }
-            } catch (SQLException e) {
-                logger.warn("Failed to drop test table: {}", testTableName, e);
-            }
-            
-            // Disconnect from database
-            dbConnection.disconnect();
-            logger.info("Disconnected from MySQL database");
-        }
-        
-        // Clean up test files
-        cleanupTestFiles();
+class CSVToMySQLDemoTest {
+    private static MappingConfiguration mapping(String location) {
+        return new MappingConfiguration().setSourceLocation(location).setColumnMappings(List.of(
+                new ColumnMapping("id", "id", "int"),
+                new ColumnMapping("name", "name", "string"),
+                new ColumnMapping("email", "email", "string"),
+                new ColumnMapping("age", "age", "int"),
+                new ColumnMapping("salary", "salary", "double")));
     }
 
     @Test
-    public void testCSVToMySQLIntegration() throws Exception {
-        logger.info("Starting CSV to MySQL integration test");
-        
-        // Create a table to hold the data
-        ITable table = new TableCore("CSVToMySQLTest-InputTable");
-        
-        // Create test CSV file
-        String csvFile = createTestCSVFile();
-        
+    void testCSVToMySQLIntegration(@TempDir Path dir) throws Exception {
+        Path csv = Files.writeString(dir.resolve("people.csv"), """
+                id,name,email,age,salary
+                1,John Doe,john.doe@example.com,30,50000.25
+                2,Jane Smith,jane.smith@example.com,25,45000.00
+                3,Bob Johnson,bob.johnson@example.com,35,60000.00
+                4,Alice Brown,alice.brown@example.com,28,52000.00
+                5,Charlie O'Neil,charlie.oneil@example.com,32,55000.75
+                """);
+        var input = new TableCore("people");
+        var source = mapping(csv.toString()).setOption("hasHeaderRow", true);
+        assertEquals(5, new CSVProcessor().readFromCSV(input, csv.toString(), source));
+
+        var manager = new DbConnectionManager();
+        String url = System.getenv("UNIFY_IT_MYSQL_URL");
+        var db = url == null ? manager.createMySQLConnection(new DatabaseProperties())
+                : manager.createConnection(url, Objects.requireNonNull(System.getenv("UNIFY_IT_MYSQL_USER")),
+                        Objects.requireNonNull(System.getenv("UNIFY_IT_MYSQL_PASSWORD")));
+        var processor = new MySQLProcessor();
+        String table = "test_employees_" + UUID.randomUUID().toString().replace("-", "");
+        assertTrue(db.connect(), "Could not open the MySQL test connection");
         try {
-            // Step 1: Create CSV mapping configuration
-            MappingConfiguration csvConfig = createCSVMappingConfiguration(csvFile);
-            
-            // Step 2: Read data from CSV
-            csvProcessor.readFromCSV(table, csvFile, csvConfig);
-            logger.info("Read {} rows from test CSV file", table.getRowCount());
-            
-            // Verify CSV data was read correctly
-            assertTrue(table.getRowCount() > 0, "Should have read data from CSV");
-            assertEquals(5, table.getColumnCount(), "Should have 5 columns");
-            
-            // Step 3: Create database mapping configuration
-            MappingConfiguration dbConfig = createDatabaseMappingConfiguration();
-            
-            // Step 4: Write data to MySQL database
-            mySQLProcessor.writeToMySQLDatabase(table, dbConnection, dbConfig);
-            logger.info("Successfully wrote {} rows to MySQL database", table.getRowCount());
-            
-            // Step 5: Verify data was written correctly
-            verifyDatabaseData(table.getRowCount(), dbConfig);
-            
-            // Step 6: Test reading data back from database
-            testReadingFromDatabase(dbConfig);
-            
-            logger.info("CSV to MySQL integration test completed successfully");
-            
+            var destination = mapping(db.getConnectionString()).setOption("tableName", table)
+                    .setOption("createTable", true);
+            processor.writeToMySQLDatabase(input, db, destination);
+            assertTrue(processor.tableExists(db, table));
+
+            var query = mapping(db.getConnectionString()).setOption("query", "SELECT * FROM " + table + " ORDER BY id");
+            var output = new TableCore();
+            processor.readFromMySQLDatabase(output, db, query);
+            assertEquals(5, output.getRowCount());
+            assertEquals(5, output.getColumnCount());
+            for (int row = 0; row < input.getRowCount(); row++) {
+                for (int col = 0; col < input.getColumnCount(); col++) {
+                    String name = input.getColumnName(col);
+                    assertEquals(input.getValueObject(row, name), output.getValueObject(row, name),
+                            "row " + row + ", column " + name);
+                }
+            }
+
+            // The second insert has a duplicate key. The first must not be visible to another session.
+            destination.setOption("createTable", false);
+            input.setValue(0, "id", 6);
+            SQLException duplicate = assertThrows(SQLException.class,
+                    () -> processor.writeToMySQLDatabase(input, db, destination));
+            assertEquals(1062, duplicate.getErrorCode());
+            try (var observer = db.getConnection(); var statement = observer.createStatement();
+                 var rows = statement.executeQuery("SELECT count(*), max(id) FROM " + table)) {
+                assertTrue(rows.next());
+                assertEquals(5, rows.getInt(1));
+                assertEquals(5, rows.getInt(2));
+            }
         } finally {
-            // Clean up test CSV file
-            Files.deleteIfExists(Paths.get(csvFile));
-        }
-    }
-
-    private String createTestCSVFile() throws IOException {
-        String csvFile = "test_mysql_data.csv";
-        StringBuilder content = new StringBuilder();
-        content.append("id,name,email,age,salary\n");
-        content.append("1,John Doe,john.doe@example.com,30,50000.00\n");
-        content.append("2,Jane Smith,jane.smith@example.com,25,45000.00\n");
-        content.append("3,Bob Johnson,bob.johnson@example.com,35,60000.00\n");
-        content.append("4,Alice Brown,alice.brown@example.com,28,52000.00\n");
-        content.append("5,Charlie Wilson,charlie.wilson@example.com,32,55000.00\n");
-        
-        Files.write(Paths.get(csvFile), content.toString().getBytes());
-        logger.debug("Created test CSV file: {}", csvFile);
-        return csvFile;
-    }
-
-    private MappingConfiguration createCSVMappingConfiguration(String csvFile) {
-        MappingConfiguration config = new MappingConfiguration();
-        config.setSourceLocation(csvFile);
-
-        List<ColumnMapping> columnMappings = new ArrayList<>();
-        columnMappings.add(new ColumnMapping("id", "id", "int"));
-        columnMappings.add(new ColumnMapping("name", "name", "string"));
-        columnMappings.add(new ColumnMapping("email", "email", "string"));
-        columnMappings.add(new ColumnMapping("age", "age", "int"));
-        columnMappings.add(new ColumnMapping("salary", "salary", "double"));
-        config.setColumnMappings(columnMappings);
-
-        Map<String, Object> options = new HashMap<>();
-        options.put("hasHeaderRow", true);
-        options.put("delimiter", ",");
-        config.setOptions(options);
-
-        return config;
-    }
-
-    private MappingConfiguration createDatabaseMappingConfiguration() {
-        MappingConfiguration config = new MappingConfiguration();
-        config.setSourceLocation(dbConnection.getConnectionString());
-
-        List<ColumnMapping> columnMappings = new ArrayList<>();
-        columnMappings.add(new ColumnMapping("id", "id", "int"));
-        columnMappings.add(new ColumnMapping("name", "name", "string"));
-        columnMappings.add(new ColumnMapping("email", "email", "string"));
-        columnMappings.add(new ColumnMapping("age", "age", "int"));
-        columnMappings.add(new ColumnMapping("salary", "salary", "double"));
-        config.setColumnMappings(columnMappings);
-
-        Map<String, Object> options = new HashMap<>();
-        options.put("tableName", testTableName);
-        options.put("createTable", true);
-        options.put("useTransactions", true);
-        config.setOptions(options);
-
-        return config;
-    }
-
-    private void verifyDatabaseData(int expectedRowCount, MappingConfiguration config) throws SQLException {
-        // Check if table exists
-        assertTrue(mySQLProcessor.tableExists(dbConnection, testTableName), 
-                  "MySQL table should exist after writing data");
-        
-        logger.info("Verified that MySQL table '{}' exists", testTableName);
-    }
-
-    private void testReadingFromDatabase(MappingConfiguration originalConfig) throws SQLException {
-        // Create a new table to read data back
-        ITable readTable = new TableCore("ReadBackTable");
-        
-        // Create read configuration
-        MappingConfiguration readConfig = new MappingConfiguration();
-        readConfig.setSourceLocation(dbConnection.getConnectionString());
-        readConfig.setColumnMappings(originalConfig.getColumnMappings());
-        
-        Map<String, Object> readOptions = new HashMap<>();
-        readOptions.put("query", "SELECT * FROM " + testTableName + " ORDER BY id");
-        readConfig.setOptions(readOptions);
-        
-        // Read data back from database
-        mySQLProcessor.readFromMySQLDatabase(readTable, dbConnection, readConfig);
-        
-        // Verify read data
-        assertTrue(readTable.getRowCount() > 0, "Should have read data back from MySQL");
-        assertEquals(5, readTable.getColumnCount(), "Should have 5 columns when reading back");
-        
-        logger.info("Successfully read back {} rows from MySQL database", readTable.getRowCount());
-    }
-
-    private void cleanupTestFiles() {
-        String[] testFiles = {
-            "test_mysql_data.csv",
-            "csv_to_mysql_mapping.json",
-            "mysql_mapping.json"
-        };
-        
-        for (String file : testFiles) {
             try {
-                Files.deleteIfExists(Paths.get(file));
-                logger.debug("Cleaned up test file: {}", file);
-            } catch (IOException e) {
-                logger.warn("Failed to cleanup test file: {}", file, e);
+                processor.executeQuery(db, "DROP TABLE IF EXISTS " + table);
+                assertFalse(processor.tableExists(db, table));
+            } finally {
+                db.disconnect();
             }
         }
+        assertFalse(db.isConnected());
     }
 }
