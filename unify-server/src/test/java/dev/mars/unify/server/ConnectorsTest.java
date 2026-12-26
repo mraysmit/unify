@@ -352,6 +352,163 @@ class ConnectorsTest {
         } finally { server.stop(0); }
     }
 
+    @ParameterizedTest @ValueSource(strings = {"ORACLE", "SQLSERVER"})
+    void remoteDriversUseOnlyApprovedDestinations(String format) throws Exception {
+        var resolved = new AtomicInteger();
+        pipeline = new CsvPipeline(new ServerCsv(root, name -> { resolved.incrementAndGet(); return "test-secret"; }));
+        try (var listener = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))) {
+            String url = format.equals("ORACLE") ? "jdbc:oracle:thin:@//127.0.0.1:" + listener.getLocalPort() + "/FREEPDB1"
+                    : "jdbc:sqlserver://127.0.0.1:" + listener.getLocalPort() + ";databaseName=Ledger";
+            var endpoint = new Endpoint(format,"BOTH",url,"ledger",1200,1200);
+            String mapping = "ledger.login=loader:UNIFY_SECRET_LEDGER\nledger.url=" + url;
+            Files.writeString(dir.resolve("databases.properties"), mapping + "2");
+            assertEquals(CsvPipeline.Reach.NOT_PERMITTED, refused(endpoint,false));
+            assertEquals(0,resolved.get());
+            Files.writeString(dir.resolve("databases.properties"), mapping);
+            assertEquals(CsvPipeline.Reach.AUTHENTICATION_FAILED, refused(at("H2","READ","jdbc:h2:test","ledger"),false));
+            assertEquals(0,resolved.get());
+            var packet = new java.util.concurrent.CompletableFuture<Integer>();
+            listener.setSoTimeout(8000);
+            Thread.startVirtualThread(() -> {
+                try (var client = listener.accept()) {
+                    client.setSoTimeout(3000);
+                    packet.complete(client.getInputStream().read());
+                } catch (IOException error) { packet.completeExceptionally(error); }
+            });
+            var failure = assertThrows(CsvPipeline.Refused.class, () -> probe(endpoint));
+            assertTrue(Set.of(CsvPipeline.Reach.UNREACHABLE, CsvPipeline.Reach.TIMED_OUT).contains(failure.outcome()));
+            assertFalse(failure.getMessage().contains("test-secret"));
+            assertFalse(failure.getMessage().contains(url));
+            assertTrue(packet.get(9, java.util.concurrent.TimeUnit.SECONDS) >= 0);
+            assertEquals(1,resolved.get());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"ORACLE", "SQLSERVER"})
+    void remoteJdbcRoundTripAndRollback(String format) throws Exception {
+        boolean oracle = format.equals("ORACLE");
+        String url = "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=" + (oracle ? "Oracle" : "MSSQLServer");
+        var data = remoteRows();
+        var schema = data.schema();
+        try (var db = DriverManager.getConnection(url); var sql = db.createStatement()) {
+            sql.execute("create schema \"Finance\"");
+            sql.execute("create table \"Finance\".\"Report\" (\"id\" " + (oracle ? "number(10)" : "int")
+                    + " primary key, \"name\" varchar(40), \"active\" " + (oracle ? "number(1)" : "bit")
+                    + ", \"entered\" timestamp)");
+            var connector = Connector.of(format);
+            var abandoned = DriverManager.getConnection(url);
+            try (var writer = JdbcRecords.append(abandoned,"Finance.Report",schema)) { writer.write(data); }
+            assertTrue(abandoned.isClosed());
+            try (var writer = JdbcRecords.append(DriverManager.getConnection(url),"Finance.Report",schema)) {
+                failedBatchCannotCommit(writer,data);
+            }
+            try (var writer = JdbcRecords.append(DriverManager.getConnection(url),"Finance.Report",schema)) {
+                writer.write(data);
+                writer.complete();
+            }
+            var reader = DriverManager.getConnection(url);
+            try (var rows = JdbcRecords.read(reader,connector,schema,
+                    "SELECT * FROM \"Finance\".\"Report\" WHERE \"id\" > ? ORDER BY \"id\"",List.of(6))) {
+                checkRemoteRows(rows);
+            }
+            assertTrue(reader.isClosed());
+        }
+    }
+
+    private static RecordBatch remoteRows() {
+        var schema = TableSchema.of(List.of(ColumnDefinition.required("id",LogicalType.INT32),
+                ColumnDefinition.nullable("name",LogicalType.STRING), ColumnDefinition.required("active",LogicalType.BOOLEAN),
+                ColumnDefinition.required("entered",LogicalType.LOCAL_DATETIME)));
+        var moment = java.time.LocalDateTime.of(2026,12,25,13,14,15);
+        return RecordBatch.builder(schema,2).add(7,"Zürich",true,moment).add(8,null,false,moment).build();
+    }
+
+    private static void checkRemoteRows(RecordSource rows) throws IOException {
+        var batch = rows.nextBatch();
+        assertEquals(2,batch.rowCount());
+        assertEquals("Zürich",batch.value(0,1));
+        assertNull(batch.value(1,1));
+        assertEquals("true",batch.value(0,2));
+        assertEquals("false",batch.value(1,2));
+        assertEquals("2026-12-25T13:14:15",batch.value(0,3));
+        assertNull(rows.nextBatch());
+    }
+
+    private static void failedBatchCannotCommit(RecordSink writer, RecordBatch rows) throws IOException {
+        writer.write(rows);
+        assertThrows(IOException.class, () -> writer.write(rows)); // duplicate primary key
+        assertThrows(IOException.class, writer::complete);
+    }
+
+    @Test @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="UNIFY_IT_ORACLE_URL", matches=".+")
+    void liveOracle() throws Exception { liveDatabase("ORACLE"); }
+
+    @Test @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="UNIFY_IT_SQLSERVER_URL", matches=".+")
+    void liveSqlServer() throws Exception { liveDatabase("SQLSERVER"); }
+
+    /** A dedicated test account owns one randomly named table. The connector itself only appends. */
+    private void liveDatabase(String format) throws Exception {
+        String prefix = "UNIFY_IT_" + format + "_";
+        String url = System.getenv(prefix + "URL");
+        String user = Objects.requireNonNull(System.getenv(prefix + "USER"), prefix + "USER is required");
+        String password = Objects.requireNonNull(System.getenv(prefix + "PASSWORD"), prefix + "PASSWORD is required");
+        var endpoint = at(format,"BOTH",url,"ledger");
+        assertNull(endpoint.problem());
+        Files.writeString(dir.resolve("databases.properties"),"ledger.url=" + url
+                + "\nledger.login=" + user + ":UNIFY_SECRET_LEDGER");
+        var ports = new ServerCsv(root, key -> "UNIFY_SECRET_LEDGER".equals(key) ? password : null);
+        pipeline = new CsvPipeline(ports);
+        assertTrue(probe(endpoint).startsWith(format.equals("ORACLE") ? "Oracle" : "Microsoft SQL Server"));
+        String table = "UNIFY" + UUID.randomUUID().toString().replace("-","").substring(0,20).toUpperCase(Locale.ROOT);
+        var formatSettings = Connector.of(format);
+        try (var setup = DriverManager.getConnection(url,user,password); var sql = setup.createStatement()) {
+            String ddl = format.equals("ORACLE")
+                    ? "\"id\" NUMBER(10) PRIMARY KEY, \"name\" VARCHAR2(100), \"active\" NUMBER(1), \"entered\" TIMESTAMP"
+                    : "\"id\" INT PRIMARY KEY, \"name\" NVARCHAR(100), \"active\" BIT, \"entered\" DATETIME2";
+            sql.execute("CREATE TABLE " + table + " (" + ddl + ")");
+            try {
+                var rows = RecordBatch.builder(SCHEMA,2).add(1,"Zürich").add(2,null).build();
+                try (var sink = ports.stage(org,ns,UUID.randomUUID(),SCHEMA,formatSettings,endpoint,table)) {
+                    failedBatchCannotCommit(sink,rows);
+                }
+                for (boolean commit : List.of(false,true)) {
+                    try (var sink = ports.stage(org,ns,UUID.randomUUID(),SCHEMA,formatSettings,endpoint,table)) {
+                        sink.write(rows);
+                        if (commit) sink.complete();
+                    }
+                }
+                var plan = connected(formatSettings,table,null,null);
+                var source = plan.bindings().getFirst();
+                try (var input = ports.input(org,ns,source,true,endpoint,() -> {})) {
+                    assertEquals(2,input.nextBatch().rowCount());
+                    assertNull(input.nextBatch());
+                }
+                var query = new SourceQuery("SELECT \"id\", \"name\" FROM " + table + " WHERE \"id\" = ?",
+                        List.of(new Parameter("id",LogicalType.INT32,"1")));
+                var filtered = new Binding(source.alias(),provider,1,source.fields(),formatSettings,
+                        new ConnectionPin(SOURCE.id(),1,null,query));
+                try (var input = ports.input(org,ns,filtered,true,endpoint,() -> {})) {
+                    var result = input.nextBatch();
+                    assertEquals(1,result.rowCount());
+                    assertEquals("Zürich",result.value(0,1));
+                }
+                var qualified = setup.getSchema() + "." + table;
+                var data = remoteRows();
+                try (var sink = ports.stage(org,ns,UUID.randomUUID(),data.schema(),formatSettings,endpoint,qualified)) {
+                    sink.write(data);
+                    sink.complete();
+                }
+                var read = "SELECT * FROM " + JdbcRecords.tableName(qualified) + " WHERE \"id\" > ? ORDER BY \"id\"";
+                try (var input = JdbcRecords.read(DriverManager.getConnection(url,user,password),
+                        formatSettings,data.schema(),read,List.of(6))) {
+                    checkRemoteRows(input);
+                }
+            } finally {
+                sql.execute("DROP TABLE " + table);
+            }
+        }
+    }
+
     @Test void credentialsBelongToOneNamespace() throws Exception {
         pipeline = new CsvPipeline(new ServerCsv(root,name -> name.equals("UNIFY_SECRET_LEDGER") ? "s3cret" : null));
         try (var db = DriverManager.getConnection("jdbc:h2:file:" + dir.resolve("test"),"loader","s3cret"); var sql = db.createStatement()) {
