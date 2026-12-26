@@ -682,6 +682,141 @@ class PackagedWorkbenchIT {
         admin.removeStructure(oid, Kind.ORGANISATION, oid, tag(renamed.getRevision()));
     }
 
+    @Test @Order(33) void structureSmoke() throws Exception {
+        var root = new AdministrationResourceApi(api("administrators"));
+        var owner = root.createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"Structure checks").adminGroup("structure-owners")).getId();
+        var admin = new AdministrationResourceApi(api("structure-owners"));
+        var design = new DesignResourceApi(api("structure-owners"));
+        var initial = admin.contexts().getFirst();
+        var home = initial.getNamespace().getId();
+        var first = initial.getWorkspace().getId();
+        var other = admin.createStructure(owner,structure(Kind.WORKSPACE,"Review")).getId();
+        var empty = admin.createStructure(owner,structure(Kind.NAMESPACE,"Temporary")).getId();
+        admin.addGrant(owner,new GrantInput().group("structure-viewers").role(Role.VIEWER),home);
+        var viewer = new AdministrationResourceApi(api("structure-viewers"));
+        var edit = structure(Kind.WORKSPACE,"Reviewed").description("Second workspace");
+        rejected(403, () -> viewer.renameStructure(other,Kind.WORKSPACE,owner,edit,tag(1)));
+        rejected(403, () -> viewer.removeStructure(other,Kind.WORKSPACE,owner,tag(1)));
+        var updated = admin.renameStructure(other,Kind.WORKSPACE,owner,edit,tag(1));
+        assertEquals(2,updated.getRevision());
+        assertEquals("Second workspace",updated.getDescription());
+        rejected(412, () -> admin.renameStructure(other,Kind.WORKSPACE,owner,edit,tag(1)));
+        rejected(412, () -> admin.removeStructure(other,Kind.WORKSPACE,owner,tag(1)));
+        rejected(409, () -> admin.renameStructure(home,Kind.NAMESPACE,owner,structure(Kind.NAMESPACE,"Moved"),tag(1)));
+        rejected(409, () -> admin.removeStructure(home,Kind.NAMESPACE,owner,tag(1)));
+        design.setPreferences(other,home,owner,new PreferencesInput().layout("list"),tag(0));
+        design.setPreferences(first,home,owner,new PreferencesInput().layout("cards"),tag(0));
+        design.setPreferences(other,empty,owner,new PreferencesInput().layout("cards"),tag(0));
+        admin.removeStructure(empty,Kind.NAMESPACE,owner,tag(1));
+        var fallback = admin.contexts().getFirst();
+        assertEquals(other,fallback.getWorkspace().getId());
+        assertEquals(home,fallback.getNamespace().getId());
+        assertEquals("list",fallback.getLayout());
+        assertEquals(1,fallback.getPreferenceRevision());
+        admin.removeStructure(other,Kind.WORKSPACE,owner,tag(2));
+        rejected(409, () -> admin.removeStructure(first,Kind.WORKSPACE,owner,tag(1)));
+        admin.removeStructure(owner,Kind.ORGANISATION,owner,tag(1));
+        assertTrue(root.contexts().stream().anyMatch(c -> c.getNamespace().getId().toString().equals(ns)));
+    }
+
+    @Test @Order(34) void browserManagesStructure() throws Exception {
+        var root = new AdministrationResourceApi(api("administrators"));
+        var owner = root.createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"Operations").adminGroup("ops-admin")).getId();
+        var admin = new AdministrationResourceApi(api("ops-admin"));
+        var home = admin.contexts().getFirst().getNamespace().getId();
+        var work = admin.createStructure(owner,structure(Kind.WORKSPACE,"Reporting")).getId();
+        var books = admin.createStructure(owner,structure(Kind.NAMESPACE,"Accounts")).getId();
+        admin.addGrant(owner,new GrantInput().group("ops-view").role(Role.VIEWER),home);
+        var design = new DesignResourceApi(api("ops-admin"));
+        var source = design.registerProvider(books,owner,reader("Prices"));
+        var subject = "new:" + UUID.randomUUID();
+        var input = new DraftInput().baseVersion(0).design(new Design().readerId(source.getId())
+                .readerVersion(1).name("Report").description(""));
+        var draft = design.applyDraft(subject,work,books,owner,input,tag(0));
+        try (var playwright = Playwright.create()) {
+            String channel = System.getProperty("unify.browser", System.getProperty("os.name").startsWith("Windows")
+                    ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var viewer = login(browser,"ops-view");
+                visit(viewer,"Organisation structure");
+                control(viewer,"Open Design in default").waitFor();
+                assertEquals(0,control(viewer,"Edit workspace").count());
+                assertEquals(0,control(viewer,"Remove namespace").count());
+                viewer.close();
+                var page = login(browser,"ops-admin");
+                visit(page,"Organisation structure");
+                assertTrue(control(page,"Remove namespace").isDisabled());
+                control(page,"Edit namespace").click();
+                assertFalse(page.getByLabel("Namespace name").isEditable());
+                page.keyboard().press("Escape");
+                control(page,"Open Reporting in Accounts").click();
+                var scope = page.locator(".scopeSwitch");
+                scope.getByText("Operations / Accounts / Reporting").waitFor();
+                control(page,"Edit workspace").click();
+                page.getByLabel("Workspace name").fill("Stale");
+                admin.renameStructure(work,Kind.WORKSPACE,owner,structure(Kind.WORKSPACE,"Latest"),tag(1));
+                control(page,"Save changes").click();
+                alert(page,"This item changed").waitFor();
+                control(page,"Reload details").click();
+                page.waitForFunction("() => document.querySelector('dialog[open] input')?.value === 'Latest'");
+                page.getByLabel("Workspace name").fill("Published reports");
+                page.getByLabel("Workspace description").fill("Daily close");
+                control(page,"Save changes").click();
+                scope.getByText("Operations / Accounts / Published reports").waitFor();
+                assertEquals("Daily close",admin.contexts().getFirst().getWorkspace().getDescription());
+                control(page,"Remove workspace").click();
+                control(page,"Confirm removal").click();
+                alert(page,"Save or discard").waitFor();
+                control(page,"Cancel").click();
+                var saved = design.saveDraft(subject,work,books,owner,new SaveInput().sample(CSV),tag(draft.getRevision()));
+                control(page,"Remove workspace").click();
+                control(page,"Confirm removal").click();
+                scope.getByText("Operations / Accounts / Design").waitFor();
+                var pipeline = UUID.fromString(saved.getSubject().substring("pipeline:".length()));
+                assertEquals("Report",design.loadVersion(pipeline,1,books,owner).getName());
+                assertTrue(control(page,"Remove workspace").isDisabled());
+                control(page,"Remove namespace").click();
+                control(page,"Confirm removal").click();
+                alert(page,"empty namespace").waitFor();
+                control(page,"Cancel").click();
+                control(page,"New namespace").click();
+                page.getByLabel("New namespace name").fill("Spare");
+                control(page,"Create namespace").click();
+                control(page,"Open Design in Spare").click();
+                scope.getByText("Operations / Spare / Design").waitFor();
+                control(page,"Edit namespace").click();
+                page.getByLabel("Namespace name").fill("Unused");
+                control(page,"Save changes").click();
+                scope.getByText("Operations / Unused / Design").waitFor();
+                control(page,"Remove namespace").click();
+                control(page,"Confirm removal").click();
+                scope.getByText("Operations / default / Design").waitFor();
+                page.reload();
+                control(page,"Sign in").click();
+                scope.getByText("Operations / default / Design").waitFor();
+                visit(page,"Organisation structure");
+                control(page,"New organisation").click();
+                page.getByLabel("New organisation name").fill("Temporary team");
+                page.getByLabel("Administrator group").fill("ops-admin");
+                control(page,"Create organisation").click();
+                page.locator(".structure tbody tr").filter(new Locator.FilterOptions().setHasText("Temporary team"))
+                        .getByRole(AriaRole.BUTTON).click();
+                scope.getByText("Temporary team / default / Design").waitFor();
+                control(page,"Edit organisation").click();
+                page.getByLabel("Organisation name").fill("Empty team");
+                control(page,"Save changes").click();
+                scope.getByText("Empty team / default / Design").waitFor();
+                control(page,"Remove organisation").click();
+                accessibleWhenZoomed(page);
+                control(page,"Confirm removal").click();
+                scope.getByText("Operations / default / Design").waitFor();
+                assertTrue(admin.contexts().stream().allMatch(c -> c.getOrganisation().getId().equals(owner)));
+            }
+        }
+    }
+
     private Page login(Browser browser, String group) {
         provider.browserGroups = List.of(group);
         Page page = browser.newPage();
@@ -2494,6 +2629,8 @@ class PackagedWorkbenchIT {
                 page.waitForFunction("() => document.querySelectorAll('.flow button')[22].textContent.includes('Query23')");
                 assertTrue((Boolean)page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"));
                 stages.first().press("Enter");
+                // Switching away from an edited stage applies the draft asynchronously.
+                page.locator(".flow button:first-child[aria-pressed=true]").waitFor();
                 settings(page,p -> {
                     p.getByText("Advanced definition").click();
                     definition.fill(original);
