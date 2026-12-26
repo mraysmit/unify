@@ -31,6 +31,8 @@ This software contains third-party software components that are subject to their
 The following entries record the license names in the Maven metadata of the selected driver versions.
 
 - **DuckDB JDBC** (1.5.6.0, `unify-engine-duckdb`) — MIT License, [DuckDB JDBC](https://github.com/duckdb/duckdb-java)
+- **Oracle JDBC Thin** (ojdbc17 23.26.4.0.0, `unify-server`) — [Oracle Free Use Terms and Conditions](https://www.oracle.com/downloads/licenses/oracle-free-license.html)
+- **Microsoft JDBC Driver for SQL Server** (13.6.3.jre11, `unify-server`) — [MIT License](https://github.com/microsoft/mssql-jdbc/blob/main/LICENSE)
 - **PostgreSQL JDBC** (42.7.1, `unify-core` tests, and 42.7.14, `unify-server`) — BSD-2-Clause, [pgJDBC](https://jdbc.postgresql.org/about/license.html)
 - **MySQL Connector/J** (8.2.0, `unify-core` tests) — GNU General Public License v2 with Universal FOSS Exception v1.0, [Connector/J](https://github.com/mysql/mysql-connector-j)
 
