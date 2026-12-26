@@ -1,7 +1,7 @@
 import { Button } from 'antd'
 import { InfoCircleOutlined, LinkOutlined, PlusOutlined, SafetyCertificateOutlined } from './icons'
 import { useState } from 'react'
-import { connectors, type Endpoint, type ConnectionPin, type ConnectionSettings, type Page, type Recipe, type Selection, type Version } from '../api/configuration'
+import { connectors, databases, type Endpoint, type ConnectionPin, type ConnectionSettings, type Page, type Recipe, type Selection, type Version } from '../api/configuration'
 import type { Workbench } from '../store/api/workbench'
 import { EditorPage } from './Controls'
 import { HelpTip } from './HelpTip'
@@ -14,12 +14,17 @@ export type ConnectionTarget = { binding: number } | 'output'
 export type ConnectionTask = { connector: string, usage: string, existing?: Version, target?: ConnectionTarget }
 
 const files = ['CSV', 'JSON', 'XML']
+const remoteDatabase = (kind: string) => kind === 'ORACLE' || kind === 'SQLSERVER'
 export const connectorFor = (format = 'CSV') => files.includes(format) ? 'FILE' : format
-const labels: Record<string, string> = { FILE: 'Files (CSV, JSON or XML)', H2: 'H2 database', SQLITE: 'SQLite database', HTTP_JSON: 'HTTP JSON' }
+const labels: Record<string, string> = { FILE: 'Files (CSV, JSON or XML)', H2: 'H2 database', SQLITE: 'SQLite database',
+  ORACLE: 'Oracle Database', SQLSERVER: 'Microsoft SQL Server', HTTP_JSON: 'HTTP JSON' }
+export const formatLabel = (format: string) => remoteDatabase(format) ? labels[format] : format
 const locations: Record<string, readonly [string, string]> = {
   FILE: ['Base directory', 'A folder in this namespace\'s data directory, such as feeds/daily. Enter . for the directory itself.'],
   H2: ['JDBC URL', 'Starts with jdbc:h2: and names a database in this namespace\'s data directory, such as jdbc:h2:file:ledger.'],
   SQLITE: ['JDBC URL', 'Starts with jdbc:sqlite: and names a database in this namespace\'s data directory, such as jdbc:sqlite:ledger.db.'],
+  ORACLE: ['JDBC URL', 'Use the approved service URL, such as jdbc:oracle:thin:@tcps://db.example.org:2484/ledger.'],
+  SQLSERVER: ['JDBC URL', 'Use the approved database URL, such as jdbc:sqlserver://db.example.org:1433;databaseName=Ledger.'],
   HTTP_JSON: ['Base URL', 'Starts with https://, such as https://rates.example.com/v1. Each source adds its own path and query.'],
 }
 export const uses: Record<string, string> = { READ: 'Reading', WRITE: 'Writing', BOTH: 'Reading and writing' }
@@ -56,7 +61,8 @@ export function ConnectionPicker({ name, format, usage, value, entries, busy, ch
   const known = value && entries.find(c => c.id === value.id)
   const listed = value && choices.some(c => keyOf(c) === keyOf(value))
   const kind = connectorFor(format)
-  const database = usage === 'READ' && (kind === 'H2' || kind === 'SQLITE')
+  const remote = remoteDatabase(kind)
+  const database = usage === 'READ' && databases.some(product => product === kind)
   const query = database && value?.query
   const extension = '.' + (format ?? 'CSV').toLowerCase()
   const [label, hint] = kind === 'HTTP_JSON' ? ['Path and query', 'Added to the base URL, such as rates?date=2026-12-01. Leave blank for the base URL alone.']
@@ -70,7 +76,7 @@ export function ConnectionPicker({ name, format, usage, value, entries, busy, ch
         const next = choices.find(c => keyOf(c) === e.target.value)
         change(next && { ...value, id: next.id, version: next.version })
       }}>
-        <option value="">Deployment default</option>
+        <option value="" disabled={remote}>{remote ? 'Choose a connection' : 'Deployment default'}</option>
         {value && !listed && <option value={keyOf(value)}>{known?.name ?? 'Unavailable connection'} · v{value.version}</option>}
         {choices.map(c => <option key={keyOf(c)} value={keyOf(c)}>{c.name} · v{c.version}</option>)}
       </select></label>
@@ -96,7 +102,7 @@ export function ConnectionPicker({ name, format, usage, value, entries, busy, ch
       </fieldset> : <>
         <label>{label} for {name}<input disabled={busy} maxLength={1000} spellCheck={false} autoComplete="off" aria-describedby={help}
           value={value.resource ?? ''} onChange={e => change({ ...value, resource: e.target.value || undefined })} /></label>
-        <p id={help} className="hint">{hint}</p>
+        <p id={help} className="hint">{hint}{remote && ' Use the exact case of the table name or schema.table.'}</p>
       </>}
     </>}
   </div>
@@ -137,7 +143,8 @@ export function ConnectionEditor({ client, scope, signal, busy, run, report, tas
   }
   const http = endpoint.connector === 'HTTP_JSON'
   const headers = endpoint.headers ?? []
-  const secured = http || endpoint.connector === 'H2'
+  const remote = remoteDatabase(endpoint.connector)
+  const secured = http || remote || endpoint.connector === 'H2'
   const [location, example] = locations[endpoint.connector] ?? ['Location', '']
   return <EditorPage title="Configure connection" about="connection" saveHelp="saveConnection" subtitle={place} busy={busy} save="Save connection" close={close}
     back={target ? 'Back to Workbench' : 'Back to Connections'}
@@ -157,10 +164,11 @@ export function ConnectionEditor({ client, scope, signal, busy, run, report, tas
       <div className="described"><label>{location}<input required maxLength={1000} disabled={busy} spellCheck={false} autoComplete="off"
         aria-describedby="location-help" value={endpoint.location} onChange={e => point({ location: e.target.value })} /></label>
         <p id="location-help" className="hint">{example} Never enter a password, token or key here.</p></div>
-      <div className="described"><label>Credential reference<input maxLength={200} disabled={busy || !secured} spellCheck={false} autoComplete="off"
+      <div className="described"><label>Credential reference<input required={remote} maxLength={200} disabled={busy || !secured} spellCheck={false} autoComplete="off"
         aria-describedby="credential-help" value={endpoint.credential ?? ''}
         onChange={e => point({ credential: e.target.value || undefined })} /></label>
-        <p id="credential-help" className="hint">{secured ? 'Names a secret held on the server for this namespace, such as workspace/rates-reader. Leave blank if the endpoint needs none.'
+        <p id="credential-help" className="hint">{remote ? 'Enter the credential reference approved for this JDBC URL in the namespace.'
+          : secured ? 'Names a secret held on the server for this namespace, such as workspace/rates-reader. Leave blank if the endpoint needs none.'
           : 'Files and SQLite databases need no credential.'}</p></div>
       <label>Connection description<textarea rows={2} maxLength={2000} disabled={busy} value={value.description}
         onChange={e => edit({ description: e.target.value })} /></label>
@@ -175,6 +183,8 @@ export function ConnectionEditor({ client, scope, signal, busy, run, report, tas
               onChange={e => point({ headers: e.target.checked ? [...other, header] : other })} />{header}</label>
           })}
         </fieldset>
+      </>}
+      {(http || remote) && <>
         <label>Connect timeout (ms)<input type="number" min={1} max={30000} placeholder="10000" disabled={busy}
           value={endpoint.connectTimeoutMs ?? ''} onChange={e => point({ connectTimeoutMs: milliseconds(e.target.value) })} /></label>
         <label>Read timeout (ms)<input type="number" min={1} max={60000} placeholder="30000" disabled={busy}
