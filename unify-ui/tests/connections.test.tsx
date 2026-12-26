@@ -148,6 +148,15 @@ test('each connection type asks for its own settings and starts with a clean loc
   await user.selectOptions(kind, 'H2')
   expect(screen.getByLabelText<HTMLInputElement>('JDBC URL').value).toBe('')
   expect(screen.getByLabelText<HTMLInputElement>('Credential reference').disabled).toBe(false)
+  for (const [product, label] of Object.entries({ ORACLE: 'Oracle Database', SQLSERVER: 'Microsoft SQL Server' })) {
+    await user.selectOptions(kind, product)
+    expect(kind.selectedOptions[0]?.text).toBe(label)
+    expect(screen.getByLabelText<HTMLInputElement>('JDBC URL').value).toBe('')
+    expect(screen.getByLabelText<HTMLInputElement>('Credential reference').required).toBe(true)
+    expect(screen.getByLabelText('Connect timeout (ms)')).toBeDefined()
+    expect(screen.getByLabelText('Read timeout (ms)')).toBeDefined()
+    expect(screen.getByLabelText<HTMLSelectElement>('Used for').value).toBe('WRITE')
+  }
   await user.selectOptions(kind, 'HTTP_JSON')
   expect(screen.getByLabelText<HTMLSelectElement>('Used for').value).toBe('READ')
   expect(screen.getByLabelText<HTMLSelectElement>('Used for').disabled).toBe(true)
@@ -193,6 +202,24 @@ test('a source query retains ordered parameters when the connection version chan
   expect(processing(JSON.stringify(latest))).toEqual(latest)
   await user.selectOptions(screen.getByLabelText('Source type for Prices'), 'table')
   expect(latest?.bindings[0]?.connection?.query).toBeUndefined()
+})
+
+test.each(['ORACLE', 'SQLSERVER'])('%s needs a named connection and offers table or query inputs', async product => {
+  const user = userEvent.setup()
+  const database = entry('Accounts', product, 'BOTH')
+  function Input() {
+    const [value, set] = useState(() => exampleRecipe(crypto.randomUUID(), 1, product))
+    return <ConnectionPicker name="Accounts" format={product} usage="READ" entries={[database, ledger]}
+      value={value.bindings[0]?.connection} busy={false} create={ignore} edit={ignore}
+      change={pin => set(withConnection(value, { binding: 0 }, pin))} />
+  }
+  render(<Input />)
+  const selector = screen.getByLabelText<HTMLSelectElement>('Connection for Accounts')
+  expect([...selector.options].map(o => o.text)).toEqual(['Choose a connection', 'Accounts · v1'])
+  await user.selectOptions(selector, 'Accounts · v1')
+  expect(screen.getByLabelText('Table for Accounts')).toBeDefined()
+  await user.selectOptions(screen.getByLabelText('Source type for Accounts'), 'query')
+  expect(screen.getByLabelText('SQL for Accounts')).toBeDefined()
 })
 
 test('source and output stages choose and create their own connections', async () => {
