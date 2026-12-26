@@ -3,12 +3,12 @@ import { InfoCircleOutlined } from './icons'
 import { useEffect, useState } from 'react'
 import { formats, type Page, type Recipe, type Selection } from '../api/configuration'
 import type { Workbench } from '../store/api/workbench'
-import { connectorFor } from './Connections'
+import { connectorFor, formatLabel } from './Connections'
 import { EditorPage } from './Controls'
 import { exampleRecipe } from './Processing'
 
 type Entry = Page['entries'][number]
-const categories: Record<string, string> = { HTTP_JSON: 'HTTP', H2: 'Databases', SQLITE: 'Databases' }
+const categories: Record<string, string> = { HTTP_JSON: 'HTTP', H2: 'Databases', SQLITE: 'Databases', ORACLE: 'Databases', SQLSERVER: 'Databases' }
 
 type EditorProps = {
   busy: boolean
@@ -31,7 +31,7 @@ export function ReaderEditor({ busy, existing, submit, close, place }: EditorPro
       <label>{existing ? 'Reader name' : 'New reader name'}<input required maxLength={100} disabled={busy || !!existing} value={name}
         onChange={e => setName(e.target.value)} /></label>
       <label>Reader format<select disabled={busy} value={connector} onChange={e => setConnector(e.target.value)}>
-        {formats.map(format => <option key={format}>{format}</option>)}
+        {formats.map(format => <option key={format} value={format}>{formatLabel(format)}</option>)}
       </select></label>
       <label>Category<input maxLength={100} disabled={busy} value={category} placeholder={categories[connector] ?? 'Files'}
         onChange={e => setCategory(e.target.value)} /></label>
