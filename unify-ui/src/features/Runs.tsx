@@ -1,7 +1,7 @@
 import { Button } from 'antd'
 import { CodeOutlined, InfoCircleOutlined, ReloadOutlined, RightOutlined, WarningOutlined } from './icons'
 import { useEffect, useState } from 'react'
-import type { HistoryFilters, Page, Run } from '../api/configuration'
+import { databases, type HistoryFilters, type Page, type Run } from '../api/configuration'
 import type { Workbench } from '../store/api/workbench'
 import { Dialog, PageHeading } from './Controls'
 import { engineName, StageRecords } from './Results'
@@ -23,7 +23,7 @@ export function Status({ run }: { run: Pick<Run, 'status'> }) {
 function written(run: Run) {
   if (run.destination !== 'COMMITTED') return undefined
   if (run.outputName) return run.outputName
-  return ['H2', 'SQLITE'].includes(run.outputFormat ?? '') ? undefined
+  return databases.some(product => product === run.outputFormat) ? undefined
     : (run.replaces ? 'output' : run.id) + '.' + (run.outputFormat ?? 'CSV').toLowerCase()
 }
 
