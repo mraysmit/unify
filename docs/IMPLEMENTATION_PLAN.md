@@ -4,9 +4,9 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.5 · Delivery plan · Updated 25 December 2026**
+**Version 1.5 · Delivery plan · Updated 26 December 2026**
 
-**Current status · P06 in progress.** The [24 December handover](../HANDOVER-2026-12-24-171143.md) covers the commits through `5f1b8b5` and subsequent work on sensitive inputs, SQL views and pipeline summaries. The six-module build passed with 762 Java and 43 Workbench tests. The earlier opt-in MySQL demo failed. See [verification and known failure](#verification-and-known-failure) for the counts and the next test to run.
+**Current status · P06 in progress.** The six-module build passed with 781 Java and 45 Workbench tests, including live tests for Oracle, SQL Server, MySQL and PostgreSQL. See [database verification](#database-verification) and the [24 December handover](../HANDOVER-2026-12-24-171143.md) for the results. Structure editing and removal (AC57) are next.
 
 This is the single delivery backlog. See the [milestone sequence](#6-delivery-sequence-and-acceptance). Check the [delivery register](#8-delivery-register) for unresolved work and evidence.
 
@@ -252,6 +252,7 @@ Five timed warm repetitions per engine on 21 December 2026 included Java compila
 The [production instructions](../README.md#connectors-and-exchange) describe deployment properties, format options, sample loading and the transfer workflow. The prototype remains reference-only.
 
 - [Connector tests](../unify-server/src/test/java/dev/mars/unify/server/ConnectorsTest.java) exercise bounded previews, exact CSV, JSON and XML bytes, replacement cancellation, inclusive ranges, malformed records, JDBC appends and duplicate-key rollback in H2 and SQLite. A local HTTP fixture distinguishes a handshake from an explicit GET and checks rejected credentials, redirects, unreachable endpoints and temporary file cleanup.
+- **Oracle and Microsoft SQL Server.** Named JDBC connections use approved URLs and credential references. The [adapter tests](../unify-server/src/test/java/dev/mars/unify/server/ConnectorsTest.java) cover driver handshakes and H2 compatibility modes. Both modes check that a duplicate key in a later batch prevents commit of the earlier batch (FR018). The [packaged API check](API_SMOKE_TESTS.md) exercises offline authoring and driver loading. Both [live product tests](../README.md#oracle-and-microsoft-sql-server) passed, including typed values and schema-qualified appends.
 - The mixed holdings test reads 12 CSV positions, ten instruments from one staged HTTP JSON response and six XML rates. Both engines produce the same twelve-row answer key as P04. These small tests establish correctness. Automatic engine selection still requires the larger release matrix.
 - [Packaged tests](../unify-server/src/test/java/dev/mars/unify/server/PackagedWorkbenchIT.java) exercise the generated API, pinned view and reader imports, namespace conflicts, malformed dependencies, sparse versions and transactional failure. The desktop workflow checks a real bundle download and inspection, failed sample reload, CSV download, keyboard access, 200% zoom and axe.
 - The Java listener test isolates slow and failing consumers and checks cancellation before publication. The P06 editor adds streamed progress, cancellation and [record tracing](TECHNICAL_DESIGN.md#desktop-editor-implementation) to the preview workflow.
@@ -337,7 +338,7 @@ Use this register for status and sequencing. The [archived handover](archive/202
 | P03 | Verified | On 21 December 2026, `mvn clean verify` passed across 14 modules on JDK 25. 589 Java tests passed, including ten packaged tests. The opt-in MySQL demonstration was skipped. All nine UI tests passed. Branch coverage reached 91.93% for API code and 100% for state. See the [P03 qualification record](#p03-qualification-record). |
 | P04 | Processing verified, profile qualification open | On 21 December 2026, `mvn clean verify` passed across 15 modules with 598 Java tests, including 11 packaged tests, and nine UI tests. The opt-in MySQL demonstration was skipped. API branch coverage was 91.93% and state coverage was 100%. Both engines passed the [holdings checks](#p04-processing-evidence). Complete the remaining SQL conformance and selection evidence before release. |
 | P05 | Implemented, qualification open | On 21 December 2026, `mvn clean verify` passed on JDK 25 across all 15 modules. 610 Java tests passed, including 12 packaged tests. The optional MySQL demo was skipped. Ten UI tests passed with 92.3% branch coverage for API code and 100% for state. The original P05 database passed all four migrations. See [connector and exchange evidence](#p05-connector-and-exchange-evidence). |
-| P06 | In progress | The six-module build and all 18 packaged API smoke checks passed on 25 December. See [verification and known failure](#verification-and-known-failure) for the separate MySQL failure and [desktop Workbench evidence](#p06-desktop-workbench-evidence) for the remaining acceptance work. |
+| P06 | In progress | All 19 packaged API smoke checks passed on 26 December. See [database verification](#database-verification) and the [remaining desktop acceptance work](#p06-desktop-workbench-evidence). |
 | P07 | Planned | Follow the dependencies and exit evidence in section 6. |
 | DOC01 | Review | P01. Recheck the user guide against the installed prototype. Record screen or command changes in the applicable section. |
 | DOC02 | Reviewed | Recorded the published driver POM license names and exact versions in [NOTICE](../NOTICE) and [NOTICE.md](../NOTICE.md). Neither integration driver is packaged with the P01 service. Recheck the distribution when adapters are selected. |
@@ -350,19 +351,20 @@ Use this register for status and sequencing. The [archived handover](archive/202
 
 **Packaging verification, 23 December 2026.** A clean JDK 25 build of the six modules passed 731 Java tests, including 20 packaged Workbench tests, and 31 UI tests. The optional MySQL demo was skipped. A standalone JPMS client ran with the consolidated library and no engine or server. The [module architecture](TECHNICAL_DESIGN.md#module-architecture) records the migration steps and coverage limitation.
 
-### Verification and known failure
+### Database verification
 
-The clean JDK 25 verification finished on 25 December 2026 at 09:10:29 UTC+08:00. It covered all six modules with the sensitive input, view reuse and pipeline summary changes on top of `5f1b8b5`. The local log is `target/views-verify.log`. Earlier milestone rows above retain their original module and test counts.
+The clean JDK 25 verification finished on 26 December 2026 at 22:05:06 UTC+08:00. The six modules ran with all optional database tests enabled. The local log is `target/database-verify.log`. Earlier milestone rows above retain their original module and test counts.
 
 | Evidence | Result |
 | --- | --- |
-| Standard build | 762 Java passes and 43 Workbench passes. The regular run skipped the opt-in MySQL demo. |
-| Packaged service | All 36 tests passed, including the 18 [API smoke scenarios](API_SMOKE_TESTS.md). The live and generated schemas matched the published OpenAPI. |
+| Clean build | 781 Java passes and 45 Workbench passes. No tests skipped. |
+| Packaged service | All 37 tests passed, including the 19 [API smoke scenarios](API_SMOKE_TESTS.md). The live and generated schemas matched the published OpenAPI. |
 | PostgreSQL | Both suites passed on 18.6. The service applied the single [V1 baseline](../unify-server/src/main/resources/db/migration/V1__configuration.sql). For prior migrations or a changed checksum, follow the [fresh-schema transfer guidance](../README.md#production-workbench). |
-| Coverage | Workbench API branches 93.10%, state branches 100%. JaCoCo measured 83.87% lines and 71.10% branches for the clean build. It could not match the transformed RunResource, ConnectionResource and DesignResource classes. |
-| Separate MySQL 8.4.13 run | The earlier opt-in run failed after connecting. The demo was skipped in this build. |
+| Coverage | Workbench API branches 93.10%, state branches 100%. JaCoCo measured 83.94% lines and 71.26% branches for the clean build. It could not match the transformed RunResource, ConnectionResource and DesignResource classes. |
+| Oracle and SQL Server | Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCP and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. See the [driver versions and test scope](../README.md#oracle-and-microsoft-sql-server). Oracle TCPS remains unverified. |
+| MySQL 8.4.13 | CSV write, read-back of all 25 values, duplicate-key rollback and cleanup passed. |
 
-**Open MySQL defect.** [CSVToMySQLDemoTest](../unify-core/src/test/java/dev/mars/jtable/integration/CSVToMySQLDemoTest.java#L139) successfully queried the database name and then failed the writer's connection check. The probe used a temporary connection. The fixture never opened the connection tracked by `DbConnection.isConnected()`. Use the existing test as the failing case on a disposable instance. Verify connection establishment, CSV write, read-back and cleanup before closing this issue. See the [handover](../HANDOVER-2026-12-24-171143.md#verification-and-known-failure) for the commands and local logs.
+**MySQL regression resolved.** The [demo](../unify-core/src/test/java/dev/mars/jtable/integration/CSVToMySQLDemoTest.java) opens its connection before writing. The [test processor](../unify-core/src/test/java/dev/mars/jtable/integration/db/MySQLProcessor.java) passes that authenticated session to the mapping reader and writer. See [how to repeat the checks](../HANDOVER-2026-12-24-171143.md#database-verification).
 
 ### Library backlog
 
