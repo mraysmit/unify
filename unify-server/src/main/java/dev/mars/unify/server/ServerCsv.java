@@ -19,8 +19,8 @@ import dev.mars.jtable.pipeline.execution.Endpoint;
 import dev.mars.jtable.pipeline.execution.Recipe;
 
 /**
- * Opens what a pipeline reads and writes. Files and databases stay inside the namespace directory, whether the
- * deployment or an editor named them.
+ * Local resources stay inside the namespace directory. Remote JDBC destinations must match
+ * the deployment's approved URL for the namespace credential.
  */
 record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipeline.Ports {
     private static final Pattern CREDENTIAL = Pattern.compile("(?:([A-Za-z0-9_.@-]{1,80}):)?(UNIFY_SECRET_[A-Z0-9_]+)");
@@ -95,6 +95,10 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
     private Credential credential(Path dir, String reference) throws IOException {
         String entry = Files.exists(dir.resolve("credentials.properties"), LinkOption.NOFOLLOW_LINKS)
                 ? properties(dir, "credentials").getProperty(reference) : null;
+        return resolve(entry);
+    }
+
+    private Credential resolve(String entry) throws IOException {
         var parts = entry == null ? null : CREDENTIAL.matcher(entry.strip());
         String secret = parts != null && parts.matches() ? secrets.apply(parts.group(2)) : null;
         if (secret == null || secret.isBlank()) throw new Refused(Reach.AUTHENTICATION_FAILED,
@@ -167,7 +171,46 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
         }
     }
 
+    /** Check the operator's binding before resolving a password or contacting the server. */
+    private Connection remote(Path dir, Endpoint endpoint) throws IOException {
+        if (endpoint.problem() != null) throw new Refused(Reach.REJECTED, "Invalid database endpoint");
+        String reference = endpoint.credential();
+        Properties approved;
+        try { approved = properties(dir, "databases"); }
+        catch (IOException | IllegalArgumentException invalid) { approved = new Properties(); }
+        if (!endpoint.location().equals(approved.getProperty(reference + ".url")))
+            throw new Refused(Reach.NOT_PERMITTED, "This credential is not approved for this database in the namespace");
+        var login = resolve(approved.getProperty(reference + ".login"));
+        if (login.user() == null)
+            throw new Refused(Reach.AUTHENTICATION_FAILED, "The database credential needs a user name");
+        var properties = new Properties();
+        properties.setProperty("user", login.user());
+        properties.setProperty("password", login.secret());
+        if (endpoint.connector().equals("ORACLE")) {
+            properties.setProperty("oracle.net.CONNECT_TIMEOUT", Integer.toString(endpoint.connectTimeout()));
+            properties.setProperty("oracle.jdbc.ReadTimeout", Integer.toString(endpoint.readTimeout()));
+            properties.setProperty("oracle.net.ssl_server_dn_match", "true");
+            properties.setProperty("oracle.jdbc.mapDateToTimestamp", "false");
+        } else {
+            properties.setProperty("encrypt", "true");
+            properties.setProperty("trustServerCertificate", "false");
+            properties.setProperty("loginTimeout", Integer.toString(Math.ceilDiv(endpoint.connectTimeout(), 1000)));
+            properties.setProperty("socketTimeout", Integer.toString(endpoint.readTimeout()));
+            properties.setProperty("sendTimeAsDatetime", "false");
+        }
+        try {
+            return DriverManager.getConnection(endpoint.location(), properties);
+        } catch (SQLException error) {
+            if (error instanceof SQLTimeoutException || error.getCause() instanceof java.net.SocketTimeoutException)
+                throw new Refused(Reach.TIMED_OUT, "The database connection timed out");
+            if ("28000".equals(error.getSQLState()) || error.getErrorCode() == 1017 || error.getErrorCode() == 18456)
+                throw new Refused(Reach.AUTHENTICATION_FAILED, "The database refused the user name or password");
+            throw new Refused(Reach.UNREACHABLE, "The database could not be opened");
+        }
+    }
+
     private Connection connect(Path dir, Endpoint endpoint, boolean input) throws IOException {
+        if (endpoint.remoteDatabase()) return remote(dir, endpoint);
         var names = endpoint.database();
         var credential = endpoint.credential() == null ? null : credential(dir, endpoint.credential());
         return connect(parent(dir, names), names.getLast(), endpoint.connector().equals("H2"), input,
@@ -208,6 +251,8 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
             if (!Files.isReadable(dir)) throw new IOException();
             return "Directory accessible";
         }
+        if (Connector.of(format).remoteDatabase())
+            throw new Refused(Reach.REJECTED, "Test the saved database connection used by this reader");
         return open(dir, properties(dir, "reader-" + provider), format, get);
     }
 
@@ -224,6 +269,7 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
             return write ? "Folder accessible for writing" : "Folder accessible";
         }
         try (var db = connect(dir, endpoint, true)) {
+            if (endpoint.remoteDatabase()) return product(db);
             var names = endpoint.database();
             if (write && !Files.isWritable(stored(parent(dir, names), names.getLast(), endpoint.connector().equals("H2"))))
                 throw new Refused(Reach.NOT_PERMITTED, "The service cannot write to this database");
@@ -255,8 +301,8 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
 
     /** Reads the pipeline's fields by name. Naming the table stops SQLite from reading a missing column as text. */
     private static String select(String table, TableSchema schema) {
-        return schema.columns().stream().map(c -> "\"" + table + "\".\"" + c.name().replace("\"", "\"\"") + "\"")
-                .collect(java.util.stream.Collectors.joining(",", "SELECT ", " FROM \"" + table + "\""));
+        return schema.columns().stream().map(c -> "src.\"" + c.name().replace("\"", "\"\"") + "\"")
+                .collect(java.util.stream.Collectors.joining(",", "SELECT ", " FROM " + JdbcRecords.tableName(table) + " src"));
     }
 
     @Override public RecordSource input(UUID org, UUID ns, Recipe.Binding binding, boolean primary,
@@ -273,6 +319,7 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
                 var arguments = query == null ? List.of() : query.arguments();
                 return JdbcRecords.read(connect(dir, endpoint, true), c, binding.schema(), sql, arguments);
             }
+            if (c.remoteDatabase()) throw new IOException("A saved database connection is required");
             var props = properties(dir, "reader-" + binding.providerId());
             var settings = JdbcSettings.validate(props,c.format());
             return JdbcRecords.read(connect(dir, props, c.format(), true), c, binding.schema(), settings.query(), settings.params());
@@ -320,6 +367,7 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
                 || endpoint.unusable(c.format(), true, resource) != null)) throw new IOException("Invalid connection");
         if (c.database()) {
             if (endpoint != null) return JdbcRecords.append(connect(dir, endpoint, false), resource, schema);
+            if (c.remoteDatabase()) throw new IOException("A saved database connection is required");
             var props = properties(dir, "output");
             if (!c.format().equals(props.getProperty("format"))) throw new IOException("Wrong database product");
             return JdbcRecords.append(connect(dir,props,c.format(),false), props.getProperty("table",""),schema);
