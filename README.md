@@ -38,7 +38,7 @@ The Workbench and embedded Java clients share the same processing library.
 | **CSV** | ✅ | ✅ | Header support, custom delimiters, encoding options |
 | **JSON** | ✅ | ✅ | Nested objects, arrays, schema validation |
 | **XML** | ✅ | ✅ | XPath queries, namespace support, schema validation |
-| **JDBC** | ✅ | ✅ | Multiple databases (H2, SQLite, MySQL, PostgreSQL) |
+| **JDBC** | ✅ | ✅ | H2, SQLite, [Oracle Database and Microsoft SQL Server](#oracle-and-microsoft-sql-server). |
 | **REST APIs** | ✅ | ❌ | UTF-8 flat JSON, headered CSV, or raw XML in a single `response` field |
 | **NoSQL** | ❌ | ❌ | Reserved API. Connection and read attempts throw `UnsupportedOperationException`. |
 
@@ -170,6 +170,8 @@ Use **Load sample file**, paste text, or choose **Use example sample** for the d
 | Files | **Base directory**, such as `feeds/daily`. Enter `.` for the namespace directory itself. | A file name that ends in `.csv`, `.json` or `.xml` to match the format. Leave an output blank to create `<run UUID>.<extension>`. A named output is created once. Set `"replace":true` to replace it. |
 | H2 database | **JDBC URL**, such as `jdbc:h2:file:ledger` for `ledger.mv.db` | A source reads a table by field name or runs a parameterised **Source query**. Outputs append to existing tables. |
 | SQLite database | **JDBC URL**, such as `jdbc:sqlite:ledger.db`. The file ends in `.db`, `.sqlite` or `.sqlite3`. | As for H2 |
+| Oracle Database | `jdbc:oracle:thin:@tcps://ora.example.org:2484/ledger` | [Named connection](#oracle-and-microsoft-sql-server), table or source query, append to an existing table |
+| Microsoft SQL Server | `jdbc:sqlserver://sql.example.org:1433;databaseName=Reports` | As for Oracle |
 | HTTP JSON | **Base URL** starting with `https://`. `http://` is accepted only for localhost. | A path and query below the base URL, such as `rates?date=2026-12-01`. Input only. |
 
 **Database source queries** run on the source database when a job executes. Choose **Source query** on the input binding. For example, use `SELECT id, name FROM prices WHERE id > ? ORDER BY id` and add an INT32 parameter with value `100`. Result column labels must match the declared fields in order, including case. On H2, use aliases such as `ID AS "id"` if the database returns uppercase labels. Preview uses a CSV sample of the query result. It does not open the database or apply the filter to the sample.
@@ -189,7 +191,7 @@ Folders and database files must already exist inside the namespace directory. Ab
 
 Each connection version is immutable and a pipeline pins the version selected. Use **Edit connection** to save the next version, then select it in each pipeline that should change.
 
-**Credentials** are never entered in the Workbench. An Editor enters a credential reference, such as `workspace/rates-reader`. The operator lists it in `credentials.properties` in the namespace directory and sets the environment variable it names:
+**HTTP and H2 credentials** are never entered in the Workbench. An Editor enters a credential reference, such as `workspace/rates-reader`. The operator lists it in `credentials.properties` in the namespace directory and sets the environment variable it names:
 
 ```properties
 workspace/rates-reader=UNIFY_SECRET_RATES
@@ -198,12 +200,51 @@ workspace/ledger=loader:UNIFY_SECRET_LEDGER
 
 Put a user name and a colon before the variable when the endpoint needs one. HTTP then uses Basic authentication instead of a Bearer token. A reference works only in the namespace that lists it. An Editor there can use the credential with any H2 or HTTPS endpoint they enter, so list only credentials you trust that namespace's Editors with.
 
-Leave a source or output on **Deployment default** to use the files below. Existing pipelines continue to use them.
+### Oracle and Microsoft SQL Server
+
+Use a named connection with format `ORACLE` or `SQLSERVER` on the reader or output. The server packages Oracle Thin and Microsoft JDBC drivers. PostgreSQL 18 remains the configuration store. SQLite and DuckDB remain the processing engines.
+
+The live connector tests passed on 26 December 2026 with these versions.
+
+| Database | JDBC driver | Test connection |
+| --- | --- | --- |
+| Oracle AI Database 26ai Free 23.26.4.0.0 | `ojdbc17` 23.26.4.0.0 | Loopback TCP to FREEPDB1 |
+| SQL Server 2022 Developer CU10 (16.0.4095.4) | `mssql-jdbc` 13.6.3.jre11 | TLS with a trusted localhost certificate |
+
+The tests cover connection checks, table and parameterised reads, schema-qualified appends, rollback, Unicode strings, nulls, booleans and timestamps. Oracle TCPS still needs a separate deployment check.
+
+For each namespace, the operator creates `databases.properties` under `<UNIFY_CSV_ROOT>/<organisation UUID>/<namespace UUID>/`. For example,
+
+```properties
+finance/ledger.url=jdbc:oracle:thin:@tcps://ora.example.org:2484/ledger.example.org
+finance/ledger.login=ledger_reader:UNIFY_SECRET_LEDGER
+finance/report.url=jdbc:sqlserver://sql.example.org:1433;databaseName=Reports
+finance/report.login=report_writer:UNIFY_SECRET_REPORT
+```
+
+Set the two named password environment variables on the server. Use a dedicated account with read access to source objects or insert access to destination tables and the metadata needed to validate them. Keep these logins separate from HTTP and H2 entries in `credentials.properties`. In **Connections**, enter the exact URL and the corresponding reference, such as `finance/ledger`. The server checks the approved URL before resolving the password. Driver options, inline credentials and missing references are rejected. Changing a URL under the same reference blocks old pins, so keep separate references for endpoints that remain in use.
+
+Use a server certificate trusted by the service JVM with the configured host name. Oracle requires TCPS outside loopback. Local Oracle testing also accepts `jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1`. SQL Server uses encryption and certificate verification, including on localhost. Set the explicit port. The connection and socket read timeout defaults are 10 and 30 seconds. SQL Server login timeouts round up to whole seconds.
+
+Use **Test connection** on the saved connection to check reachability. Select an existing table by exact name or `schema.table`, or use a parameterised source query. Table and column identifiers are quoted, so use the stored case. For Oracle, `SELECT ID AS "id", NAME AS "name" FROM FINANCE.HOLDINGS WHERE ID > ?` returns lowercase labels. Outputs append transactionally to existing tables. Preview and save use headered CSV samples without opening either database.
+
+**Live verification.** Use dedicated accounts that can create and drop a table in an isolated test schema. Set the following environment variables for each database you want to test.
+
+| Database | JDBC URL | User | Password |
+| --- | --- | --- | --- |
+| Oracle | `UNIFY_IT_ORACLE_URL` | `UNIFY_IT_ORACLE_USER` | `UNIFY_IT_ORACLE_PASSWORD` |
+| SQL Server | `UNIFY_IT_SQLSERVER_URL` | `UNIFY_IT_SQLSERVER_USER` | `UNIFY_IT_SQLSERVER_PASSWORD` |
+
+Run `mvn -pl unify-server -am test "-Dtest=ConnectorsTest#liveOracle+liveSqlServer" "-Dsurefire.failIfNoSpecifiedTests=false"`. A missing URL skips that product. Check the skipped count before recording a pass. Each enabled test probes the connection, creates a uniquely named table and drops it on exit. It checks rollback after a duplicate key and after closing without a commit, then appends the same keys successfully and verifies table and parameterised reads.
+
+### Default connections and execution
+
+For local databases, files and HTTP, choose **Deployment default** to use the files below. Existing pipelines continue to use them.
 
 **Default server connections** belong in the namespace directory. Choose **Inspect** on the reader to find its provider UUID. Keep these UTF-8 Java properties files under deployment control.
 
-- For a JDBC reader, create `reader-<provider UUID>.properties`. Set `file=market` for an existing `market.mv.db` or `market.sqlite`. Set `table=prices` or `query=SELECT * FROM prices WHERE id > ? ORDER BY id` with `param.1=100`. Use consecutive parameter numbers. H2 accepts `user` and an environment variable reference such as `credential=UNIFY_SECRET_MARKET`.
-- For JDBC output, use `output.properties` with `format=H2` or `format=SQLITE`, a database basename in `file`, and the exact destination `table`. H2 uses the same credential convention.
+- For an H2 or SQLite reader, create `reader-<provider UUID>.properties`. Set `file=market` for an existing `market.mv.db` or `market.sqlite`. Set `table=prices` or `query=SELECT * FROM prices WHERE id > ? ORDER BY id` with `param.1=100`. Use consecutive parameter numbers. H2 accepts `user` and an environment variable reference such as `credential=UNIFY_SECRET_MARKET`.
+- For H2 or SQLite output, use `output.properties` with `format=H2` or `format=SQLITE`, a database basename in `file`, and the exact destination `table`. H2 uses the same credential convention.
 - For HTTP, use `reader-<provider UUID>.properties` with `url`, optional `timeoutMs` (default 5000, maximum 10000) and optional Bearer credential reference. Use HTTPS except for loopback tests. Permitted header properties are `header.Accept`, `header.Accept-Language`, `header.User-Agent` and `header.X-Request-ID`. Redirects fail. The response must be JSON within 16 MiB.
 
 **Validate format** checks the saved reader without contacting its source. **Test connection** checks directory access, database connectivity or the network handshake. **Test GET** explicitly sends an HTTP request and discards its body. Verify deployment settings separately. Keep secrets out of names, descriptions, URLs and SQL.
