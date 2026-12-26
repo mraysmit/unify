@@ -20,7 +20,7 @@ public record Endpoint(String connector, String usage, String location, String c
     public static final int CONNECT_TIMEOUT = 10_000, READ_TIMEOUT = 30_000;
     private static final int MAX_CONNECT = 30_000, MAX_READ = 60_000;
     private static final Set<String> FILES = Set.of("CSV", "JSON", "XML");
-    private static final Set<String> KINDS = Set.of("FILE", "H2", "SQLITE", "HTTP_JSON");
+    private static final Set<String> KINDS = Set.of("FILE", "H2", "SQLITE", "ORACLE", "SQLSERVER", "HTTP_JSON");
     private static final Set<String> USES = Set.of("READ", "WRITE", "BOTH");
     public static final Set<String> HTTP_HEADERS = Set.of("accept", "accept-language", "user-agent", "x-request-id");
 
@@ -47,17 +47,21 @@ public record Endpoint(String connector, String usage, String location, String c
                     + "Enter . for the directory itself. Absolute paths and .. are not accepted";
             case "H2" -> "Enter a URL such as jdbc:h2:file:ledger for a database in this namespace's data directory. "
                     + "Passwords and other URL settings are not accepted";
+            case "ORACLE" -> "Use jdbc:oracle:thin:@tcps://host:2484/service without credentials or settings";
+            case "SQLSERVER" -> "Use jdbc:sqlserver://host:1433;databaseName=Ledger without other settings";
             case "SQLITE" -> "Enter a URL such as jdbc:sqlite:ledger.db for a database in this namespace's data directory. "
                     + "The file name ends in .db, .sqlite or .sqlite3";
             default -> "Enter an https:// base URL without a user name, password or query. http:// is accepted only for localhost";
         });
-        if (credential != null && !connector.equals("H2") && !http)
+        if (remoteDatabase() && credential == null)
+            return new Problem("credential", "Choose the credential reference for this database");
+        if (credential != null && !connector.equals("H2") && !http && !remoteDatabase())
             return new Problem("credential", "Files and SQLite databases do not use a credential");
         if (credential != null && (credential.length() > 200
                 || !credential.matches("[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")))
             return new Problem("credential", "Enter a credential reference such as workspace/rates-reader, never the password or token");
-        if (!http && (connectTimeoutMs != null || readTimeoutMs != null))
-            return new Problem("connectTimeoutMs", "Only HTTP connections use timeouts");
+        if (!http && !remoteDatabase() && (connectTimeoutMs != null || readTimeoutMs != null))
+            return new Problem("connectTimeoutMs", "Only HTTP and remote databases use timeouts");
         if (connectTimeoutMs != null && (connectTimeoutMs < 1 || connectTimeoutMs > MAX_CONNECT))
             return new Problem("connectTimeoutMs", "Enter a connect timeout from 1 to " + MAX_CONNECT + " ms");
         if (readTimeoutMs != null && (readTimeoutMs < 1 || readTimeoutMs > MAX_READ))
@@ -65,7 +69,23 @@ public record Endpoint(String connector, String usage, String location, String c
         return null;
     }
 
+    public boolean remoteDatabase() { return "ORACLE".equals(connector) || "SQLSERVER".equals(connector); }
+
     private boolean located() {
+        if (remoteDatabase()) {
+            boolean oracle = connector.equals("ORACLE");
+            String prefix = oracle ? "jdbc:oracle:thin:@" : "jdbc:sqlserver:";
+            if (!location.startsWith(prefix)) return false;
+            String address = location.substring(prefix.length());
+            if (oracle && address.startsWith("tcps:")) address = address.substring(5);
+            else if (oracle && !address.startsWith("//127.0.0.1:") && !address.startsWith("//localhost:")) return false;
+            var match = java.util.regex.Pattern.compile("//([A-Za-z0-9.-]{1,253}):([0-9]{1,5})"
+                    + (oracle ? "/[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}" : ";databaseName=[A-Za-z0-9_][A-Za-z0-9_-]{0,127}"))
+                    .matcher(address);
+            if (!match.matches()) return false;
+            int port = Integer.parseInt(match.group(2));
+            return port > 0 && port <= 65535 && URI.create("tcp://" + match.group(1)).getHost() != null;
+        }
         if (connector.equals("HTTP_JSON")) return base() != null;
         return connector.equals("FILE") ? path(location) != null : database() != null;
     }
@@ -94,8 +114,8 @@ public record Endpoint(String connector, String usage, String location, String c
 
     public String sourceProblem(String format, Recipe.ConnectionPin pin) {
         if (pin.query() == null) return unusable(format, false, pin.resource());
-        if (!connector.equals("H2") && !connector.equals("SQLITE")) return "Only a database reader can use a source query";
-        return pin.query().problem();
+        if (!remoteDatabase() && !connector.equals("H2") && !connector.equals("SQLITE")) return "Only a database reader can use a source query";
+        return pin.query().problem(remoteDatabase());
     }
 
     /** The folder of a file connection. */
@@ -158,6 +178,8 @@ public record Endpoint(String connector, String usage, String location, String c
     public String unusable(String format, boolean output, String resource) {
         if (connector.equals("HTTP_JSON")) return request(resource) != null ? null
                 : "Enter a path and query below the base URL, such as rates?date=2026-12-01, without passwords, tokens or keys";
+        if (remoteDatabase()) return resource != null && resource.matches("([A-Za-z_][A-Za-z0-9_]{0,127}\\.)?[A-Za-z_][A-Za-z0-9_]{0,127}")
+                ? null : "Enter an existing table or schema.table using letters, digits and underscores";
         if (!connector.equals("FILE")) return resource != null && resource.matches("[A-Za-z_][A-Za-z0-9_]{0,127}") ? null
                 : "Enter the name of an existing table, using letters, digits and underscores";
         if (resource == null && output) return null;
