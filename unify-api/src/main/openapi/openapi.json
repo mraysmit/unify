@@ -741,6 +741,13 @@
           },
           "next" : {
             "type" : "string"
+          },
+          "categoryTotals" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
           }
         }
       },
@@ -2162,6 +2169,14 @@
         "operationId" : "catalogue",
         "parameters" : [ {
           "name" : "category",
+          "in" : "query",
+          "schema" : {
+            "type" : "string",
+            "default" : ""
+          }
+        }, {
+          "description" : "CSV, JSON, XML, HTTP_JSON, H2, SQLITE, ORACLE, SQLSERVER or JDBC for all four database connectors",
+          "name" : "connector",
           "in" : "query",
           "schema" : {
             "type" : "string",
