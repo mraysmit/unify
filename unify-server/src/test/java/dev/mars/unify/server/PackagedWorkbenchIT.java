@@ -975,6 +975,190 @@ class PackagedWorkbenchIT {
         return page;
     }
 
+    private static Locator workspaceSearch(Page page, String text) {
+        page.keyboard().press("Control+k");
+        var field = page.getByLabel("Search datasets, definitions or pages");
+        field.fill(text);
+        return page.locator(".foundList");
+    }
+
+    private static void dismissWindow(Page page) {
+        page.keyboard().press("Escape");
+        page.locator("dialog[open]").waitFor(new Locator.WaitForOptions()
+                .setState(com.microsoft.playwright.options.WaitForSelectorState.HIDDEN));
+    }
+
+    @Test @Order(41) void browserSearchesBeyondTheFirstPage() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"Search inventory")).getId();
+        admin.addGrant(oid,new GrantInput().group("searchers").role(Role.VIEWER),nid);
+        seedCatalogue(nid);
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"searchers");
+                visit(page,"Catalogue");
+                page.locator(".catalogueFilter select").selectOption("XML");
+                page.getByText("0 matching entries").waitFor();
+                var results = workspaceSearch(page,"Ledger");
+                results.getByText("Ledger 0001").waitFor();
+                var more = control(page,"More results");
+                assertEquals(1,more.count(),"Workspace search must reach the next metadata page");
+                more.click();
+                results.getByText("Ledger 0025").waitFor();
+                assertEquals(48,results.locator(".found").count());
+                page.getByLabel("Search datasets, definitions or pages").fill("year end");
+                results.getByText("Ledger 2499").click();
+                page.locator("dialog[open] h2").getByText("Ledger 2499").waitFor();
+                dismissWindow(page);
+                assertEquals("XML",page.locator(".catalogueFilter select").inputValue());
+                page.getByText("0 matching entries").waitFor();
+                workspaceSearch(page,"unknown entry").getByText("No matches").waitFor();
+                dismissWindow(page);
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(Role.class)
+    @Order(42) void keyboardPermissionsAcrossScopes(Role role) throws Exception {
+        var group = "keys-" + role.name().toLowerCase(Locale.ROOT);
+        var root = new AdministrationResourceApi(api("administrators"));
+        var oid = root.createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"Keyboard " + role.name()).adminGroup(group + "-owner")).getId();
+        var owner = api(group + "-owner");
+        var admin = new AdministrationResourceApi(owner);
+        var initial = admin.contexts().getFirst();
+        var home = initial.getNamespace().getId();
+        var ws = initial.getWorkspace().getId();
+        var other = admin.createStructure(oid,structure(Kind.NAMESPACE,"Second")).getId();
+        admin.addGrant(oid,new GrantInput().group(group).role(role),home);
+        admin.addGrant(oid,new GrantInput().group(group).role(Role.VIEWER),other);
+        var design = new DesignResourceApi(owner);
+        var source = design.registerProvider(home,oid,reader("Inbox reader")).getId();
+        design.registerProvider(other,oid,reader("Second reader"));
+        new ConnectionResourceApi(owner).createConnection(home,oid,connection("Upload directory","READ","incoming"));
+        var recipe = textRecipe(source);
+        var input = new DraftInput().baseVersion(0).design(new Design().name("Published ledger").description("")
+                .readerId(source).readerVersion(1).recipe(recipe));
+        var saved = "new:" + UUID.randomUUID();
+        var revision = design.applyDraft(saved,ws,home,oid,input,tag(0)).getRevision();
+        design.saveDraft(saved,ws,home,oid,new SaveInput().sample(CSV),tag(revision));
+        var subject = "new:" + UUID.randomUUID();
+        input.getDesign().setName("Pending ledger");
+        var draft = design.applyDraft(subject,ws,home,oid,input,tag(0));
+        var dir = Files.createDirectories(storage.resolve(oid.toString()).resolve(home.toString()));
+        // Saving the fixture pipeline records its validation preview.
+        var initialRuns = runIds(home);
+        assertEquals(1,initialRuns.size());
+        boolean editing = role == Role.EDITOR || role == Role.PUBLISHER || role == Role.ADMINISTRATOR;
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,group);
+                var scope = page.locator(".scopeSwitch");
+                scope.getByText("default").waitFor();
+                scope.click();
+                page.keyboard().press("Escape");
+                assertFalse(page.locator(".scopeMenu").isVisible());
+                assertTrue((Boolean) scope.evaluate("b => b === document.activeElement"));
+                control(page,"About Your session").click();
+                page.locator(".helpPopover").waitFor();
+                page.keyboard().press("Escape");
+                assertFalse(page.locator(".helpPopover").isVisible());
+                var notice = page.locator(".roleNotice");
+                String restrictions = notice.count() > 0 ? notice.innerText() : "";
+                assertEquals(!editing,restrictions.contains("edit and preview (Editor, Publisher or Administrator)"));
+                assertEquals(role != Role.ADMINISTRATOR && role != Role.PUBLISHER,
+                        restrictions.contains("register readers and publish views (Publisher or Administrator)"));
+                assertEquals(role != Role.ADMINISTRATOR && role != Role.OPERATOR,
+                        restrictions.contains("run saved pipelines (Operator or Administrator)"));
+                assertEquals(role != Role.ADMINISTRATOR,restrictions.contains("manage structure and grants (Administrator)"));
+                workspaceSearch(page,"Pipelines").getByText("Pipelines").click();
+                page.locator(".navItem[aria-current=page]").getByText("Pipelines").waitFor();
+                for (var name : List.of("Inbox reader","Upload directory","Published ledger")) {
+                    var matches = workspaceSearch(page,name);
+                    matches.getByText(name).waitFor();
+                    dismissWindow(page);
+                }
+                var writes = new ArrayList<String>();
+                page.onRequest(request -> {
+                    if (!request.method().equals("GET") && request.url().contains("/api/v1/")) writes.add(request.url());
+                });
+                if (editing) {
+                    control(page,"Continue Pending ledger").click();
+                    sample(page,CSV);
+                    workspaceSearch(page,"Report").getByText("Report").click();
+                    page.locator(".flow button[aria-pressed=true]").getByText("Report").waitFor();
+                    workspaceSearch(page,"  sourcerows  ").getByText("SourceRows").click();
+                    page.locator(".flow button[aria-pressed=true]").getByText("SourceRows").waitFor();
+                    page.keyboard().press("Control+Enter");
+                    page.getByText("SourceRows · Preview").waitFor();
+                    assertTrue(writes.stream().anyMatch(url -> url.contains("/preview-events")));
+                    writes.clear();
+                    page.keyboard().press("Control+s");
+                    var note = page.getByLabel("Version note");
+                    note.fill("Do not publish");
+                    page.keyboard().press("Control+Enter");
+                    assertTrue(note.isVisible(),"Preview shortcut inside a dialog cannot save");
+                    dismissWindow(page);
+                } else {
+                    visit(page,"Workbench");
+                    page.keyboard().press("Control+Enter");
+                    page.keyboard().press("Control+s");
+                    assertEquals(0,page.locator("dialog[open]").count());
+                    for (var action : List.of("Preview stage","Save version")) {
+                        var button = control(page,action);
+                        assertEquals(1,button.count(),action);
+                        assertTrue(button.isDisabled());
+                        assertEquals("Requires Editor, Publisher or Administrator",button.getAttribute("title"));
+                    }
+                    assertTrue(restrictions.contains("Ctrl+Enter") && restrictions.contains("Ctrl+S"),restrictions);
+                }
+                var found = workspaceSearch(page,"SourceRows");
+                if (editing) found.getByText("SourceRows").waitFor();
+                else found.getByText("No matches").waitFor();
+                dismissWindow(page);
+                assertTrue(writes.isEmpty(),writes.toString());
+                assertEquals(draft.getRevision(),design.readDraft(subject,ws,home,oid).getRevision());
+                var beforeSwitch = runIds(home);
+                if (editing) {
+                    assertTrue(beforeSwitch.containsAll(initialRuns));
+                    assertEquals(initialRuns.size() + 1,beforeSwitch.size());
+                } else assertEquals(initialRuns,beforeSwitch);
+                scope.click();
+                page.locator(".scopeMenu").getByLabel("Namespace").selectOption(other.toString());
+                scope.getByText("Second").waitFor();
+                page.locator(".roleNotice").waitFor();
+                workspaceSearch(page,"Second reader").getByText("Second reader").waitFor();
+                page.getByLabel("Search datasets, definitions or pages").fill("Inbox reader");
+                page.getByText("No matches").waitFor();
+                dismissWindow(page);
+                writes.clear();
+                page.keyboard().press("Control+s");
+                page.keyboard().press("Control+Enter");
+                assertEquals(0,page.locator("dialog[open]").count());
+                assertTrue(writes.isEmpty(),writes.toString());
+                assertTrue(runIds(other).isEmpty());
+                assertEquals(beforeSwitch,runIds(home));
+                try (var files = Files.list(dir)) { assertEquals(0,files.count()); }
+                assertEquals(draft.getRevision(),design.readDraft(subject,ws,home,oid).getRevision());
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    private Set<UUID> runIds(UUID namespace) throws Exception {
+        try (var db = postgres.createConnection(""); var sql = db.prepareStatement("select id from run_record where ns=?")) {
+            sql.setObject(1,namespace);
+            try (var rows = sql.executeQuery()) {
+                var ids = new HashSet<UUID>();
+                while (rows.next()) ids.add(rows.getObject(1,UUID.class));
+                return ids;
+            }
+        }
+    }
+
     @Test @Order(9) void browserConcurrentEditorsAndViewerShortcuts() throws Exception {
         var oid = UUID.fromString(org);
         var admin = new AdministrationResourceApi(api("administrators"));
