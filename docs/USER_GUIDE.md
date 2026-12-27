@@ -2,9 +2,17 @@
 
 # Unify user guide
 
-**Production Workbench and offline reference · Updated 26 December 2026**
+**Production Workbench and offline reference · Updated 27 December 2026**
 
 Start with the [production Workbench](../README.md#production-workbench). The Java service runs typed stages on SQLite or DuckDB. See [Connectors and exchange](../README.md#connectors-and-exchange) for source formats, deployment settings, prepared downloads and moving versions between namespaces.
+
+## Find a provider or view
+
+In **Catalogue**, combine **Read**, **Write** or **Views** with the **Connector** list and **Find providers or views**. Choose **JDBC** to include H2, SQLite, Oracle and SQL Server. Choose **All** under Connector to include published views, which have no connector.
+
+Each category shows its total and pages of up to 50 entries. **Next** and **Previous** move just that category. Search checks names and descriptions across all pages and opens matching categories. Clear the search to restore the collapsed groups. Changing a filter or the search starts each category at its first page.
+
+Switching between **Cards** and **List** keeps your current pages. During the same session, returning to a workspace and namespace restores its filters, search, pages and collapsed categories. The Workbench data browser has its own search.
 
 ## Production desktop shortcuts
 
