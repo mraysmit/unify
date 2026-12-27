@@ -1,6 +1,6 @@
 # Packaged API smoke tests
 
-This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57–58, AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
+This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57–58, AC64, AC66, AC71–80. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
 
 ## Running the checks
 
@@ -51,6 +51,14 @@ Run the companion `browserManagesStructure` test with `mvn -pl unify-server -am 
 
 Run both with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#sensitiveJdbcSourceSmoke+browserReloadsSensitiveJdbcSamples"`.
 
+### Workspace search and shortcuts
+
+Run the packaged Edge checks with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#browserSearchesBeyondTheFirstPage+keyboardPermissionsAcrossScopes+browserConcurrentEditorsAndViewerShortcuts"`.
+
+- `browserSearchesBeyondTheFirstPage` searches 2,500 readers and loads a second page. Select a reader by description, inspect it and check that the previous catalogue filter remains intact.
+- `keyboardPermissionsAcrossScopes` signs in separately as Viewer, Editor, Publisher, Operator and Administrator. Search for pages and saved metadata with Ctrl+K. Check Escape on help, the scope menu and a populated search. Editors, Publishers and Administrators select a binding and preview it using Ctrl+Enter. Ctrl+S opens the version dialog. Ctrl+Enter in the note must leave that dialog open.
+- Switch each session to a second namespace with Viewer access. Check that search excludes the first namespace and that restricted shortcuts leave the original draft revision, run history and destination unchanged.
+
 ### Catalogue discovery
 
 - `catalogueConnectorSmoke` combines connector, kind, category and case-insensitive text filters. Check the generated Java client and HTTP results against 2,500 readers and a writer. Insert a matching reader before the cursor and verify the next name, updated total and full category counts. After a reader revision, check the new category and connector replace the older metadata. Reject invalid filters and denied access.
@@ -69,7 +77,7 @@ Run together with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchI
 
 ## Release evidence
 
-The clean six-module JDK 25 build on 27 December 2026 passed 805 Java tests and 49 Workbench tests. All 45 packaged checks passed, including 23 API smoke scenarios. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
+The clean six-module JDK 25 build on 27 December 2026 passed 811 Java tests and 52 Workbench tests. All 51 packaged checks passed, including 23 API smoke scenarios. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
 
 The P04/P05 clean JDK 25 build on 27 December 2026 passed 806 Java tests and 48 Workbench tests with no failures or skips. The 43 packaged tests included all 22 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
