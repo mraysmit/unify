@@ -148,6 +148,49 @@ class StagesTest {
         assertEquals(List.of("Trades", "Desks", "Named"), List.copyOf(RecipePlan.scope(wrong, 1).keySet()));
     }
 
+    @org.junit.jupiter.api.Test void cancellingOneOfTwoConcurrentEnginesKeepsTheOtherPublication() throws Exception {
+        var org = UUID.randomUUID();
+        var ns = UUID.randomUUID();
+        var b = UUID.randomUUID();
+        var c = UUID.randomUUID();
+        var a = UUID.randomUUID();
+        var dir = Files.createDirectories(root.resolve(org.toString()).resolve(ns.toString()));
+        Files.writeString(dir.resolve("input.csv"),HOLDINGS);
+        Files.writeString(dir.resolve("reader-"+b+".csv"),INSTRUMENTS);
+        Files.writeString(dir.resolve("reader-"+c+".csv"),RATES);
+        var pipeline = new CsvPipeline(new ServerCsv(root));
+        var waiting = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var stoppedId = UUID.randomUUID();
+        var completedId = UUID.randomUUID();
+        var cancel = new CsvPipeline.Control() {
+            public void progress(int read,int written) {}
+            public void beforePublication(int read,int written) {
+                assertEquals(28,read);
+                assertEquals(12,written);
+                waiting.countDown();
+                try { assertTrue(release.await(30,java.util.concurrent.TimeUnit.SECONDS)); }
+                catch (InterruptedException e) { throw new AssertionError(e); }
+                throw new CsvPipeline.Cancelled();
+            }
+        };
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var stopped = pool.submit(() -> pipeline.execute(org,ns,stoppedId,cancel,holdings("sqlite",a,b,c)));
+            CsvPipeline.Outcome done;
+            try {
+                assertTrue(waiting.await(30,java.util.concurrent.TimeUnit.SECONDS));
+                done = pipeline.execute(org,ns,completedId,CONTROL,holdings("duckdb",a,b,c));
+                assertEquals("COMMITTED",done.destination());
+                assertEquals(EXPECTED,Files.readString(dir.resolve(completedId+".csv")));
+            } finally { release.countDown(); }
+            var cancelled = stopped.get(30,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("CANCELLED",cancelled.status());
+            assertEquals(done.stageRows(),cancelled.stageRows());
+            assertFalse(Files.exists(dir.resolve(stoppedId+".csv")));
+            try (var files = Files.list(dir)) { assertFalse(files.anyMatch(path -> path.toString().endsWith(".partial"))); }
+        }
+    }
+
     @org.junit.jupiter.api.Test void isolatedLesson() {
         var pipeline = new CsvPipeline(new ServerCsv(root));
         var result = pipeline.holdingsLesson(CsvPipeline.LESSON);
@@ -180,7 +223,7 @@ class StagesTest {
         assertEquals("COMPLETED", amounts.status(),amounts.issue());
         assertEquals(Set.of("Holdings","Amounts"),amounts.preview().stageRows().keySet());
         assertEquals("15.0",amounts.preview().rows().get(1).getLast());
-        assertEquals(5,amounts.read());
+        assertEquals(12,amounts.read());
         var source = pipeline.preview(partial,recipe,null,"Holdings");
         assertEquals(List.of("account","instrument","units","price"),source.preview().columns());
         assertEquals("Holdings",source.preview().lineage().getFirst().origins().getFirst().alias());
@@ -188,8 +231,12 @@ class StagesTest {
         var preview = pipeline.preview(samples, recipe);
         assertEquals("COMPLETED", preview.status(), preview.issue());
         assertEquals(engine, preview.preview().engine());
-        assertTrue(preview.preview().limitReached());
-        assertEquals(5, preview.preview().rows().size());
+        assertFalse(preview.preview().limitReached());
+        assertEquals(12, preview.preview().rows().size());
+        assertEquals(100, preview.preview().limit());
+        var capped = pipeline.preview(samples, recipe, null, null, 5);
+        assertTrue(capped.preview().limitReached());
+        assertEquals(5,capped.written());
         var dir = Files.createDirectories(root.resolve(org.toString()).resolve(ns.toString()));
         Files.writeString(dir.resolve("input.csv"), HOLDINGS);
         Files.writeString(dir.resolve("reader-" + b + ".csv"), INSTRUMENTS);
