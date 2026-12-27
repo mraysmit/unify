@@ -48,7 +48,7 @@ public final class DocumentRecords {
         final Connector options;
         final TableSchema schema;
         private final int batch;
-        private int seen, skipped;
+        private int seen, skipped, delivered;
         private boolean end;
         Selected(Connector options, TableSchema declared, int batch) {
             this.options = options;
@@ -57,7 +57,7 @@ public final class DocumentRecords {
         }
         public TableSchema schema() { return schema; }
         public int skipped() { return skipped; }
-        public int position() { return seen; }
+        public int position() { return delivered; }
         abstract Object[] next(boolean include) throws Exception;
         public RecordBatch nextBatch() throws IOException {
             if (end) return null;
@@ -76,6 +76,7 @@ public final class DocumentRecords {
                         for (Object cell : row)
                             if (cell instanceof String s && s.length() > 32768) throw new IOException("Field too large");
                         rows.add(row);
+                        delivered = seen + 1;
                     } else skipped++;
                     seen++;
                 }
