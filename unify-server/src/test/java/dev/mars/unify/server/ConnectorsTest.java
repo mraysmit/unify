@@ -42,6 +42,37 @@ class ConnectorsTest {
                         "select id,name from Entries order by id",false,null,null)),out);
     }
 
+    @ParameterizedTest @ValueSource(strings={"ISO-8859-1","windows-1252","UTF-16LE","UTF-16BE"})
+    void csvEncodingAppliesAtBothFileBoundaries(String encoding) throws Exception {
+        var c = settings("{\"format\":\"CSV\",\"encoding\":\""+encoding+"\"}");
+        var plan = recipe(c,c);
+        var bytes = CSV.getBytes(encoding);
+        Files.write(dir.resolve("input.csv"),bytes);
+        var preview = pipeline.preview(CSV,plan);
+        assertEquals("COMPLETED", preview.status(),preview.issue());
+        assertEquals(CSV,preview.preview().prepared());
+        assertArrayEquals(bytes, Base64.getDecoder().decode(preview.preview().preparedBase64()));
+        var run = UUID.randomUUID();
+        var done = pipeline.execute(org,ns,run,StagesTest.CONTROL,plan);
+        assertEquals("COMMITTED",done.destination(),done.issue());
+        assertArrayEquals(bytes, Files.readAllBytes(dir.resolve(run+".csv")));
+    }
+
+    @Test void lossyCsvWriteFailsBeforePublication() throws Exception {
+        var latin = settings("{\"format\":\"CSV\",\"encoding\":\"ISO-8859-1\"}");
+        var plan = recipe(null,latin);
+        String input = "id,name\n1,東京\n";
+        assertEquals("FAILED",pipeline.preview(input,plan).status());
+        Files.writeString(dir.resolve("input.csv"),input);
+        var run = UUID.randomUUID();
+        var result = pipeline.execute(org,ns,run,StagesTest.CONTROL,plan);
+        assertEquals("FAILED",result.status());
+        assertEquals("NOT_STARTED",result.destination());
+        try (var files = Files.list(dir)) { assertEquals(List.of("input.csv"),files.map(p -> p.getFileName().toString()).toList()); }
+        assertThrows(RuntimeException.class,()->settings("{\"format\":\"JSON\",\"encoding\":\"UTF-16LE\"}"));
+        assertThrows(RuntimeException.class,()->settings("{\"format\":\"CSV\",\"encoding\":\"bogus\"}"));
+    }
+
     @ParameterizedTest @ValueSource(strings={"CSV","JSON","XML"})
     void preparedBytesAndRoundTrip(String format) throws Exception {
         var options = Connector.of(format);
@@ -70,6 +101,40 @@ class ConnectorsTest {
             assertEquals("previous", Files.readString(target));
             assertEquals("COMMITTED",pipeline.execute(org,ns,id,StagesTest.CONTROL,recipe(null,pretty)).destination());
             assertTrue(Files.readString(target).contains("\n"));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings={"CSV","JSON","XML"})
+    void rangeLocationsSurviveBatchingAndTrailers(String format) throws Exception {
+        boolean csv = format.equals("CSV");
+        var in = csv ? settings("{\"format\":\"CSV\",\"headerRecord\":2,\"first\":3,\"last\":5,\"skipBlank\":true}")
+                : settings("{\"format\":\""+format+"\",\"first\":2,\"last\":3}");
+        var plan = recipe(in,null);
+        String records = switch(format) {
+            case "CSV" -> "preamble\nid,name\n1,\"one\nline\"\n\n2,two\ntrailer\n";
+            case "JSON" -> "[{},{\"id\":1},{\"id\":2},{},{}]";
+            default -> "<records><row/><row><id>1</id></row><row><id>2</id></row><row/><row/></records>";
+        };
+        var file = dir.resolve("input."+format.toLowerCase(Locale.ROOT));
+        Files.writeString(file,records);
+        var ok = pipeline.execute(org,ns,UUID.randomUUID(),StagesTest.CONTROL,plan);
+        assertEquals("COMMITTED",ok.destination(),ok.issue());
+        assertEquals(2,ok.written());
+        assertEquals(3,ok.skipped());
+        for (int id : List.of(1,2)) {
+            var text = records.replace(""+id,format.equals("JSON") ? "\"private\"" : "private");
+            Files.writeString(file,text);
+            var run = UUID.randomUUID();
+            var failed = pipeline.execute(org,ns,run,StagesTest.CONTROL,plan);
+            var preview = pipeline.preview(text,plan);
+            int position = csv ? id*2+1 : id+1;
+            for (var outcome : List.of(failed,preview)) {
+                assertEquals("FAILED",outcome.status());
+                assertEquals("NOT_STARTED",outcome.destination());
+                assertTrue(outcome.problem().message().contains("Record "+position+", field id"),outcome.problem().message());
+                assertFalse(outcome.problem().message().contains("private"));
+            }
+            assertFalse(Files.exists(dir.resolve(run+".csv")));
         }
     }
 
@@ -151,7 +216,7 @@ class ConnectorsTest {
         var sample = json.writeValueAsString(Map.of("Holdings",StagesTest.HOLDINGS,"Instruments",response,"FxRates",xml));
         var preview = pipeline.preview(sample,plan);
         assertEquals("COMPLETED",preview.status(),preview.issue());
-        assertEquals(5,preview.written());
+        assertEquals(12,preview.written());
         var calls = new AtomicInteger();
         var http = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         http.createContext("/", exchange -> {
@@ -462,6 +527,12 @@ class ConnectorsTest {
         String table = "UNIFY" + UUID.randomUUID().toString().replace("-","").substring(0,20).toUpperCase(Locale.ROOT);
         var formatSettings = Connector.of(format);
         try (var setup = DriverManager.getConnection(url,user,password); var sql = setup.createStatement()) {
+            if (format.equals("ORACLE") && url.startsWith("jdbc:oracle:thin:@tcps:")) {
+                try (var transport = sql.executeQuery("select sys_context('USERENV','NETWORK_PROTOCOL') from dual")) {
+                    assertTrue(transport.next());
+                    assertEquals("tcps", transport.getString(1).toLowerCase(Locale.ROOT));
+                }
+            }
             String ddl = format.equals("ORACLE")
                     ? "\"id\" NUMBER(10) PRIMARY KEY, \"name\" VARCHAR2(100), \"active\" NUMBER(1), \"entered\" TIMESTAMP"
                     : "\"id\" INT PRIMARY KEY, \"name\" NVARCHAR(100), \"active\" BIT, \"entered\" DATETIME2";
