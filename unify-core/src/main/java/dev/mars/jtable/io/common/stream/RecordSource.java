@@ -41,6 +41,11 @@ public interface RecordSource extends AutoCloseable {
     /** The number of the last record delivered, counting from 1 after any header. 0 when the source cannot say. */
     default int position() { return 0; }
 
+    /** Location of a row in the last delivered batch. Readers that skip internal rows override this. */
+    default int recordNumber(RecordBatch batch, int index) {
+        return position() - batch.rowCount() + 1 + index;
+    }
+
     /**
      * The next non-empty batch, or {@code null} when the source is exhausted. A record that
      * cannot be read or converted fails the call with a located error.
