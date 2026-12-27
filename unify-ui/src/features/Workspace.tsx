@@ -6,7 +6,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  PreviewFailure, RequestFailure, type Context, type Draft, type Inspection, type Page, type Progress, type Recipe, type Run, type Submission, type Version,
+  PreviewFailure, RequestFailure, type ConnectionPin, type Context, type Draft, type Inspection, type Page, type Progress, type Recipe, type Run, type Submission, type Version,
 } from '../api/configuration'
 import { endSession } from '../state/session'
 import { keyOf, selection, useWorkspace } from '../state/workspace'
@@ -16,8 +16,8 @@ import { BindingSamples } from './BindingSamples'
 import { exampleSample, readSample, samplesAfterEdit } from './sampleData'
 import { BundleExchange } from './BundleExchange'
 import { CataloguePage, ConnectionsPage, DefinitionsPage, PipelinesPage } from './Catalogue'
-import { chosen, ConnectionEditor, connectorFor, withConnection, type ConnectionTarget, type ConnectionTask } from './Connections'
-import { Dialog, PageHeading } from './Controls'
+import { chosen, ConnectionEditor, ConnectionPicker, connectorFor, withConnection, type ConnectionTarget, type ConnectionTask } from './Connections'
+import { Dialog, EditorPage, PageHeading } from './Controls'
 import { DataBrowser } from './DataBrowser'
 import { Frame, pages } from './Frame'
 import { HelpTip } from './HelpTip'
@@ -26,7 +26,7 @@ import { Lesson } from './Lesson'
 import { panelKey, type Entry } from './Listing'
 import { Navigator } from './Navigator'
 import { defaultPreviewRows, exampleRecipe, Origins, OutputFormat, PipelineSettings, previewLimits, processing } from './Processing'
-import { ReaderEditor, ReaderVersion } from './Readers'
+import { ReaderEditor, ReaderVersion, type ReaderSettings } from './Readers'
 import { downloadFile, previewStatus, Results, type PreviewOutcome, type ResultTab } from './Results'
 import { RunDetails, RunHistory } from './Runs'
 import { declarations, RunParameters } from './RunParameters'
@@ -35,16 +35,28 @@ import { DefinitionWindow } from './Versions'
 
 type Props = { workbench: Workbench }
 
+// Bound inputs and unfinished forms stay in React. Samples and previews end with the active scope.
+type Setup = {
+  page?: string
+  input?: { name: string, binding: Recipe['bindings'][number] }
+  reading?: { existing?: Entry, value: ReaderSettings }
+  connecting?: ConnectionTask
+  preparing?: { reader: Entry, connection?: ConnectionPin }
+  pipeline?: { draft: Draft, definition: string, rows: typeof defaultPreviewRows }
+}
+
 export function Workspace({ workbench }: Props) {
   const { currentData, error, refetch } = workbench.api.useContextsQuery()
   const selected = useWorkspace(state => state.selected)
   const context = currentData?.find(c => keyOf(c) === selected) ?? currentData?.[0]
   const switched = useRef(false)
+  const [setups, setSetups] = useState<Record<string, Setup | undefined>>({})
   if (error) return <main className="signIn"><section className="card"><h1>Workbench unavailable</h1>
     <p role="alert">Unable to load workspaces.</p>
     <div className="row"><Button type="primary" onClick={refetch}>Retry</Button><Button onClick={() => endSession()}>Sign out</Button></div></section></main>
   if (!context || !currentData) return <p className="opening" role="status">Opening workspace…</p>
   return <ScopedWorkspace key={keyOf(context)} workbench={workbench} context={context}
+    setups={setups} rememberSetup={(key, setup) => setSetups(previous => ({ ...previous, [key]: setup }))}
     contexts={currentData} reload={async () => (await refetch()).data ?? []} switched={switched} />
 }
 
@@ -52,9 +64,11 @@ type ScopedProps = Props & {
   context: Context, contexts: Context[], reload: () => Promise<Context[]>
   /** Another context was chosen. The page is rebuilt for it, so focus has to be put back on the context button. */
   switched: React.MutableRefObject<boolean>
+  setups: Record<string, Setup | undefined>
+  rememberSetup: (key: string, setup: Setup) => void
 }
 
-function ScopedWorkspace({ workbench, context, contexts, reload, switched }: ScopedProps) {
+function ScopedWorkspace({ workbench, context, contexts, reload, switched, setups, rememberSetup }: ScopedProps) {
   const scope = selection(context)
   const key = keyOf(context)
   const { preferences, remember, select } = useWorkspace()
@@ -69,18 +83,20 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState('')
-  const [edit, setEdit] = useState<Draft>()
-  const [definition, setDefinition] = useState('')
+  const [pendingSettings] = useState(setups[key]?.pipeline)
+  const [editing, setEdit] = useState(pendingSettings?.draft)
+  const edit = editable ? editing : undefined
+  const [definition, setDefinition] = useState(pendingSettings?.definition ?? '')
   const [inspection, setInspection] = useState<Inspection>()
   const [sample, setSample] = useState('')
   const sampleIds = useRef(new Map<string, string>())
-  const [previewRows, setPreviewRows] = useState(defaultPreviewRows)
+  const [previewRows, setPreviewRows] = useState(pendingSettings?.rows ?? defaultPreviewRows)
   const limits = previewLimits(previewRows)
   const panels = useWorkspace(state => state.panels[key])
   const panel = useWorkspace(state => state.panel)
   const stage = panels?.stage ?? -1
   const width = useWorkspace(state => state.panels[panelKey(scope, 'workbench')]?.width) ?? 226
-  const resume = useRef(panels?.subject)
+  const resume = useRef(pendingSettings ? undefined : panels?.subject)
   const [enlarged, enlarge] = useState(false)
   const [note, setNote] = useState('')
   const [progress, setProgress] = useState<Progress>()
@@ -106,13 +122,15 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   const [lastRun, setLastRun] = useState<Run>()
   const [runs, setRuns] = useState(0)
   const executable = granted.includes('EXECUTE')
-  const [changed, setChanged] = useState(false)
+  const [changed, setChanged] = useState(!!pendingSettings)
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [conflict, setConflict] = useState(false)
-  const [reading, setReading] = useState<{ existing?: Page['entries'][number] }>()
+  const [reading, setReading] = useState(setups[key]?.reading)
+  const [input, setInput] = useState(setups[key]?.input)
+  const [preparing, setPreparing] = useState(setups[key]?.preparing)
   const [refresh, setRefresh] = useState(0)
   const [connections, setConnections] = useState<Page['entries']>([])
-  const [connecting, setConnecting] = useState<ConnectionTask>()
+  const [connecting, setConnecting] = useState(setups[key]?.connecting)
   const opener = useRef<HTMLElement | null>(null)
   const origin = useRef<HTMLElement | null>(null)
   const [leaving, setLeaving] = useState<{ go: () => void | Promise<void> }>()
@@ -126,14 +144,16 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     setInspection(undefined)
     outdate()
   }, [outdate])
-  const paged = !!connecting || !!reading
+  const publisher = granted.includes('PUBLISH')
+  const paged = (editable && (!!connecting || !!preparing)) || (publisher && !!reading)
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [, page = 'workbench', part] = pathname.split('/')
   const go = useCallback((path: string) => { void navigate('/' + path) }, [navigate])
   const [panelled, openWindow] = useState<'search' | 'help' | 'lesson' | 'save'>()
   const [inspecting, inspect] = useState<Entry>()
-  const [tab, setTab] = useState<ResultTab>('results')
+  const tab = panels?.resultTab ?? 'results'
+  const setTab = (resultTab: ResultTab) => panel(key, { resultTab })
 
   useEffect(() => () => lifetime.abort(), [lifetime])
   useEffect(() => {
@@ -268,7 +288,10 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     const recipe = processing(definition)
     setConnecting(undefined)
     setRefresh(n => n + 1)
-    if (target && recipe && typeof recipe !== 'string') {
+    if (preparing) {
+      setPreparing({ ...preparing, connection: { ...preparing.connection, id, version } })
+      setMessage('Saved ' + name + ' and selected it for this input.')
+    } else if (target && recipe && typeof recipe !== 'string') {
       editDefinition(JSON.stringify(withConnection(recipe, target, { ...chosen(recipe, target), id, version }), null, 2))
       setMessage('Saved ' + name + ' · v' + version + ' and selected it. Enter what to use there, apply the draft, then preview again.')
     } else setMessage('Saved ' + name + ' · v' + version + '. Pipelines keep the versions they already use.')
@@ -338,9 +361,15 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     if (!destination) return
     const pref = preferences[next] ?? destination
     void run(async () => {
-      await keep()
+      const pipeline = part === 'settings' && changed && edit && !composing.current
+        ? { draft: edit, definition, rows: previewRows } : undefined
+      if (!pipeline) await keep()
       const value = await client.prefer(selection(destination), pref.layout, pref.preferenceRevision, signal)
       remember(next, value.layout, value.revision)
+      rememberSetup(key, { input, reading, connecting, preparing, pipeline,
+        page: pipeline ? 'workbench/settings' : paged ? page : undefined })
+      const destinationPage = setups[next]?.page ?? page
+      if (part || destinationPage !== page) go(destinationPage)
       switched.current = true
       switchTo(next)
     })
@@ -352,6 +381,29 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       remember(key, value.layout, value.revision)
     })
   }
+
+  function prepareInput({ reader, connection }: NonNullable<Setup['preparing']>) {
+    void run(async () => {
+      const recipe = withConnection(exampleRecipe(reader.id, reader.version, reader.connector ?? 'CSV'), { binding: 0 }, connection)
+      const binding = recipe.bindings[0]
+      if (!binding) return
+      await client.check(scope, recipe, signal)
+      setInput({ name: reader.name, binding })
+      setPreparing(undefined)
+      setMessage('Bound ' + reader.name + ' as ' + binding.alias + '. Choose New pipeline in this workspace.')
+      go(edit ? 'pipelines' : 'workbench')
+    })
+  }
+
+  const create = editable && input ? () => leave(() => {
+    const { binding } = input
+    const recipe = { ...exampleRecipe(binding.providerId, binding.version, binding.source?.format), bindings: [binding] }
+    show({ subject: 'new:' + crypto.randomUUID(), baseVersion: 0, revision: 0, dirty: false,
+      design: { name: '', description: '', readerId: binding.providerId, readerVersion: binding.version, recipe } })
+    started.current = JSON.stringify(recipe, null, 2)
+    setChanged(true)
+    go('workbench/settings')
+  }) : undefined
 
   function start(reader: Page['entries'][number]) {
     show({ subject: 'new:' + crypto.randomUUID(), baseVersion: 0, revision: 0, dirty: false,
@@ -496,9 +548,10 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setMessage('')
     setFailure('')
-    setReading({ existing })
+    setReading({ existing, value: { name: existing?.name ?? '', description: existing?.description ?? '',
+      category: existing?.category ?? '', connector: existing?.connector ?? 'CSV' } })
   }
-  function saveReader(input: { name: string, description: string, category: string, connector: string }) {
+  function saveReader(input: ReaderSettings) {
     void run(async () => {
       const existing = reading?.existing
       const body = { ...input, kind: 'READER_PROVIDER' }
@@ -507,7 +560,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         setMessage('Saved ' + saved.name + ' · v' + saved.version + '. Pipelines keep the version they already use.')
       } else {
         await client.register(scope, body, signal)
-        setMessage('Reader registered. Choose Start pipeline to use it.')
+        setMessage('Reader registered. Choose Bind input to select its connection.')
       }
       setRefresh(n => n + 1)
       setReading(undefined)
@@ -604,7 +657,6 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     {failure && <div className="failure sticky" role="alert">{failure}</div>}
   </>
   const source = { workbench, scope, refresh, blocked, inspect }
-  const publisher = granted.includes('PUBLISH')
   const records = <>
     {typed && typed.bindings.length > 1 && <BindingSamples recipe={typed} text={sample} disabled={busy}
       change={editSample} reload={reloadBinding} />}
@@ -652,7 +704,8 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
   </>
   const results = <Results outcome={preview} progress={progress} cancel={cancelPreview} tab={tab} show={setTab} records={records} locate={locate} />
 
-  return <Frame page={page} go={go} contexts={contexts} context={context} locked={blocked || !!leaving} name={access.currentData?.displayName}
+  return <Frame page={page} go={go} contexts={contexts} context={context} locked={blocked || !!leaving}
+    scopeLocked={busy || !!leaving} name={access.currentData?.displayName}
     granted={access.currentData && granted} choose={choose} search={() => openWindow('search')} help={() => openWindow('help')}
     lesson={() => openWindow('lesson')} signOut={() => leave(() => endSession())}>
     <Navigator open={panelled === 'search' || panelled === 'help' ? panelled : undefined} show={openWindow} blocked={busy || paged || !!leaving}
@@ -728,9 +781,22 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         setChanged(true)
         go('workbench/settings')
       })}>Save as copy</Button></div>}
-    {reading && <ReaderEditor busy={busy} existing={reading.existing} submit={saveReader} place={place}
+    {publisher && reading && <ReaderEditor busy={busy} existing={reading.existing} submit={saveReader} place={place}
+      value={reading.value} change={value => setReading({ ...reading, value })}
       close={() => { setReading(undefined); setFailure(''); setMessage('') }} />}
-    {connecting && <ConnectionEditor client={client} scope={scope} signal={signal} busy={busy} run={run} task={connecting} place={place}
+    {editable && preparing && !connecting && <EditorPage title="Bind input" about="binding" subtitle={place}
+      busy={busy} close={() => { setPreparing(undefined); setFailure(''); setMessage('') }} back="Back to Catalogue"
+      save="Bind input" submit={() => prepareInput(preparing)}>
+      <h2>{preparing.reader.name} · v{preparing.reader.version}</h2>
+      <p>The source stage reads this input as SourceRows. Check its fields in the Workbench before previewing.</p>
+      <ConnectionPicker name="SourceRows" format={preparing.reader.connector ?? 'CSV'} usage="READ"
+        entries={connections} busy={busy} value={preparing.connection} change={connection => setPreparing({ ...preparing, connection })}
+        create={() => connect({ connector: connectorFor(preparing.reader.connector ?? 'CSV'), usage: 'READ', target: { binding: 0 } })}
+        edit={entry => connect({ connector: entry.connector ?? 'FILE', usage: 'READ', target: { binding: 0 } }, entry)} />
+    </EditorPage>}
+    {editable && connecting && <ConnectionEditor back={preparing ? 'Back to input' : page === 'workbench' ? 'Back to Workbench' : undefined}
+      client={client} scope={scope} signal={signal} busy={busy} run={run} task={connecting} place={place}
+      changed={settings => setConnecting({ ...connecting, settings })}
       report={(text, failed) => { setMessage(failed ? '' : text); setFailure(failed ? text : '') }}
       saved={connected} close={() => { setConnecting(undefined); setFailure(''); setMessage('') }} />}
     <div hidden={paged || !atWorkbench}>
@@ -752,11 +818,19 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
           {executable && saved && <Button icon={<SendOutlined />} disabled={blocked} onClick={() => execute(saved)}>Run saved version</Button>}{executable && saved && <HelpTip about="run" />}
         </>}
       </PageHeading>
-      {!edit && <section className="card empty"><h2>{editable ? 'Start or open a pipeline' : 'Nothing to edit'}</h2>
-        <p>{editable ? 'Add a connection to a folder, database or web address, then register a reader. Start a pipeline from the reader, choose its connection, preview a sample and save a version.'
-          : 'Your role can inspect this namespace but not edit pipelines. Open Pipelines or Run history.'}</p>
-        <div className="row">{editable && <Button type="primary" onClick={() => go('catalogue')}>Choose a reader</Button>}
-          <Button onClick={() => go('pipelines')}>Open a pipeline</Button></div></section>}
+      {!edit && <section className="card empty"><h2>{!editable ? 'Nothing to edit' : input ? 'Ready to build a pipeline' : 'Start or open a pipeline'}</h2>
+        {editable ? <>
+          <p>{input ? input.name + ' · v' + input.binding.version + ' is bound as ' + input.binding.alias + '.'
+            : 'Create a connection and register a reader. In Catalogue, choose Bind input to add an input binding, then choose New pipeline.'}</p>
+          <div className="row">
+            <Button disabled={busy} onClick={() => connect({ connector: 'FILE', usage: 'READ' })}>New connection</Button>
+            <Button disabled={busy || !publisher} title={!publisher ? 'Requires Publisher or Administrator' : undefined}
+              onClick={() => { go('catalogue'); read() }}>New reader</Button>
+            <Button disabled={busy} onClick={() => go('catalogue')}>Browse catalogue</Button>
+            <Button type="primary" disabled={busy || !create} onClick={create}>New pipeline</Button>
+          </div>
+        </> : <p>Your role can inspect this namespace but not edit pipelines. Open Pipelines or Run history.</p>}
+        <Button onClick={() => go('pipelines')}>Open a pipeline</Button></section>}
       {edit && <div className={'workbench' + (enlarged ? ' enlarged' : '')} style={{ '--browser': width + 'px' } as React.CSSProperties}>
         {!enlarged && <DataBrowser {...source} recipe={typed} selected={stage} bind={typed && !busy ? bind : undefined}
           select={index => run(async () => { await keep(); selectStage(index) })} />}
@@ -795,7 +869,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     </div>
     <div hidden={paged}>
       {!pages.some(p => p.path === page) && <Return go={go} />}
-      {page === 'workbench' && part && (edit ? <PipelineSettings key={edit.subject} edit={edit} text={definition} change={editDefinition} busy={busy} place={place}
+      {page === 'workbench' && part && (!pendingSettings || access.currentData || access.error) && (edit ? <PipelineSettings key={edit.subject} edit={edit} text={definition} change={editDefinition} busy={busy} place={place}
         rows={previewRows} changeRows={next => { setPreviewRows(next); outdate() }}
         name={next => { setChanged(true); setEdit({ ...edit, design: { ...edit.design, ...next } }) }}
         tools={{ held: () => !!composing.current, run, compose: composed }}
@@ -808,9 +882,10 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
           if (window.confirm('Discard the workspace draft and open the last saved version?')) reopen(edit)
         } : undefined} /> : <Return go={go} />)}
       {page === 'catalogue' && <CataloguePage {...source} context={context} layout={layout} setLayout={setLayout}
+        prepare={editable ? reader => { setFailure(''); setMessage(''); setPreparing({ reader }) } : undefined}
         start={editable ? item => leave(() => start(item)) : undefined} register={publisher ? () => read() : undefined} />}
       {page === 'pipelines' && <PipelinesPage {...source} context={context} active={edit?.subject} drafts={drafts}
-        create={editable ? () => { go('catalogue'); setMessage('Choose Start pipeline on the reader to use.') } : undefined}
+        browse={editable ? () => go('catalogue') : undefined} create={create}
         lastRun={granted.includes('VIEW_HISTORY') ? id => run(async () => setLastRun(await client.snapshot(scope, id, signal))) : undefined}
         open={editable ? (subject, configure) => leave(async () => {
           show(await client.open(scope, subject, signal))
@@ -820,7 +895,8 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         execute={executable ? execute : undefined} download={granted.includes('INSPECT') ? download : undefined}
         exchange={publisher ? close => <BundleExchange client={client} scope={scope} signal={signal} busy={blocked} run={run} close={close}
           imported={count => { setRefresh(n => n + 1); setMessage('Imported ' + count + ' versions.') }} /> : undefined} />}
-      {page === 'connections' && <ConnectionsPage {...source} context={context} layout={layout} setLayout={setLayout}
+      {page === 'connections' && <ConnectionsPage {...source} context={context} layout={panels?.connectionLayout ?? 'cards'}
+        setLayout={connectionLayout => panel(key, { connectionLayout })}
         create={editable ? () => connect({ connector: 'FILE', usage: 'READ' }) : undefined}
         edit={editable ? item => connect({ connector: item.connector ?? 'FILE', usage: item.endpoint?.usage ?? 'READ' }, item) : undefined} />}
       {page === 'definitions' && <DefinitionsPage {...source} />}
