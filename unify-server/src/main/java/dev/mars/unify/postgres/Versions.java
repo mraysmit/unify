@@ -14,7 +14,7 @@ import java.util.*;
 abstract class Versions extends Sql implements DefinitionStore {
     Versions(Connection connection) { super(connection); }
 
-    public Page list(UUID ns, boolean catalogue, String search, String kind, String category,
+    public Page list(UUID ns, boolean catalogue, String search, String kind, String category, Set<String> connectors,
                      CatalogueQuery.Cursor after, int limit) {
         String tables = """
                 from definition d join definition_version v
@@ -28,7 +28,21 @@ abstract class Versions extends Sql implements DefinitionStore {
                   and strpos(lower(concat_ws(' ',d.name,d.id::text,v.envelope->'body'->>'description')),lower(?))>0
                 """;
         var args = new ArrayList<Object>(List.of(ns, catalogue, kind, kind, category, category, search));
-        long total = first("select count(*) " + tables + filter, r -> r.getLong(1), args.toArray());
+        if (!connectors.isEmpty()) {
+            filter += " and v.envelope->'body'->>'connector' = any(?) ";
+            args.add(connectors);
+        }
+        // Count the same visible version set before applying the page cursor.
+        var counts = new LinkedHashMap<String,Long>();
+        long total;
+        if (catalogue) {
+            query("select coalesce(nullif(v.envelope->'body'->>'category',''),'Other'), count(*) " +
+                    tables + filter + " group by 1 order by 1", r -> Map.entry(r.getString(1), r.getLong(2)),
+                    args.toArray()).forEach(row -> counts.put(row.getKey(),row.getValue()));
+            total = counts.values().stream().mapToLong(Long::longValue).sum();
+        } else {
+            total = first("select count(*) " + tables + filter, r -> r.getLong(1), args.toArray());
+        }
         if (after != null) {
             filter += " and (lower(d.name),d.id)>(lower(?),?) ";
             args.add(after.name());
@@ -58,7 +72,7 @@ abstract class Versions extends Sql implements DefinitionStore {
             var last = entries.getLast();
             next = new CatalogueQuery.Cursor(last.name(), new DefinitionId(last.id())).encode();
         }
-        return new Page(List.copyOf(entries), total, next);
+        return new Page(List.copyOf(entries), total, next, Collections.unmodifiableMap(counts));
     }
 
     private static PipelineSummary pipeline(ResultSet r) throws SQLException {
