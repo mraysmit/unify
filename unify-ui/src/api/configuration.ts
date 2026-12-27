@@ -5,7 +5,7 @@ import type { Scope } from './client'
 type Schema = components['schemas']
 export type Selection = Scope & { ws: string }
 export type Listing = Selection & {
-  catalogue: boolean, q: string, kind: string, cursor: string, category: string
+  catalogue: boolean, q: string, kind: string, cursor: string, category: string, connector?: string
 }
 
 const structure = z.object({
@@ -35,7 +35,11 @@ const entry = z.object({
   id: z.uuid(), kind: z.string(), name: z.string(), description: z.string(),
   version: z.number(), category: z.string().nullish(), connector: z.string().nullish(), endpoint: endpoint.nullish(),
 })
-const page = z.object({ entries: z.array(entry.extend({ revision: z.number(), pipeline: pipeline.nullish() })), next: z.string().nullish(), total: z.number() })
+const page = z.object({
+  entries: z.array(entry.extend({ revision: z.number(), pipeline: pipeline.nullish() })),
+  next: z.string().nullish(), total: z.number(), categoryTotals: z.record(z.string(), z.int().nonnegative()).optional(),
+})
+export const cataloguePageSize = 50
 export const types = ['STRING', 'INT32', 'DOUBLE', 'BOOLEAN', 'DATE', 'TIME', 'LOCAL_DATETIME'] as const
 const logical = z.enum(types)
 const field = z.strictObject({ name: z.string(), type: logical, nullable: z.boolean() })
@@ -279,7 +283,8 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
         : send(version, root(s) + '/connections', signal, 'POST', settings),
     contexts: (signal: AbortSignal) => send(z.array(context).min(1), 'contexts', signal),
     listing: (s: Listing, signal: AbortSignal) => {
-      const query = new URLSearchParams({ q: s.q, kind: s.kind, limit: '24', category: s.category })
+      const query = new URLSearchParams({ q: s.q, kind: s.kind, limit: s.catalogue ? String(cataloguePageSize) : '24', category: s.category })
+      if (s.catalogue && s.connector) query.set('connector', s.connector)
       if (s.cursor) query.set('cursor', s.cursor)
       return send(page, root(s) + (s.catalogue ? '/catalogue?' : '/definitions?') + query, signal)
     },
