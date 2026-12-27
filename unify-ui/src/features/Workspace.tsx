@@ -639,7 +639,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.results [role=tab][aria-selected=true]')?.focus())
     }}>Issues ({preview?.issues.length ?? 0})</Button>
     {typed && <Button size="small" icon={<SafetyCertificateOutlined />} disabled={busy} onClick={checkPlan}>Check plan</Button>}{typed && <HelpTip about="check" />}
-    {target && <Button size="small" type="primary" icon={<PlayCircleOutlined />} disabled={!canPreview} onClick={() => previewInput(undefined, target)}>Preview stage</Button>}
+    {target && <Button size="small" type="primary" icon={<PlayCircleOutlined />} aria-keyshortcuts="Control+Enter" disabled={!canPreview} onClick={() => previewInput(undefined, target)}>Preview stage</Button>}
   </div>
   const footer = <>
     {!limits && <p className="failure" role="alert">Open Configure pipeline and enter preview limits from 1 to 1,000.</p>}
@@ -660,11 +660,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       preview={canPreview ? () => { go('workbench'); previewInput(undefined, target) } : undefined}
       save={canSave ? () => openWindow('save') : undefined}
       jump={index => { go('workbench'); void run(async () => { await keep(); selectStage(index) }) }}
-      find={(q, kind) => {
-        const to = kind === 'PIPELINE' ? 'pipelines' : kind === 'CONNECTION' ? 'connections' : 'catalogue'
-        panel(panelKey(scope, to), { search: q, filter: '' })
-        go(to)
-      }} />
+      inspect={inspect} />
     <Lesson client={client} scope={scope} open={panelled === 'lesson'} close={() => openWindow(undefined)} />
     <LeaveDialog open={!!leaving} name={edit?.design.name ?? ''} stay={() => { opener.current = null; setLeaving(undefined) }}
       save={() => {
@@ -694,7 +690,9 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       open={panelled === 'save'} close={() => openWindow(undefined)} footer={<>
         <Button onClick={() => openWindow(undefined)}>Cancel</Button><Button type="primary" onClick={saveVersion}>Save this version</Button></>}>
       <label>Version note<input id="version-note" maxLength={2000} value={note} onChange={e => setNote(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter') saveVersion() }} /></label>
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.nativeEvent.isComposing) saveVersion()
+        }} /></label>
       <p className="hint">Saving applies your edits and checks the sample again. Saved versions never change.</p>
     </Dialog>
     <RunDetails detail={lastRun} close={() => setLastRun(undefined)} />
@@ -739,9 +737,13 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       <PageHeading about="workbench" title={edit ? edit.design.name || 'New pipeline' : 'Workbench'}
         badge={edit && <span className={changed || edit.dirty ? 'badge amber' : 'badge'}>{(edit.baseVersion ? 'v' + edit.baseVersion : 'New') + (changed || edit.dirty ? ' · draft' : '')}</span>}
         description={edit ? undefined : 'Build, combine and validate data in one portable pipeline.'}>
+        {!editable && access.currentData && <>
+          <Button disabled title="Requires Editor, Publisher or Administrator" aria-keyshortcuts="Control+S">Save version</Button><HelpTip about="save" />
+          <Button disabled title="Requires Editor, Publisher or Administrator" aria-keyshortcuts="Control+Enter">Preview stage</Button><HelpTip about="preview" />
+        </>}
         {edit && <>
           {saved && <Button icon={<HistoryOutlined />} disabled={blocked} onClick={() => inspect(saved)}>Versions</Button>}{saved && <HelpTip about="versions" />}
-          <Button icon={<SaveOutlined />} disabled={!canSave} onClick={() => openWindow('save')}>Save version</Button><HelpTip about="save" />
+          <Button icon={<SaveOutlined />} aria-keyshortcuts="Control+S" disabled={!canSave} onClick={() => openWindow('save')}>Save version</Button><HelpTip about="save" />
           <span className="divider" aria-hidden="true" />
           {typed && <select aria-label="Execution engine" value={typed.engine} disabled={busy}
             onChange={e => updateRecipe({ ...typed, engine: e.target.value === 'duckdb' ? 'duckdb' : 'sqlite' })}>
