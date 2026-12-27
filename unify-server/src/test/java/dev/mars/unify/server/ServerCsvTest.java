@@ -24,7 +24,7 @@ class ServerCsvTest {
 
     @Test void previewPreservesTextAndStopsBeforeAnInvalidSixthRecord() throws IOException {
         String csv = "id,value\n001,9007199254740993.0001\n002,\\N\n003,\"\\N\"\n004,\"a,b\"\n005,\"a\nb\"\n";
-        var result = pipeline().preview(csv + "006,invalid,extra\n");
+        var result = pipeline().preview(csv + "006,invalid,extra\n", null, null, null, 5);
         assertEquals("COMPLETED", result.status(), result.issue());
         assertEquals("NOT_STARTED", result.destination());
         assertEquals(csv, result.preview().csv());
