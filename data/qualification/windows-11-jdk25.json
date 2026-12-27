@@ -1,0 +1,5171 @@
+{
+  "format" : 1,
+  "profile" : "unify-windows-jdk25",
+  "version" : "2026.12.27.2",
+  "derivedFrom" : "scripts/measure-engines.ps1, JDK 25+36-3489, amd64",
+  "decisionRule" : "eligible-then-p95-then-native-memory",
+  "tieMargin" : 0.1,
+  "operatingSystems" : [ "Windows 11" ],
+  "engineVersions" : {
+    "duckdb" : {
+      "min" : "v1.5.6",
+      "max" : "v1.5.6"
+    },
+    "sqlite" : {
+      "min" : "3.42.0",
+      "max" : "3.42.0"
+    }
+  },
+  "defaultBudgets" : {
+    "sqliteMemoryBytes" : 67108864,
+    "duckdbMemoryBytes" : 134217728,
+    "tempDiskBytes" : 0
+  },
+  "averageWidths" : {
+    "STRING" : 27,
+    "INT32" : 6,
+    "DOUBLE" : 5,
+    "BOOLEAN" : 5,
+    "DATE" : 10,
+    "TIME" : 8,
+    "LOCAL_DATETIME" : 19
+  },
+  "useCases" : [ {
+    "id" : "multi_join-cold-default-0",
+    "description" : "MULTI_JOIN/COLD/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 10001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "MULTI_JOIN-1000-DEFAULT-COLD", "MULTI_JOIN-10000-DEFAULT-COLD" ]
+  }, {
+    "id" : "multi_join-cold-default-10001",
+    "description" : "MULTI_JOIN/COLD/DEFAULT from 10001 records: duckdb",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 10001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "MULTI_JOIN-100000-DEFAULT-COLD" ]
+  }, {
+    "id" : "multi_join-cold-default-100001",
+    "description" : "MULTI_JOIN/COLD/DEFAULT from 100001 records: sqlite",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 100001,
+      "to" : 1000001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "MULTI_JOIN-1000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "multi_join-cold-default-1000001",
+    "description" : "MULTI_JOIN/COLD/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "MULTI_JOIN-10000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "multi_join-cold-constrained-0",
+    "description" : "MULTI_JOIN/COLD/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 10001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "MULTI_JOIN-1000-CONSTRAINED-COLD", "MULTI_JOIN-10000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "multi_join-cold-constrained-10001",
+    "description" : "MULTI_JOIN/COLD/CONSTRAINED from 10001 records: duckdb",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 10001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "MULTI_JOIN-100000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "multi_join-cold-constrained-100001",
+    "description" : "MULTI_JOIN/COLD/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "MULTI_JOIN-1000000-CONSTRAINED-COLD", "MULTI_JOIN-10000000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "multi_join-warm-default-0",
+    "description" : "MULTI_JOIN/WARM/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "MULTI_JOIN-1000-DEFAULT-WARM" ]
+  }, {
+    "id" : "multi_join-warm-default-1001",
+    "description" : "MULTI_JOIN/WARM/DEFAULT from 1001 records: duckdb",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "MULTI_JOIN-10000-DEFAULT-WARM", "MULTI_JOIN-100000-DEFAULT-WARM" ]
+  }, {
+    "id" : "multi_join-warm-default-100001",
+    "description" : "MULTI_JOIN/WARM/DEFAULT from 100001 records: sqlite",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 100001,
+      "to" : 1000001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "MULTI_JOIN-1000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "multi_join-warm-default-1000001",
+    "description" : "MULTI_JOIN/WARM/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "MULTI_JOIN-10000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "multi_join-warm-constrained-0",
+    "description" : "MULTI_JOIN/WARM/CONSTRAINED from 0 records: duckdb",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "MULTI_JOIN-1000-CONSTRAINED-WARM", "MULTI_JOIN-10000-CONSTRAINED-WARM", "MULTI_JOIN-100000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "multi_join-warm-constrained-100001",
+    "description" : "MULTI_JOIN/WARM/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "MULTI_JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "MULTI_JOIN-1000000-CONSTRAINED-WARM", "MULTI_JOIN-10000000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "join_aggregate-cold-default-0",
+    "description" : "JOIN_AGGREGATE/COLD/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN_AGGREGATE-1000-DEFAULT-COLD", "JOIN_AGGREGATE-10000-DEFAULT-COLD", "JOIN_AGGREGATE-100000-DEFAULT-COLD" ]
+  }, {
+    "id" : "join_aggregate-cold-default-100001",
+    "description" : "JOIN_AGGREGATE/COLD/DEFAULT from 100001 records: duckdb",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 100001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "JOIN_AGGREGATE-1000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "join_aggregate-cold-default-1000001",
+    "description" : "JOIN_AGGREGATE/COLD/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN_AGGREGATE-10000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "join_aggregate-cold-constrained-0",
+    "description" : "JOIN_AGGREGATE/COLD/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN_AGGREGATE-1000-CONSTRAINED-COLD", "JOIN_AGGREGATE-10000-CONSTRAINED-COLD", "JOIN_AGGREGATE-100000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "join_aggregate-cold-constrained-100001",
+    "description" : "JOIN_AGGREGATE/COLD/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN_AGGREGATE-1000000-CONSTRAINED-COLD", "JOIN_AGGREGATE-10000000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "join_aggregate-warm-default-0",
+    "description" : "JOIN_AGGREGATE/WARM/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN_AGGREGATE-1000-DEFAULT-WARM" ]
+  }, {
+    "id" : "join_aggregate-warm-default-1001",
+    "description" : "JOIN_AGGREGATE/WARM/DEFAULT from 1001 records: duckdb",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "JOIN_AGGREGATE-10000-DEFAULT-WARM", "JOIN_AGGREGATE-100000-DEFAULT-WARM", "JOIN_AGGREGATE-1000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "join_aggregate-warm-default-1000001",
+    "description" : "JOIN_AGGREGATE/WARM/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN_AGGREGATE-10000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "join_aggregate-warm-constrained-0",
+    "description" : "JOIN_AGGREGATE/WARM/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 10001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN_AGGREGATE-1000-CONSTRAINED-WARM", "JOIN_AGGREGATE-10000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "join_aggregate-warm-constrained-10001",
+    "description" : "JOIN_AGGREGATE/WARM/CONSTRAINED from 10001 records: duckdb",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 10001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "JOIN_AGGREGATE-100000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "join_aggregate-warm-constrained-100001",
+    "description" : "JOIN_AGGREGATE/WARM/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "JOIN_AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN_AGGREGATE-1000000-CONSTRAINED-WARM", "JOIN_AGGREGATE-10000000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "aggregate-cold-default-0",
+    "description" : "AGGREGATE/COLD/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 10001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "AGGREGATE-1000-DEFAULT-COLD", "AGGREGATE-10000-DEFAULT-COLD" ]
+  }, {
+    "id" : "aggregate-cold-default-10001",
+    "description" : "AGGREGATE/COLD/DEFAULT from 10001 records: duckdb",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 10001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "AGGREGATE-100000-DEFAULT-COLD", "AGGREGATE-1000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "aggregate-cold-default-1000001",
+    "description" : "AGGREGATE/COLD/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "AGGREGATE-10000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "aggregate-cold-constrained-0",
+    "description" : "AGGREGATE/COLD/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "AGGREGATE-1000-CONSTRAINED-COLD", "AGGREGATE-10000-CONSTRAINED-COLD", "AGGREGATE-100000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "aggregate-cold-constrained-100001",
+    "description" : "AGGREGATE/COLD/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "AGGREGATE-1000000-CONSTRAINED-COLD", "AGGREGATE-10000000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "aggregate-warm-default-0",
+    "description" : "AGGREGATE/WARM/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 10001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "AGGREGATE-1000-DEFAULT-WARM", "AGGREGATE-10000-DEFAULT-WARM" ]
+  }, {
+    "id" : "aggregate-warm-default-10001",
+    "description" : "AGGREGATE/WARM/DEFAULT from 10001 records: duckdb",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 10001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "AGGREGATE-100000-DEFAULT-WARM", "AGGREGATE-1000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "aggregate-warm-default-1000001",
+    "description" : "AGGREGATE/WARM/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "AGGREGATE-10000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "aggregate-warm-constrained-0",
+    "description" : "AGGREGATE/WARM/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "AGGREGATE-1000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "aggregate-warm-constrained-1001",
+    "description" : "AGGREGATE/WARM/CONSTRAINED from 1001 records: duckdb",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "AGGREGATE-10000-CONSTRAINED-WARM", "AGGREGATE-100000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "aggregate-warm-constrained-100001",
+    "description" : "AGGREGATE/WARM/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "AGGREGATE" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "AGGREGATE-1000000-CONSTRAINED-WARM", "AGGREGATE-10000000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "join-cold-default-0",
+    "description" : "JOIN/COLD/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1000001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN-1000-DEFAULT-COLD", "JOIN-10000-DEFAULT-COLD", "JOIN-100000-DEFAULT-COLD", "JOIN-1000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "join-cold-default-1000001",
+    "description" : "JOIN/COLD/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN-10000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "join-cold-constrained-0",
+    "description" : "JOIN/COLD/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN-1000-CONSTRAINED-COLD", "JOIN-10000-CONSTRAINED-COLD", "JOIN-100000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "join-cold-constrained-100001",
+    "description" : "JOIN/COLD/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN-1000000-CONSTRAINED-COLD", "JOIN-10000000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "join-warm-default-0",
+    "description" : "JOIN/WARM/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN-1000-DEFAULT-WARM" ]
+  }, {
+    "id" : "join-warm-default-1001",
+    "description" : "JOIN/WARM/DEFAULT from 1001 records: duckdb",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "JOIN-10000-DEFAULT-WARM", "JOIN-100000-DEFAULT-WARM" ]
+  }, {
+    "id" : "join-warm-default-100001",
+    "description" : "JOIN/WARM/DEFAULT from 100001 records: sqlite",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 100001,
+      "to" : 1000001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN-1000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "join-warm-default-1000001",
+    "description" : "JOIN/WARM/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN-10000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "join-warm-constrained-0",
+    "description" : "JOIN/WARM/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "JOIN-1000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "join-warm-constrained-1001",
+    "description" : "JOIN/WARM/CONSTRAINED from 1001 records: duckdb",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "JOIN-10000-CONSTRAINED-WARM", "JOIN-100000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "join-warm-constrained-100001",
+    "description" : "JOIN/WARM/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "JOIN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "JOIN-1000000-CONSTRAINED-WARM", "JOIN-10000000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "sort-cold-default-0",
+    "description" : "SORT/COLD/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SORT-1000-DEFAULT-COLD", "SORT-10000-DEFAULT-COLD", "SORT-100000-DEFAULT-COLD" ]
+  }, {
+    "id" : "sort-cold-default-100001",
+    "description" : "SORT/COLD/DEFAULT from 100001 records: duckdb",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 100001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "SORT-1000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "sort-cold-default-1000001",
+    "description" : "SORT/COLD/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SORT-10000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "sort-cold-constrained-0",
+    "description" : "SORT/COLD/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SORT-1000-CONSTRAINED-COLD", "SORT-10000-CONSTRAINED-COLD", "SORT-100000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "sort-cold-constrained-100001",
+    "description" : "SORT/COLD/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SORT-1000000-CONSTRAINED-COLD", "SORT-10000000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "sort-warm-default-0",
+    "description" : "SORT/WARM/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 10001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SORT-1000-DEFAULT-WARM", "SORT-10000-DEFAULT-WARM" ]
+  }, {
+    "id" : "sort-warm-default-10001",
+    "description" : "SORT/WARM/DEFAULT from 10001 records: duckdb",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 10001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "SORT-100000-DEFAULT-WARM", "SORT-1000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "sort-warm-default-1000001",
+    "description" : "SORT/WARM/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SORT-10000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "sort-warm-constrained-0",
+    "description" : "SORT/WARM/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SORT-1000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "sort-warm-constrained-1001",
+    "description" : "SORT/WARM/CONSTRAINED from 1001 records: duckdb",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "SORT-10000-CONSTRAINED-WARM", "SORT-100000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "sort-warm-constrained-100001",
+    "description" : "SORT/WARM/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "SORT" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SORT-1000000-CONSTRAINED-WARM", "SORT-10000000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "scan-cold-default-0",
+    "description" : "SCAN/COLD/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SCAN-1000-DEFAULT-COLD", "SCAN-10000-DEFAULT-COLD", "SCAN-100000-DEFAULT-COLD" ]
+  }, {
+    "id" : "scan-cold-default-100001",
+    "description" : "SCAN/COLD/DEFAULT from 100001 records: duckdb",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 100001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "SCAN-1000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "scan-cold-default-1000001",
+    "description" : "SCAN/COLD/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SCAN-10000000-DEFAULT-COLD" ]
+  }, {
+    "id" : "scan-cold-constrained-0",
+    "description" : "SCAN/COLD/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 100001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SCAN-1000-CONSTRAINED-COLD", "SCAN-10000-CONSTRAINED-COLD", "SCAN-100000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "scan-cold-constrained-100001",
+    "description" : "SCAN/COLD/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "COLD" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SCAN-1000000-CONSTRAINED-COLD", "SCAN-10000000-CONSTRAINED-COLD" ]
+  }, {
+    "id" : "scan-warm-default-0",
+    "description" : "SCAN/WARM/DEFAULT from 0 records: sqlite",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SCAN-1000-DEFAULT-WARM" ]
+  }, {
+    "id" : "scan-warm-default-1001",
+    "description" : "SCAN/WARM/DEFAULT from 1001 records: duckdb",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 1000001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "SCAN-10000-DEFAULT-WARM", "SCAN-100000-DEFAULT-WARM", "SCAN-1000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "scan-warm-default-1000001",
+    "description" : "SCAN/WARM/DEFAULT from 1000001 records: unsupported",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "DEFAULT" ],
+    "records" : {
+      "from" : 1000001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SCAN-10000000-DEFAULT-WARM" ]
+  }, {
+    "id" : "scan-warm-constrained-0",
+    "description" : "SCAN/WARM/CONSTRAINED from 0 records: sqlite",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 0,
+      "to" : 1001
+    },
+    "engine" : "sqlite",
+    "evidence" : [ "SCAN-1000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "scan-warm-constrained-1001",
+    "description" : "SCAN/WARM/CONSTRAINED from 1001 records: duckdb",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 1001,
+      "to" : 100001
+    },
+    "engine" : "duckdb",
+    "evidence" : [ "SCAN-10000-CONSTRAINED-WARM", "SCAN-100000-CONSTRAINED-WARM" ]
+  }, {
+    "id" : "scan-warm-constrained-100001",
+    "description" : "SCAN/WARM/CONSTRAINED from 100001 records: unsupported",
+    "shapes" : [ "SCAN" ],
+    "engineStates" : [ "WARM" ],
+    "budgets" : [ "CONSTRAINED" ],
+    "records" : {
+      "from" : 100001,
+      "to" : null
+    },
+    "engine" : null,
+    "evidence" : [ "SCAN-1000000-CONSTRAINED-WARM", "SCAN-10000000-CONSTRAINED-WARM" ]
+  } ],
+  "testedUseCases" : [ {
+    "id" : "MULTI_JOIN-1000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 726.59446,
+        "p50Millis" : 1399.6187,
+        "p95Millis" : 1614.8079,
+        "runs" : 5,
+        "heapRetainedBytes" : 25817616,
+        "nativeBytes" : 178040832,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 520.2293,
+        "p50Millis" : 1170.2713,
+        "p95Millis" : 1526.3574,
+        "runs" : 5,
+        "heapRetainedBytes" : 25858768,
+        "nativeBytes" : 161902592,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-1000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 20.7804,
+        "p50Millis" : 99.776,
+        "p95Millis" : 150.4011,
+        "runs" : 5,
+        "heapRetainedBytes" : 26003632,
+        "nativeBytes" : 188325888,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.23936,
+        "p50Millis" : 102.7316,
+        "p95Millis" : 123.8693,
+        "runs" : 5,
+        "heapRetainedBytes" : 26053800,
+        "nativeBytes" : 167526400,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 792.57618,
+        "p50Millis" : 1486.6013,
+        "p95Millis" : 1835.2588,
+        "runs" : 5,
+        "heapRetainedBytes" : 25800520,
+        "nativeBytes" : 174125056,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 513.1470400000001,
+        "p50Millis" : 1449.7214,
+        "p95Millis" : 1727.9462,
+        "runs" : 5,
+        "heapRetainedBytes" : 25993248,
+        "nativeBytes" : 166273024,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.56558,
+        "p50Millis" : 102.0619,
+        "p95Millis" : 124.3544,
+        "runs" : 5,
+        "heapRetainedBytes" : 25959128,
+        "nativeBytes" : 178282496,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.19546,
+        "p50Millis" : 311.1097,
+        "p95Millis" : 333.2562,
+        "runs" : 5,
+        "heapRetainedBytes" : 26157768,
+        "nativeBytes" : 169644032,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-100000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 720.58212,
+        "p50Millis" : 1552.4419,
+        "p95Millis" : 1823.0342,
+        "runs" : 5,
+        "heapRetainedBytes" : 25931920,
+        "nativeBytes" : 185765888,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 508.34670000000006,
+        "p50Millis" : 1987.4587,
+        "p95Millis" : 2321.5642,
+        "runs" : 5,
+        "heapRetainedBytes" : 25861480,
+        "nativeBytes" : 169844736,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-100000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.947560000000003,
+        "p50Millis" : 243.8673,
+        "p95Millis" : 272.9143,
+        "runs" : 5,
+        "heapRetainedBytes" : 26108640,
+        "nativeBytes" : 188538880,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.17356,
+        "p50Millis" : 824.5917,
+        "p95Millis" : 1037.3521,
+        "runs" : 5,
+        "heapRetainedBytes" : 26090584,
+        "nativeBytes" : 169844736,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-1000000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 669.41598,
+        "p50Millis" : 2859.239,
+        "p95Millis" : 3081.1191,
+        "runs" : 5,
+        "heapRetainedBytes" : 25904824,
+        "nativeBytes" : 418914304,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 430.52085999999997,
+        "p50Millis" : 8384.7844,
+        "p95Millis" : 8875.7027,
+        "runs" : 5,
+        "heapRetainedBytes" : 25963880,
+        "nativeBytes" : 305684480,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-1000000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.594119999999997,
+        "p50Millis" : 1502.1091,
+        "p95Millis" : 1760.7968,
+        "runs" : 5,
+        "heapRetainedBytes" : 26059168,
+        "nativeBytes" : 418914304,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.11568,
+        "p50Millis" : 7602.8636,
+        "p95Millis" : 8369.2945,
+        "runs" : 5,
+        "heapRetainedBytes" : 26128488,
+        "nativeBytes" : 310743040,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 908.4572599999999,
+        "p50Millis" : 3400.9217,
+        "p95Millis" : 5318.8984,
+        "runs" : 5,
+        "heapRetainedBytes" : 25847976,
+        "nativeBytes" : 318066688,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 515.2898,
+        "p50Millis" : 2551.7002,
+        "p95Millis" : 4599.5491,
+        "runs" : 5,
+        "heapRetainedBytes" : 26006488,
+        "nativeBytes" : 236228608,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 23.16842,
+        "p50Millis" : 1587.0456,
+        "p95Millis" : 2521.6544,
+        "runs" : 5,
+        "heapRetainedBytes" : 26060328,
+        "nativeBytes" : 416350208,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.3778,
+        "p50Millis" : 1298.1903,
+        "p95Millis" : 1931.2849,
+        "runs" : 5,
+        "heapRetainedBytes" : 26164432,
+        "nativeBytes" : 354340864,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-1000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 741.35052,
+        "p50Millis" : 1426.0602,
+        "p95Millis" : 1719.4162,
+        "runs" : 5,
+        "heapRetainedBytes" : 25897360,
+        "nativeBytes" : 184631296,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 476.12880000000007,
+        "p50Millis" : 1149.1024,
+        "p95Millis" : 1329.3181,
+        "runs" : 5,
+        "heapRetainedBytes" : 25898792,
+        "nativeBytes" : 161529856,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-1000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 20.55958,
+        "p50Millis" : 96.7901,
+        "p95Millis" : 107.3237,
+        "runs" : 5,
+        "heapRetainedBytes" : 26066000,
+        "nativeBytes" : 184651776,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1798,
+        "p50Millis" : 100.2058,
+        "p95Millis" : 124.3312,
+        "runs" : 5,
+        "heapRetainedBytes" : 26080768,
+        "nativeBytes" : 170848256,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 997 x 64 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 813.26448,
+        "p50Millis" : 1579.0546,
+        "p95Millis" : 1801.9784,
+        "runs" : 5,
+        "heapRetainedBytes" : 25780216,
+        "nativeBytes" : 181080064,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 518.1656399999999,
+        "p50Millis" : 1492.4154,
+        "p95Millis" : 1640.0234,
+        "runs" : 5,
+        "heapRetainedBytes" : 25916392,
+        "nativeBytes" : 162525184,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 26.666539999999998,
+        "p50Millis" : 124.6843,
+        "p95Millis" : 195.348,
+        "runs" : 5,
+        "heapRetainedBytes" : 25942744,
+        "nativeBytes" : 181080064,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1026,
+        "p50Millis" : 246.54,
+        "p95Millis" : 285.7127,
+        "runs" : 5,
+        "heapRetainedBytes" : 26034960,
+        "nativeBytes" : 168464384,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9997 x 16 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-100000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 717.8048200000001,
+        "p50Millis" : 1597.4615,
+        "p95Millis" : 1695.9433,
+        "runs" : 5,
+        "heapRetainedBytes" : 25802680,
+        "nativeBytes" : 189603840,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 482.73984,
+        "p50Millis" : 1806.3674,
+        "p95Millis" : 2090.5516,
+        "runs" : 5,
+        "heapRetainedBytes" : 25874216,
+        "nativeBytes" : 175931392,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-100000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.937739999999998,
+        "p50Millis" : 238.4167,
+        "p95Millis" : 300.6041,
+        "runs" : 5,
+        "heapRetainedBytes" : 25990496,
+        "nativeBytes" : 189935616,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1417,
+        "p50Millis" : 785.6961,
+        "p95Millis" : 878.5495,
+        "runs" : 5,
+        "heapRetainedBytes" : 26065424,
+        "nativeBytes" : 175931392,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-1000000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 655.01026,
+        "p50Millis" : 1893.7919,
+        "p95Millis" : 2041.1016,
+        "runs" : 5,
+        "heapRetainedBytes" : 25955696,
+        "nativeBytes" : 271245312,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 413.54272000000003,
+        "p50Millis" : 2346.8855,
+        "p95Millis" : 2551.1663,
+        "runs" : 5,
+        "heapRetainedBytes" : 25970912,
+        "nativeBytes" : 295874560,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-1000000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.29214,
+        "p50Millis" : 638.411,
+        "p95Millis" : 666.8772,
+        "runs" : 5,
+        "heapRetainedBytes" : 26062952,
+        "nativeBytes" : 335138816,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.10954,
+        "p50Millis" : 1309.7719,
+        "p95Millis" : 1491.7949,
+        "runs" : 5,
+        "heapRetainedBytes" : 26166440,
+        "nativeBytes" : 303079424,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999997 x 4 STRING, 1-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 810.44894,
+        "p50Millis" : 2079.5023,
+        "p95Millis" : 3018.8503,
+        "runs" : 5,
+        "heapRetainedBytes" : 25805408,
+        "nativeBytes" : 201584640,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 619.3826799999999,
+        "p50Millis" : 1533.4009,
+        "p95Millis" : 2941.4375,
+        "runs" : 5,
+        "heapRetainedBytes" : 26041200,
+        "nativeBytes" : 179445760,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "MULTI_JOIN-10000000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f join Codes k on f.c0=k.c0 join Rates r on f.c0=r.c0 join Labels l on f.c0=l.c0 limit 3",
+    "shape" : "MULTI_JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc+http+file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 36.77636,
+        "p50Millis" : 502.4181,
+        "p95Millis" : 953.9256,
+        "runs" : 5,
+        "heapRetainedBytes" : 25971696,
+        "nativeBytes" : 282894336,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.20088,
+        "p50Millis" : 376.7605,
+        "p95Millis" : 528.7158,
+        "runs" : 5,
+        "heapRetainedBytes" : 26150064,
+        "nativeBytes" : 179589120,
+        "tempDiskBytes" : 12,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999997 x 4 STRING, 128-byte payload, 3 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 751.1392800000001,
+        "p50Millis" : 1117.9418,
+        "p95Millis" : 1224.6543,
+        "runs" : 5,
+        "heapRetainedBytes" : 23518184,
+        "nativeBytes" : 168873984,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 508.33362,
+        "p50Millis" : 915.9704,
+        "p95Millis" : 1018.8833,
+        "runs" : 5,
+        "heapRetainedBytes" : 23790592,
+        "nativeBytes" : 153829376,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.359659999999998,
+        "p50Millis" : 64.516,
+        "p95Millis" : 78.8127,
+        "runs" : 5,
+        "heapRetainedBytes" : 23649088,
+        "nativeBytes" : 173719552,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.30426,
+        "p50Millis" : 42.8703,
+        "p95Millis" : 57.8234,
+        "runs" : 5,
+        "heapRetainedBytes" : 23879808,
+        "nativeBytes" : 157429760,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 749.19134,
+        "p50Millis" : 1136.1784,
+        "p95Millis" : 1476.6562,
+        "runs" : 5,
+        "heapRetainedBytes" : 23491264,
+        "nativeBytes" : 163844096,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 520.80496,
+        "p50Millis" : 940.8529,
+        "p95Millis" : 1236.0913,
+        "runs" : 5,
+        "heapRetainedBytes" : 23757224,
+        "nativeBytes" : 152014848,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 21.439600000000002,
+        "p50Millis" : 76.4337,
+        "p95Millis" : 89.0006,
+        "runs" : 5,
+        "heapRetainedBytes" : 23630952,
+        "nativeBytes" : 167505920,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1559599999999999,
+        "p50Millis" : 87.9514,
+        "p95Millis" : 103.0936,
+        "runs" : 5,
+        "heapRetainedBytes" : 23933056,
+        "nativeBytes" : 156278784,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-100000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 775.27704,
+        "p50Millis" : 1255.8493,
+        "p95Millis" : 1682.2698,
+        "runs" : 5,
+        "heapRetainedBytes" : 23396120,
+        "nativeBytes" : 167276544,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 550.31854,
+        "p50Millis" : 1096.5981,
+        "p95Millis" : 1524.3059,
+        "runs" : 5,
+        "heapRetainedBytes" : 23704728,
+        "nativeBytes" : 153202688,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-100000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 20.26736,
+        "p50Millis" : 166.1178,
+        "p95Millis" : 226.198,
+        "runs" : 5,
+        "heapRetainedBytes" : 23572424,
+        "nativeBytes" : 170958848,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.22524,
+        "p50Millis" : 252.8418,
+        "p95Millis" : 383.4741,
+        "runs" : 5,
+        "heapRetainedBytes" : 23880264,
+        "nativeBytes" : 156708864,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 692.8317,
+        "p50Millis" : 1884.8525,
+        "p95Millis" : 2162.3513,
+        "runs" : 5,
+        "heapRetainedBytes" : 23511600,
+        "nativeBytes" : 224124928,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 425.05576,
+        "p50Millis" : 2905.235,
+        "p95Millis" : 3054.8453,
+        "runs" : 5,
+        "heapRetainedBytes" : 23712120,
+        "nativeBytes" : 170491904,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 16.598840000000003,
+        "p50Millis" : 913.4489,
+        "p95Millis" : 943.2133,
+        "runs" : 5,
+        "heapRetainedBytes" : 23660632,
+        "nativeBytes" : 224124928,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.00912,
+        "p50Millis" : 2171.135,
+        "p95Millis" : 2342.2086,
+        "runs" : 5,
+        "heapRetainedBytes" : 23887752,
+        "nativeBytes" : 170491904,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 812.28982,
+        "p50Millis" : 2853.0802,
+        "p95Millis" : 3821.2856,
+        "runs" : 5,
+        "heapRetainedBytes" : 23411216,
+        "nativeBytes" : 288751616,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 555.02324,
+        "p50Millis" : 2150.8608,
+        "p95Millis" : 3046.3059,
+        "runs" : 5,
+        "heapRetainedBytes" : 23713784,
+        "nativeBytes" : 227270656,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 24.834039999999998,
+        "p50Millis" : 1594.2894,
+        "p95Millis" : 2209.372,
+        "runs" : 5,
+        "heapRetainedBytes" : 23565464,
+        "nativeBytes" : 288751616,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.33642,
+        "p50Millis" : 1163.8449,
+        "p95Millis" : 1430.1509,
+        "runs" : 5,
+        "heapRetainedBytes" : 23869016,
+        "nativeBytes" : 350064640,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 724.17174,
+        "p50Millis" : 1088.9633,
+        "p95Millis" : 1390.5463,
+        "runs" : 5,
+        "heapRetainedBytes" : 23486840,
+        "nativeBytes" : 166834176,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 478.46826,
+        "p50Millis" : 885.8599,
+        "p95Millis" : 937.4789,
+        "runs" : 5,
+        "heapRetainedBytes" : 23731360,
+        "nativeBytes" : 151093248,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.7042,
+        "p50Millis" : 62.3305,
+        "p95Millis" : 87.6537,
+        "runs" : 5,
+        "heapRetainedBytes" : 23644368,
+        "nativeBytes" : 173899776,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.12256,
+        "p50Millis" : 52.7327,
+        "p95Millis" : 68.4432,
+        "runs" : 5,
+        "heapRetainedBytes" : 23885912,
+        "nativeBytes" : 155471872,
+        "tempDiskBytes" : 6,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 761.40948,
+        "p50Millis" : 1208.0694,
+        "p95Millis" : 1537.576,
+        "runs" : 5,
+        "heapRetainedBytes" : 23496456,
+        "nativeBytes" : 166703104,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 495.48969999999997,
+        "p50Millis" : 916.6402,
+        "p95Millis" : 1082.641,
+        "runs" : 5,
+        "heapRetainedBytes" : 23749032,
+        "nativeBytes" : 158937088,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 32.16766,
+        "p50Millis" : 101.8946,
+        "p95Millis" : 150.3307,
+        "runs" : 5,
+        "heapRetainedBytes" : 23629048,
+        "nativeBytes" : 173600768,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 0.9545600000000001,
+        "p50Millis" : 89.212,
+        "p95Millis" : 117.9061,
+        "runs" : 5,
+        "heapRetainedBytes" : 23914832,
+        "nativeBytes" : 158937088,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-100000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 765.86738,
+        "p50Millis" : 1361.006,
+        "p95Millis" : 1634.3144,
+        "runs" : 5,
+        "heapRetainedBytes" : 23457840,
+        "nativeBytes" : 169156608,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 487.08648000000005,
+        "p50Millis" : 1121.1352,
+        "p95Millis" : 1285.2821,
+        "runs" : 5,
+        "heapRetainedBytes" : 23724408,
+        "nativeBytes" : 149983232,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-100000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 21.22614,
+        "p50Millis" : 150.029,
+        "p95Millis" : 207.0921,
+        "runs" : 5,
+        "heapRetainedBytes" : 23618056,
+        "nativeBytes" : 172552192,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 0.9651799999999999,
+        "p50Millis" : 289.7756,
+        "p95Millis" : 351.9188,
+        "runs" : 5,
+        "heapRetainedBytes" : 23870864,
+        "nativeBytes" : 155656192,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 657.50888,
+        "p50Millis" : 1615.0125,
+        "p95Millis" : 1848.2053,
+        "runs" : 5,
+        "heapRetainedBytes" : 23407368,
+        "nativeBytes" : 190865408,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 426.01081999999997,
+        "p50Millis" : 2025.9696,
+        "p95Millis" : 2225.4515,
+        "runs" : 5,
+        "heapRetainedBytes" : 23727736,
+        "nativeBytes" : 166629376,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-1000000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.02968,
+        "p50Millis" : 583.9631,
+        "p95Millis" : 630.4953,
+        "runs" : 5,
+        "heapRetainedBytes" : 23562072,
+        "nativeBytes" : 319074304,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.00006,
+        "p50Millis" : 1319.4915,
+        "p95Millis" : 1327.339,
+        "runs" : 5,
+        "heapRetainedBytes" : 23883280,
+        "nativeBytes" : 166629376,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 776.91974,
+        "p50Millis" : 1636.9809,
+        "p95Millis" : 2246.5213,
+        "runs" : 5,
+        "heapRetainedBytes" : 23411600,
+        "nativeBytes" : 194953216,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 494.26026,
+        "p50Millis" : 1171.3002,
+        "p95Millis" : 1572.3091,
+        "runs" : 5,
+        "heapRetainedBytes" : 23710944,
+        "nativeBytes" : 165613568,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN_AGGREGATE-10000000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts f join Codes k on f.c0=k.c0",
+    "shape" : "JOIN_AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.51106,
+        "p50Millis" : 482.8263,
+        "p95Millis" : 507.4883,
+        "runs" : 5,
+        "heapRetainedBytes" : 23563232,
+        "nativeBytes" : 194953216,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1614200000000001,
+        "p50Millis" : 322.786,
+        "p95Millis" : 440.3889,
+        "runs" : 5,
+        "heapRetainedBytes" : 23864248,
+        "nativeBytes" : 170450944,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 738.77198,
+        "p50Millis" : 852.2939,
+        "p95Millis" : 985.6069,
+        "runs" : 5,
+        "heapRetainedBytes" : 22813432,
+        "nativeBytes" : 161050624,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 461.94586,
+        "p50Millis" : 576.9896,
+        "p95Millis" : 619.806,
+        "runs" : 5,
+        "heapRetainedBytes" : 23085864,
+        "nativeBytes" : 143925248,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 20.194139999999997,
+        "p50Millis" : 59.5345,
+        "p95Millis" : 62.4552,
+        "runs" : 5,
+        "heapRetainedBytes" : 22966448,
+        "nativeBytes" : 165232640,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.3517800000000002,
+        "p50Millis" : 36.3745,
+        "p95Millis" : 51.7124,
+        "runs" : 5,
+        "heapRetainedBytes" : 23187080,
+        "nativeBytes" : 144195584,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 750.60654,
+        "p50Millis" : 887.7278,
+        "p95Millis" : 1029.8702,
+        "runs" : 5,
+        "heapRetainedBytes" : 22880648,
+        "nativeBytes" : 154312704,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 537.3836,
+        "p50Millis" : 622.7666,
+        "p95Millis" : 969.2667,
+        "runs" : 5,
+        "heapRetainedBytes" : 23063304,
+        "nativeBytes" : 139005952,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 22.507939999999998,
+        "p50Millis" : 62.8168,
+        "p95Millis" : 114.8739,
+        "runs" : 5,
+        "heapRetainedBytes" : 22978792,
+        "nativeBytes" : 156921856,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.24112,
+        "p50Millis" : 66.9493,
+        "p95Millis" : 121.1124,
+        "runs" : 5,
+        "heapRetainedBytes" : 23148080,
+        "nativeBytes" : 142692352,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-100000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 764.987,
+        "p50Millis" : 969.586,
+        "p95Millis" : 1183.1137,
+        "runs" : 5,
+        "heapRetainedBytes" : 22802784,
+        "nativeBytes" : 156889088,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 583.75432,
+        "p50Millis" : 878.0546,
+        "p95Millis" : 1483.8911,
+        "runs" : 5,
+        "heapRetainedBytes" : 23064008,
+        "nativeBytes" : 146296832,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-100000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 20.34608,
+        "p50Millis" : 151.3084,
+        "p95Millis" : 261.6919,
+        "runs" : 5,
+        "heapRetainedBytes" : 22951704,
+        "nativeBytes" : 165371904,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.33056,
+        "p50Millis" : 192.9622,
+        "p95Millis" : 414.6414,
+        "runs" : 5,
+        "heapRetainedBytes" : 23211872,
+        "nativeBytes" : 151355392,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 703.96088,
+        "p50Millis" : 1502.5733,
+        "p95Millis" : 1818.9118,
+        "runs" : 5,
+        "heapRetainedBytes" : 22830600,
+        "nativeBytes" : 321368064,
+        "tempDiskBytes" : 10,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 409.33098,
+        "p50Millis" : 1918.8462,
+        "p95Millis" : 2284.7399,
+        "runs" : 5,
+        "heapRetainedBytes" : 23059184,
+        "nativeBytes" : 279560192,
+        "tempDiskBytes" : 10,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.941679999999998,
+        "p50Millis" : 800.7377,
+        "p95Millis" : 829.7933,
+        "runs" : 5,
+        "heapRetainedBytes" : 22978264,
+        "nativeBytes" : 321368064,
+        "tempDiskBytes" : 10,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 0.9231400000000001,
+        "p50Millis" : 1532.4631,
+        "p95Millis" : 1623.6358,
+        "runs" : 5,
+        "heapRetainedBytes" : 23183816,
+        "nativeBytes" : 294465536,
+        "tempDiskBytes" : 10,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000000-DEFAULT-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 770.34992,
+        "p50Millis" : 2434.8681,
+        "p95Millis" : 3654.9437,
+        "runs" : 5,
+        "heapRetainedBytes" : 22842840,
+        "nativeBytes" : 411308032,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 502.03988,
+        "p50Millis" : 1835.4862,
+        "p95Millis" : 2245.4112,
+        "runs" : 5,
+        "heapRetainedBytes" : 22985272,
+        "nativeBytes" : 251371520,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000000-DEFAULT-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 21.98334,
+        "p50Millis" : 1565.9318,
+        "p95Millis" : 2564.4003,
+        "runs" : 5,
+        "heapRetainedBytes" : 22937984,
+        "nativeBytes" : 411308032,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.3159399999999999,
+        "p50Millis" : 1123.7751,
+        "p95Millis" : 1291.4552,
+        "runs" : 5,
+        "heapRetainedBytes" : 23133448,
+        "nativeBytes" : 347619328,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 734.36432,
+        "p50Millis" : 899.725,
+        "p95Millis" : 939.4383,
+        "runs" : 5,
+        "heapRetainedBytes" : 22750360,
+        "nativeBytes" : 155660288,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 513.05614,
+        "p50Millis" : 583.6636,
+        "p95Millis" : 745.9811,
+        "runs" : 5,
+        "heapRetainedBytes" : 23059872,
+        "nativeBytes" : 143536128,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 21.210680000000004,
+        "p50Millis" : 60.1166,
+        "p95Millis" : 67.8687,
+        "runs" : 5,
+        "heapRetainedBytes" : 22892024,
+        "nativeBytes" : 163602432,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.12018,
+        "p50Millis" : 34.3962,
+        "p95Millis" : 51.8639,
+        "runs" : 5,
+        "heapRetainedBytes" : 23183592,
+        "nativeBytes" : 143798272,
+        "tempDiskBytes" : 7,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 791.38996,
+        "p50Millis" : 891.5089,
+        "p95Millis" : 1332.9192,
+        "runs" : 5,
+        "heapRetainedBytes" : 22815056,
+        "nativeBytes" : 145793024,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 534.4350400000001,
+        "p50Millis" : 665.5847,
+        "p95Millis" : 937.4665,
+        "runs" : 5,
+        "heapRetainedBytes" : 22991064,
+        "nativeBytes" : 141434880,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.12196,
+        "p50Millis" : 64.262,
+        "p95Millis" : 81.7724,
+        "runs" : 5,
+        "heapRetainedBytes" : 22966928,
+        "nativeBytes" : 154943488,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.30372,
+        "p50Millis" : 70.0349,
+        "p95Millis" : 99.0878,
+        "runs" : 5,
+        "heapRetainedBytes" : 23110184,
+        "nativeBytes" : 141434880,
+        "tempDiskBytes" : 8,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-100000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 796.0494,
+        "p50Millis" : 1002.0171,
+        "p95Millis" : 1372.0627,
+        "runs" : 5,
+        "heapRetainedBytes" : 22801048,
+        "nativeBytes" : 150515712,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 492.71130000000005,
+        "p50Millis" : 797.2204,
+        "p95Millis" : 966.1322,
+        "runs" : 5,
+        "heapRetainedBytes" : 23014792,
+        "nativeBytes" : 138113024,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-100000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 25.64714,
+        "p50Millis" : 134.4534,
+        "p95Millis" : 213.0061,
+        "runs" : 5,
+        "heapRetainedBytes" : 22924704,
+        "nativeBytes" : 162381824,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.24022,
+        "p50Millis" : 227.5054,
+        "p95Millis" : 339.9931,
+        "runs" : 5,
+        "heapRetainedBytes" : 23162968,
+        "nativeBytes" : 146194432,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 667.1637800000001,
+        "p50Millis" : 1338.0034,
+        "p95Millis" : 1490.0368,
+        "runs" : 5,
+        "heapRetainedBytes" : 22706088,
+        "nativeBytes" : 303632384,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 444.11312,
+        "p50Millis" : 1820.6018,
+        "p95Millis" : 1918.0238,
+        "runs" : 5,
+        "heapRetainedBytes" : 23096344,
+        "nativeBytes" : 277385216,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-1000000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.96634,
+        "p50Millis" : 581.3178,
+        "p95Millis" : 624.1576,
+        "runs" : 5,
+        "heapRetainedBytes" : 22855696,
+        "nativeBytes" : 303632384,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 0.9447199999999999,
+        "p50Millis" : 1241.1183,
+        "p95Millis" : 1278.096,
+        "runs" : 5,
+        "heapRetainedBytes" : 23247872,
+        "nativeBytes" : 277667840,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000000-CONSTRAINED-COLD",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 835.52134,
+        "p50Millis" : 1331.4369,
+        "p95Millis" : 1959.6999,
+        "runs" : 5,
+        "heapRetainedBytes" : 22780632,
+        "nativeBytes" : 182509568,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 490.23850000000004,
+        "p50Millis" : 900.6237,
+        "p95Millis" : 1137.6351,
+        "runs" : 5,
+        "heapRetainedBytes" : 23078136,
+        "nativeBytes" : 160317440,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "AGGREGATE-10000000-CONSTRAINED-WARM",
+    "description" : "select count(*) as n from Facts",
+    "shape" : "AGGREGATE",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 29.403579999999998,
+        "p50Millis" : 439.6904,
+        "p95Millis" : 880.0965,
+        "runs" : 5,
+        "heapRetainedBytes" : 22928376,
+        "nativeBytes" : 184954880,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.25186,
+        "p50Millis" : 280.8054,
+        "p95Millis" : 468.8926,
+        "runs" : 5,
+        "heapRetainedBytes" : 23226280,
+        "nativeBytes" : 162566144,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 749.98346,
+        "p50Millis" : 1200.0695,
+        "p95Millis" : 1250.1007,
+        "runs" : 5,
+        "heapRetainedBytes" : 23547368,
+        "nativeBytes" : 167059456,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 467.00784000000004,
+        "p50Millis" : 884.9878,
+        "p95Millis" : 957.6447,
+        "runs" : 5,
+        "heapRetainedBytes" : 23759016,
+        "nativeBytes" : 155996160,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.08134,
+        "p50Millis" : 73.9073,
+        "p95Millis" : 82.5806,
+        "runs" : 5,
+        "heapRetainedBytes" : 23647792,
+        "nativeBytes" : 174821376,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.29426,
+        "p50Millis" : 58.4453,
+        "p95Millis" : 70.4319,
+        "runs" : 5,
+        "heapRetainedBytes" : 23883456,
+        "nativeBytes" : 158564352,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 770.45682,
+        "p50Millis" : 1201.4098,
+        "p95Millis" : 1412.6007,
+        "runs" : 5,
+        "heapRetainedBytes" : 23419776,
+        "nativeBytes" : 162246656,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 519.49882,
+        "p50Millis" : 1089.8492,
+        "p95Millis" : 1161.106,
+        "runs" : 5,
+        "heapRetainedBytes" : 23715064,
+        "nativeBytes" : 152215552,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.938319999999997,
+        "p50Millis" : 82.1185,
+        "p95Millis" : 116.8593,
+        "runs" : 5,
+        "heapRetainedBytes" : 23572416,
+        "nativeBytes" : 168562688,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.3049199999999999,
+        "p50Millis" : 129.7127,
+        "p95Millis" : 150.9076,
+        "runs" : 5,
+        "heapRetainedBytes" : 23870976,
+        "nativeBytes" : 158769152,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-100000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 866.80722,
+        "p50Millis" : 1409.7237,
+        "p95Millis" : 2202.362,
+        "runs" : 5,
+        "heapRetainedBytes" : 23549664,
+        "nativeBytes" : 176467968,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 520.3991,
+        "p50Millis" : 1460.6876,
+        "p95Millis" : 2175.1478,
+        "runs" : 5,
+        "heapRetainedBytes" : 23704432,
+        "nativeBytes" : 158490624,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-100000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.92548,
+        "p50Millis" : 228.7463,
+        "p95Millis" : 254.3145,
+        "runs" : 5,
+        "heapRetainedBytes" : 23653656,
+        "nativeBytes" : 183459840,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.15314,
+        "p50Millis" : 541.1065,
+        "p95Millis" : 654.5155,
+        "runs" : 5,
+        "heapRetainedBytes" : 23875160,
+        "nativeBytes" : 159965184,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 707.22314,
+        "p50Millis" : 2125.1497,
+        "p95Millis" : 2583.0492,
+        "runs" : 5,
+        "heapRetainedBytes" : 23456968,
+        "nativeBytes" : 393437184,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 406.9402,
+        "p50Millis" : 5097.8534,
+        "p95Millis" : 5202.1691,
+        "runs" : 5,
+        "heapRetainedBytes" : 23750000,
+        "nativeBytes" : 172376064,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.30972,
+        "p50Millis" : 1033.7305,
+        "p95Millis" : 1202.5213,
+        "runs" : 5,
+        "heapRetainedBytes" : 23611128,
+        "nativeBytes" : 393437184,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.05796,
+        "p50Millis" : 4200.2237,
+        "p95Millis" : 4580.7228,
+        "runs" : 5,
+        "heapRetainedBytes" : 23902488,
+        "nativeBytes" : 172376064,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000000-DEFAULT-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 781.04744,
+        "p50Millis" : 3054.2425,
+        "p95Millis" : 3212.6796,
+        "runs" : 5,
+        "heapRetainedBytes" : 23496224,
+        "nativeBytes" : 289619968,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 570.04508,
+        "p50Millis" : 2230.3281,
+        "p95Millis" : 2846.2614,
+        "runs" : 5,
+        "heapRetainedBytes" : 23825240,
+        "nativeBytes" : 220659712,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000000-DEFAULT-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 24.73138,
+        "p50Millis" : 1729.2765,
+        "p95Millis" : 2065.3136,
+        "runs" : 5,
+        "heapRetainedBytes" : 23647064,
+        "nativeBytes" : 289923072,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1207,
+        "p50Millis" : 1174.3667,
+        "p95Millis" : 1262.3397,
+        "runs" : 5,
+        "heapRetainedBytes" : 23918912,
+        "nativeBytes" : 349007872,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 717.2463,
+        "p50Millis" : 1115.5195,
+        "p95Millis" : 1180.0198,
+        "runs" : 5,
+        "heapRetainedBytes" : 23507104,
+        "nativeBytes" : 171012096,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 483.299,
+        "p50Millis" : 885.8351,
+        "p95Millis" : 993.4254,
+        "runs" : 5,
+        "heapRetainedBytes" : 23721432,
+        "nativeBytes" : 154107904,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 16.3767,
+        "p50Millis" : 68.2411,
+        "p95Millis" : 70.7255,
+        "runs" : 5,
+        "heapRetainedBytes" : 23674864,
+        "nativeBytes" : 176672768,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.17418,
+        "p50Millis" : 59.3093,
+        "p95Millis" : 67.9561,
+        "runs" : 5,
+        "heapRetainedBytes" : 23782168,
+        "nativeBytes" : 156073984,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 999 x 64 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 760.68574,
+        "p50Millis" : 1189.7647,
+        "p95Millis" : 1744.0955,
+        "runs" : 5,
+        "heapRetainedBytes" : 23562744,
+        "nativeBytes" : 167018496,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 519.90882,
+        "p50Millis" : 988.8631,
+        "p95Millis" : 1249.1838,
+        "runs" : 5,
+        "heapRetainedBytes" : 23765136,
+        "nativeBytes" : 155222016,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.03898,
+        "p50Millis" : 76.6828,
+        "p95Millis" : 140.1401,
+        "runs" : 5,
+        "heapRetainedBytes" : 23663072,
+        "nativeBytes" : 172388352,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.10744,
+        "p50Millis" : 112.5889,
+        "p95Millis" : 192.4927,
+        "runs" : 5,
+        "heapRetainedBytes" : 23921256,
+        "nativeBytes" : 162013184,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 9999 x 16 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-100000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 933.58112,
+        "p50Millis" : 1410.5078,
+        "p95Millis" : 2757.3746,
+        "runs" : 5,
+        "heapRetainedBytes" : 23465400,
+        "nativeBytes" : 175738880,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 503.66445999999996,
+        "p50Millis" : 1378.8564,
+        "p95Millis" : 1785.827,
+        "runs" : 5,
+        "heapRetainedBytes" : 23649376,
+        "nativeBytes" : 154603520,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-100000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 28.8131,
+        "p50Millis" : 250.223,
+        "p95Millis" : 317.8799,
+        "runs" : 5,
+        "heapRetainedBytes" : 23617232,
+        "nativeBytes" : 181739520,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1311,
+        "p50Millis" : 505.5264,
+        "p95Millis" : 854.2328,
+        "runs" : 5,
+        "heapRetainedBytes" : 23849176,
+        "nativeBytes" : 160587776,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 99999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 686.12616,
+        "p50Millis" : 1550.07,
+        "p95Millis" : 1822.194,
+        "runs" : 5,
+        "heapRetainedBytes" : 23438600,
+        "nativeBytes" : 296329216,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 448.68288,
+        "p50Millis" : 2037.468,
+        "p95Millis" : 2382.5946,
+        "runs" : 5,
+        "heapRetainedBytes" : 23703680,
+        "nativeBytes" : 166518784,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-1000000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 16.303620000000002,
+        "p50Millis" : 558.9487,
+        "p95Millis" : 695.9532,
+        "runs" : 5,
+        "heapRetainedBytes" : 23555664,
+        "nativeBytes" : 318611456,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.11704,
+        "p50Millis" : 1320.9487,
+        "p95Millis" : 1413.7149,
+        "runs" : 5,
+        "heapRetainedBytes" : 23858536,
+        "nativeBytes" : 166518784,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 999999 x 4 STRING, 1-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000000-CONSTRAINED-COLD",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 761.3773600000001,
+        "p50Millis" : 1634.5451,
+        "p95Millis" : 1857.7537,
+        "runs" : 5,
+        "heapRetainedBytes" : 23478880,
+        "nativeBytes" : 193576960,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 514.4217000000001,
+        "p50Millis" : 1326.1076,
+        "p95Millis" : 1385.9982,
+        "runs" : 5,
+        "heapRetainedBytes" : 23676976,
+        "nativeBytes" : 171601920,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "JOIN-10000000-CONSTRAINED-WARM",
+    "description" : "select f.c0 from Facts f left join Codes k on f.c0=k.c0 order by f.c0 limit 3",
+    "shape" : "JOIN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file+jdbc",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 23.19272,
+        "p50Millis" : 468.6137,
+        "p95Millis" : 557.6006,
+        "runs" : 5,
+        "heapRetainedBytes" : 23577232,
+        "nativeBytes" : 194760704,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.10266,
+        "p50Millis" : 355.9353,
+        "p95Millis" : 401.4883,
+        "runs" : 5,
+        "heapRetainedBytes" : 23818728,
+        "nativeBytes" : 174161920,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 9999999 x 4 STRING, 128-byte payload, 1 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000-DEFAULT-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 679.1756,
+        "p50Millis" : 804.5694,
+        "p95Millis" : 814.8765,
+        "runs" : 5,
+        "heapRetainedBytes" : 22831624,
+        "nativeBytes" : 160157696,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 453.14806,
+        "p50Millis" : 575.1043,
+        "p95Millis" : 614.0754,
+        "runs" : 5,
+        "heapRetainedBytes" : 23083576,
+        "nativeBytes" : 142532608,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000-DEFAULT-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.310200000000002,
+        "p50Millis" : 49.4918,
+        "p95Millis" : 53.7263,
+        "runs" : 5,
+        "heapRetainedBytes" : 22990160,
+        "nativeBytes" : 165502976,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.30032,
+        "p50Millis" : 38.6632,
+        "p95Millis" : 45.6103,
+        "runs" : 5,
+        "heapRetainedBytes" : 23240992,
+        "nativeBytes" : 143011840,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000-DEFAULT-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 739.6612600000001,
+        "p50Millis" : 898.6683,
+        "p95Millis" : 992.1665,
+        "runs" : 5,
+        "heapRetainedBytes" : 22846944,
+        "nativeBytes" : 159719424,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 506.62188000000003,
+        "p50Millis" : 690.3848,
+        "p95Millis" : 750.8873,
+        "runs" : 5,
+        "heapRetainedBytes" : 23139568,
+        "nativeBytes" : 142159872,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000-DEFAULT-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.37314,
+        "p50Millis" : 76.1533,
+        "p95Millis" : 107.6098,
+        "runs" : 5,
+        "heapRetainedBytes" : 22996224,
+        "nativeBytes" : 161595392,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.23374,
+        "p50Millis" : 94.5188,
+        "p95Millis" : 109.6895,
+        "runs" : 5,
+        "heapRetainedBytes" : 23292328,
+        "nativeBytes" : 143335424,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-100000-DEFAULT-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 749.19422,
+        "p50Millis" : 994.9114,
+        "p95Millis" : 1310.0236,
+        "runs" : 5,
+        "heapRetainedBytes" : 22825496,
+        "nativeBytes" : 162033664,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 489.83707999999996,
+        "p50Millis" : 1034.6223,
+        "p95Millis" : 1145.0479,
+        "runs" : 5,
+        "heapRetainedBytes" : 23101488,
+        "nativeBytes" : 143486976,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-100000-DEFAULT-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.384279999999997,
+        "p50Millis" : 163.7702,
+        "p95Millis" : 172.5175,
+        "runs" : 5,
+        "heapRetainedBytes" : 22959944,
+        "nativeBytes" : 164347904,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.2269200000000002,
+        "p50Millis" : 375.0,
+        "p95Millis" : 403.2639,
+        "runs" : 5,
+        "heapRetainedBytes" : 23195336,
+        "nativeBytes" : 149667840,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000000-DEFAULT-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 676.79614,
+        "p50Millis" : 1907.3852,
+        "p95Millis" : 2067.0249,
+        "runs" : 5,
+        "heapRetainedBytes" : 22806376,
+        "nativeBytes" : 360951808,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 463.71219999999994,
+        "p50Millis" : 3664.2166,
+        "p95Millis" : 4136.1099,
+        "runs" : 5,
+        "heapRetainedBytes" : 23085480,
+        "nativeBytes" : 289832960,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000000-DEFAULT-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.128059999999998,
+        "p50Millis" : 989.4169,
+        "p95Millis" : 1116.6649,
+        "runs" : 5,
+        "heapRetainedBytes" : 22953752,
+        "nativeBytes" : 360951808,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.0218,
+        "p50Millis" : 2949.4928,
+        "p95Millis" : 3024.0956,
+        "runs" : 5,
+        "heapRetainedBytes" : 23210104,
+        "nativeBytes" : 289832960,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000000-DEFAULT-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 848.0513000000001,
+        "p50Millis" : 2572.4332,
+        "p95Millis" : 3334.056,
+        "runs" : 5,
+        "heapRetainedBytes" : 22765408,
+        "nativeBytes" : 410431488,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 560.62248,
+        "p50Millis" : 1896.5679,
+        "p95Millis" : 2637.4822,
+        "runs" : 5,
+        "heapRetainedBytes" : 23101184,
+        "nativeBytes" : 310087680,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000000-DEFAULT-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.73988,
+        "p50Millis" : 1693.7314,
+        "p95Millis" : 2453.6014,
+        "runs" : 5,
+        "heapRetainedBytes" : 22913936,
+        "nativeBytes" : 410431488,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.4486599999999998,
+        "p50Millis" : 1073.4557,
+        "p95Millis" : 1384.955,
+        "runs" : 5,
+        "heapRetainedBytes" : 23249752,
+        "nativeBytes" : 336642048,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 721.64856,
+        "p50Millis" : 852.0435,
+        "p95Millis" : 923.1148,
+        "runs" : 5,
+        "heapRetainedBytes" : 22819120,
+        "nativeBytes" : 158892032,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 456.20086000000003,
+        "p50Millis" : 584.9077,
+        "p95Millis" : 609.0078,
+        "runs" : 5,
+        "heapRetainedBytes" : 23196160,
+        "nativeBytes" : 143323136,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.55866,
+        "p50Millis" : 54.0596,
+        "p95Millis" : 69.0789,
+        "runs" : 5,
+        "heapRetainedBytes" : 22927200,
+        "nativeBytes" : 166662144,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.24786,
+        "p50Millis" : 43.2966,
+        "p95Millis" : 47.7689,
+        "runs" : 5,
+        "heapRetainedBytes" : 23354304,
+        "nativeBytes" : 149295104,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 791.7198599999999,
+        "p50Millis" : 945.6472,
+        "p95Millis" : 1084.7359,
+        "runs" : 5,
+        "heapRetainedBytes" : 22757080,
+        "nativeBytes" : 154202112,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 488.7195,
+        "p50Millis" : 684.9284,
+        "p95Millis" : 735.9434,
+        "runs" : 5,
+        "heapRetainedBytes" : 23024368,
+        "nativeBytes" : 141283328,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.10862,
+        "p50Millis" : 70.8439,
+        "p95Millis" : 103.5294,
+        "runs" : 5,
+        "heapRetainedBytes" : 22887424,
+        "nativeBytes" : 164413440,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.23252,
+        "p50Millis" : 90.8665,
+        "p95Millis" : 153.8827,
+        "runs" : 5,
+        "heapRetainedBytes" : 23157048,
+        "nativeBytes" : 144089088,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-100000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 750.9131,
+        "p50Millis" : 1086.4864,
+        "p95Millis" : 1205.8624,
+        "runs" : 5,
+        "heapRetainedBytes" : 22762360,
+        "nativeBytes" : 161587200,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 503.85735999999997,
+        "p50Millis" : 998.1813,
+        "p95Millis" : 1165.4508,
+        "runs" : 5,
+        "heapRetainedBytes" : 23082336,
+        "nativeBytes" : 141811712,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-100000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.97482,
+        "p50Millis" : 171.9298,
+        "p95Millis" : 208.8526,
+        "runs" : 5,
+        "heapRetainedBytes" : 22908144,
+        "nativeBytes" : 164401152,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.4453200000000002,
+        "p50Millis" : 373.9139,
+        "p95Millis" : 474.4956,
+        "runs" : 5,
+        "heapRetainedBytes" : 23229944,
+        "nativeBytes" : 144867328,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 646.3452,
+        "p50Millis" : 1311.4034,
+        "p95Millis" : 1449.0872,
+        "runs" : 5,
+        "heapRetainedBytes" : 22804272,
+        "nativeBytes" : 302678016,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 444.42780000000005,
+        "p50Millis" : 1859.3624,
+        "p95Millis" : 2051.3861,
+        "runs" : 5,
+        "heapRetainedBytes" : 23027200,
+        "nativeBytes" : 287178752,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-1000000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.13626,
+        "p50Millis" : 557.183,
+        "p95Millis" : 649.8332,
+        "runs" : 5,
+        "heapRetainedBytes" : 22955648,
+        "nativeBytes" : 302678016,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.0156800000000001,
+        "p50Millis" : 1246.9854,
+        "p95Millis" : 1362.523,
+        "runs" : 5,
+        "heapRetainedBytes" : 23158112,
+        "nativeBytes" : 287178752,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 871.83554,
+        "p50Millis" : 1480.6095,
+        "p95Millis" : 1967.1868,
+        "runs" : 5,
+        "heapRetainedBytes" : 22852656,
+        "nativeBytes" : 184860672,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 562.30352,
+        "p50Millis" : 922.1764,
+        "p95Millis" : 1388.4092,
+        "runs" : 5,
+        "heapRetainedBytes" : 23086512,
+        "nativeBytes" : 156852224,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SORT-10000000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts order by c0 desc limit 3",
+    "shape" : "SORT",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 23.73198,
+        "p50Millis" : 481.1701,
+        "p95Millis" : 768.4416,
+        "runs" : 5,
+        "heapRetainedBytes" : 22942536,
+        "nativeBytes" : 186814464,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.0702,
+        "p50Millis" : 297.697,
+        "p95Millis" : 344.7996,
+        "runs" : 5,
+        "heapRetainedBytes" : 23234104,
+        "nativeBytes" : 160464896,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000-DEFAULT-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 719.48922,
+        "p50Millis" : 857.7381,
+        "p95Millis" : 871.7901,
+        "runs" : 5,
+        "heapRetainedBytes" : 22832152,
+        "nativeBytes" : 159940608,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 478.43372,
+        "p50Millis" : 600.0297,
+        "p95Millis" : 602.6444,
+        "runs" : 5,
+        "heapRetainedBytes" : 23191176,
+        "nativeBytes" : 144125952,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000-DEFAULT-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 16.68136,
+        "p50Millis" : 54.6245,
+        "p95Millis" : 65.0571,
+        "runs" : 5,
+        "heapRetainedBytes" : 22992928,
+        "nativeBytes" : 168558592,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.21096,
+        "p50Millis" : 41.5567,
+        "p95Millis" : 51.7853,
+        "runs" : 5,
+        "heapRetainedBytes" : 23351776,
+        "nativeBytes" : 149716992,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000-DEFAULT-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 796.0694599999999,
+        "p50Millis" : 949.9192,
+        "p95Millis" : 1020.6712,
+        "runs" : 5,
+        "heapRetainedBytes" : 22915104,
+        "nativeBytes" : 161218560,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 526.66142,
+        "p50Millis" : 700.4186,
+        "p95Millis" : 838.0163,
+        "runs" : 5,
+        "heapRetainedBytes" : 23033576,
+        "nativeBytes" : 144707584,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000-DEFAULT-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.24272,
+        "p50Millis" : 69.6695,
+        "p95Millis" : 77.3199,
+        "runs" : 5,
+        "heapRetainedBytes" : 23065520,
+        "nativeBytes" : 168882176,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.2451,
+        "p50Millis" : 86.7309,
+        "p95Millis" : 118.6115,
+        "runs" : 5,
+        "heapRetainedBytes" : 23168216,
+        "nativeBytes" : 151363584,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-100000-DEFAULT-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 738.1188,
+        "p50Millis" : 994.4854,
+        "p95Millis" : 1184.7149,
+        "runs" : 5,
+        "heapRetainedBytes" : 22855072,
+        "nativeBytes" : 162684928,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 494.99530000000004,
+        "p50Millis" : 851.0614,
+        "p95Millis" : 1036.9705,
+        "runs" : 5,
+        "heapRetainedBytes" : 23176688,
+        "nativeBytes" : 146599936,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-100000-DEFAULT-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 19.69332,
+        "p50Millis" : 153.9222,
+        "p95Millis" : 163.2202,
+        "runs" : 5,
+        "heapRetainedBytes" : 23003400,
+        "nativeBytes" : 174206976,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.0989,
+        "p50Millis" : 245.9504,
+        "p95Millis" : 306.7677,
+        "runs" : 5,
+        "heapRetainedBytes" : 23293472,
+        "nativeBytes" : 157044736,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000000-DEFAULT-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 722.27306,
+        "p50Millis" : 1734.6112,
+        "p95Millis" : 1919.4965,
+        "runs" : 5,
+        "heapRetainedBytes" : 22832160,
+        "nativeBytes" : 365150208,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 436.72614000000004,
+        "p50Millis" : 2631.8324,
+        "p95Millis" : 2876.7922,
+        "runs" : 5,
+        "heapRetainedBytes" : 23139880,
+        "nativeBytes" : 295485440,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000000-DEFAULT-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.622120000000002,
+        "p50Millis" : 912.4006,
+        "p95Millis" : 1013.4734,
+        "runs" : 5,
+        "heapRetainedBytes" : 22981144,
+        "nativeBytes" : 365150208,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1759,
+        "p50Millis" : 2147.4943,
+        "p95Millis" : 2625.0274,
+        "runs" : 5,
+        "heapRetainedBytes" : 23313056,
+        "nativeBytes" : 295485440,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000000-DEFAULT-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 905.1022800000001,
+        "p50Millis" : 2940.0718,
+        "p95Millis" : 3923.4547,
+        "runs" : 5,
+        "heapRetainedBytes" : 22843472,
+        "nativeBytes" : 412758016,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 557.02026,
+        "p50Millis" : 1709.8397,
+        "p95Millis" : 3050.1321,
+        "runs" : 5,
+        "heapRetainedBytes" : 23023472,
+        "nativeBytes" : 345296896,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000000-DEFAULT-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "DEFAULT",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 22.15282,
+        "p50Millis" : 1733.9885,
+        "p95Millis" : 2387.2274,
+        "runs" : 5,
+        "heapRetainedBytes" : 22991896,
+        "nativeBytes" : 412758016,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.3152599999999999,
+        "p50Millis" : 1203.2247,
+        "p95Millis" : 2037.9108,
+        "runs" : 5,
+        "heapRetainedBytes" : 23175224,
+        "nativeBytes" : 345296896,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 707.82772,
+        "p50Millis" : 825.3267,
+        "p95Millis" : 874.5866,
+        "runs" : 5,
+        "heapRetainedBytes" : 22866808,
+        "nativeBytes" : 159350784,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 477.56474,
+        "p50Millis" : 582.8304,
+        "p95Millis" : 610.0606,
+        "runs" : 5,
+        "heapRetainedBytes" : 23107488,
+        "nativeBytes" : 144289792,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000,
+    "width" : "wide",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 17.329420000000002,
+        "p50Millis" : 57.2543,
+        "p95Millis" : 62.892,
+        "runs" : 5,
+        "heapRetainedBytes" : 22999952,
+        "nativeBytes" : 169242624,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.31322,
+        "p50Millis" : 41.9188,
+        "p95Millis" : 43.2622,
+        "runs" : 5,
+        "heapRetainedBytes" : 23268088,
+        "nativeBytes" : 149401600,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 1000 x 64 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 778.32718,
+        "p50Millis" : 901.2534,
+        "p95Millis" : 1049.4066,
+        "runs" : 5,
+        "heapRetainedBytes" : 22822992,
+        "nativeBytes" : 157478912,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 521.22996,
+        "p50Millis" : 657.7701,
+        "p95Millis" : 889.7321,
+        "runs" : 5,
+        "heapRetainedBytes" : 23091272,
+        "nativeBytes" : 148422656,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000,
+    "width" : "medium",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 20.22034,
+        "p50Millis" : 75.2796,
+        "p95Millis" : 90.7365,
+        "runs" : 5,
+        "heapRetainedBytes" : 22972752,
+        "nativeBytes" : 169414656,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.1279,
+        "p50Millis" : 69.7559,
+        "p95Millis" : 117.6969,
+        "runs" : 5,
+        "heapRetainedBytes" : 23268712,
+        "nativeBytes" : 150753280,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 10000 x 16 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-100000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 745.8479600000001,
+        "p50Millis" : 981.9206,
+        "p95Millis" : 1134.0094,
+        "runs" : 5,
+        "heapRetainedBytes" : 22897848,
+        "nativeBytes" : 162975744,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 506.77214000000004,
+        "p50Millis" : 880.4535,
+        "p95Millis" : 948.0374,
+        "runs" : 5,
+        "heapRetainedBytes" : 23182800,
+        "nativeBytes" : 146259968,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-100000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 100000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 31.32192,
+        "p50Millis" : 158.1322,
+        "p95Millis" : 244.9655,
+        "runs" : 5,
+        "heapRetainedBytes" : 23047304,
+        "nativeBytes" : 176078848,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.04936,
+        "p50Millis" : 290.6456,
+        "p95Millis" : 328.0194,
+        "runs" : 5,
+        "heapRetainedBytes" : 23355800,
+        "nativeBytes" : 153878528,
+        "tempDiskBytes" : 9,
+        "budgetFailure" : false,
+        "dataShape" : "Facts: 100000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 678.56888,
+        "p50Millis" : 1427.5863,
+        "p95Millis" : 1495.6141,
+        "runs" : 5,
+        "heapRetainedBytes" : 22916200,
+        "nativeBytes" : 292622336,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 460.02132,
+        "p50Millis" : 1878.3119,
+        "p95Millis" : 2236.1798,
+        "runs" : 5,
+        "heapRetainedBytes" : 23142456,
+        "nativeBytes" : 289050624,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-1000000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 1000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 18.02296,
+        "p50Millis" : 608.7878,
+        "p95Millis" : 774.7339,
+        "runs" : 5,
+        "heapRetainedBytes" : 23064560,
+        "nativeBytes" : 292622336,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.3147,
+        "p50Millis" : 1307.5534,
+        "p95Millis" : 1465.0136,
+        "runs" : 5,
+        "heapRetainedBytes" : 23291088,
+        "nativeBytes" : 289050624,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 1000000 x 4 STRING, 1-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000000-CONSTRAINED-COLD",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "COLD",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 832.9745399999999,
+        "p50Millis" : 1324.6532,
+        "p95Millis" : 1913.4929,
+        "runs" : 5,
+        "heapRetainedBytes" : 22839944,
+        "nativeBytes" : 184553472,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 603.79552,
+        "p50Millis" : 1022.1169,
+        "p95Millis" : 1601.6296,
+        "runs" : 5,
+        "heapRetainedBytes" : 23215544,
+        "nativeBytes" : 161636352,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  }, {
+    "id" : "SCAN-10000000-CONSTRAINED-WARM",
+    "description" : "select c0 from Facts where c0 = 'a' limit 3",
+    "shape" : "SCAN",
+    "records" : 10000000,
+    "width" : "narrow",
+    "sources" : "file",
+    "state" : "WARM",
+    "budget" : "CONSTRAINED",
+    "os" : "Windows 11",
+    "results" : {
+      "duckdb" : {
+        "engineVersion" : "v1.5.6",
+        "startupMillis" : 21.632740000000002,
+        "p50Millis" : 491.2394,
+        "p95Millis" : 737.8816,
+        "runs" : 5,
+        "heapRetainedBytes" : 22988368,
+        "nativeBytes" : 187883520,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      },
+      "sqlite" : {
+        "engineVersion" : "3.42.0",
+        "startupMillis" : 1.37564,
+        "p50Millis" : 346.4578,
+        "p95Millis" : 481.065,
+        "runs" : 5,
+        "heapRetainedBytes" : 23364440,
+        "nativeBytes" : 165535744,
+        "tempDiskBytes" : 0,
+        "budgetFailure" : true,
+        "dataShape" : "Facts: 10000000 x 4 STRING, 128-byte payload, 0 singleton lookups"
+      }
+    }
+  } ]
+}
