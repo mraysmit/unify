@@ -6,6 +6,8 @@ import {
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { types, type Outline, type Page, type Recipe, type Selection } from '../api/configuration'
 import { ConnectionPicker, withConnection, type ConnectionTarget } from './Connections'
+import { useWorkspace } from '../state/workspace'
+import { panelKey } from './Listing'
 import { Dialog, Tabs } from './Controls'
 import { HelpTip } from './HelpTip'
 import { CsvEncoding, stageNames } from './Processing'
@@ -121,7 +123,9 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
   const [name, setName] = useState('')
   const [adding, setAdding] = useState(false)
   const [settingsOpen, openSettings] = useState(false)
-  const [sourceTab, setSourceTab] = useState<'input' | 'fields'>('input')
+  const sourceKey = panelKey(scope, 'source/' + selected)
+  const sourceTab = useWorkspace(state => state.panels[sourceKey]?.sourceTab) ?? 'input'
+  const setSourceTab = (next: 'input' | 'fields') => useWorkspace.getState().panel(sourceKey, { sourceTab: next })
   const flow = useRef<HTMLDivElement>(null)
   const index = selected >= stages.length || selected < -bindings.length ? -1 : selected
   const step = stages[index]
