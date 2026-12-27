@@ -19,6 +19,8 @@ import dev.mars.jtable.core.schema.ColumnDefinition;
 import dev.mars.jtable.core.schema.LogicalType;
 import dev.mars.jtable.core.schema.RecordBatch;
 import dev.mars.jtable.core.schema.TableSchema;
+import dev.mars.jtable.core.schema.ValueNormalizer;
+import org.sqlite.Function;
 import dev.mars.jtable.io.common.engine.JdbcEngine;
 import dev.mars.jtable.io.common.stream.RecordSource;
 
@@ -150,6 +152,32 @@ public final class SqliteEngine extends JdbcEngine {
             }
             if (memoryCap > 0) {
                 applyMemoryCap(connection, memoryCap);
+            }
+            Function.create(connection,"unify_finite",new Function() {
+                @Override protected void xFunc() throws SQLException {
+                    if (value_type(0) == org.sqlite.core.Codes.SQLITE_NULL) { result(); return; }
+                    double number = value_double(0);
+                    if (Double.isFinite(number)) result(number);
+                    else error("Non-finite result");
+                }
+            },1,Function.FLAG_DETERMINISTIC);
+            for (var type : LogicalType.values()) {
+                var column = ColumnDefinition.nullable("value",type);
+                Function.create(connection,"unify_" + type.name(),new Function() {
+                    @Override protected void xFunc() throws SQLException {
+                        try {
+                            switch (ValueNormalizer.fromText(value_text(0),column)) {
+                                case null -> result();
+                                case Integer n -> result(n);
+                                case Double n -> result(n);
+                                case Boolean b -> result(b ? 1 : 0);
+                                case Object value -> result(value.toString());
+                            }
+                        } catch (IllegalArgumentException invalid) {
+                            error("Invalid " + type + " conversion");
+                        }
+                    }
+                },1,Function.FLAG_DETERMINISTIC);
             }
             return new SqliteEngine(connection, memoryCap);
         } catch (SQLException e) {
