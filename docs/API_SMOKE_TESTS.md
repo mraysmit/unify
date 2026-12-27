@@ -1,6 +1,6 @@
 # Packaged API smoke tests
 
-This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57–58, AC64, AC66, AC71–80. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
+This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57–58, AC64, AC66, AC71–81. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
 
 ## Running the checks
 
@@ -51,6 +51,15 @@ Run the companion `browserManagesStructure` test with `mvn -pl unify-server -am 
 
 Run both with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#sensitiveJdbcSourceSmoke+browserReloadsSensitiveJdbcSamples"`.
 
+### First pipeline and workspace preferences
+
+Run `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#browserBuildsFirstPipeline+browserRestoresWorkspaceTabs+browserKeepsPageAndLayouts+firstPipelineBindingSmoke+browserResumesUnfinishedSetup"` with Edge and PostgreSQL 18.
+
+- `firstPipelineBindingSmoke` applies an incomplete workspace draft. Saving it without a reader must return HTTP 422. Check the revision, empty pipeline list and empty run history.
+- `browserBuildsFirstPipeline` begins with an empty namespace. Create a connection and a reader. Verify that registration alone and a cancelled binding both leave **New pipeline** disabled. Check the missing file error, switch workspaces while binding and naming, preview a sample and save. Read the saved version over HTTP and check its pinned reader, connection and file.
+- `browserRestoresWorkspaceTabs` checks the selected stage, editor, results and data browser tabs, search and browser width. Sample records must be cleared when switching scopes.
+- `browserKeepsPageAndLayouts` checks independent catalogue and connection layouts, searches and page continuity across both dimensions. `browserResumesUnfinishedSetup` switches between unfinished reader and connection forms, then cancels both and verifies neither was saved.
+
 ### Workspace search and shortcuts
 
 Run the packaged Edge checks with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#browserSearchesBeyondTheFirstPage+keyboardPermissionsAcrossScopes+browserConcurrentEditorsAndViewerShortcuts"`.
@@ -77,7 +86,7 @@ Run together with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchI
 
 ## Release evidence
 
-The clean six-module JDK 25 build on 27 December 2026 passed 811 Java tests and 52 Workbench tests. All 51 packaged checks passed, including 23 API smoke scenarios. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
+The clean six-module JDK 25 build on 27 December 2026 passed 816 Java tests and 52 Workbench tests. All 56 packaged checks passed, including 24 API smoke scenarios. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
 
 The P04/P05 clean JDK 25 build on 27 December 2026 passed 806 Java tests and 48 Workbench tests with no failures or skips. The 43 packaged tests included all 22 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
