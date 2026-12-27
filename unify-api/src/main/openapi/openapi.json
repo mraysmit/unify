@@ -227,6 +227,9 @@
           },
           "replace" : {
             "type" : "boolean"
+          },
+          "encoding" : {
+            "type" : "string"
           }
         }
       },
@@ -1346,6 +1349,9 @@
             "type" : "boolean"
           },
           "csv" : {
+            "type" : "string"
+          },
+          "preparedBase64" : {
             "type" : "string"
           },
           "engineVersion" : {
