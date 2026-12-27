@@ -346,7 +346,7 @@ record ServerCsv(Path root, UnaryOperator<String> secrets) implements CsvPipelin
                 return count;
             }
         };
-        var reader = new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder());
+        var reader = new InputStreamReader(input, c.charset().newDecoder());
         return binding == null ? new CsvRecordSource(reader, FORMAT.withBatchSize(128), 128)
                 : DocumentRecords.open(reader, c, binding.schema(), 128);
     }
