@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import dev.mars.jtable.definitions.*;
 import dev.mars.jtable.definitions.DefinitionStore.StoredVersion;
 import dev.mars.jtable.host.ConfigurationStore.Session;
+import dev.mars.jtable.io.common.stream.Connector;
 
 import java.util.*;
 
@@ -16,7 +17,18 @@ import static dev.mars.jtable.definitions.DefinitionKind.*;
 public record Designs(Configuration service) {
     public Result<Page> list(Scope scope, boolean catalogue, String search, String kind, String category,
                              String cursor, int limit) {
+        return list(scope, catalogue, search, kind, category, "", cursor, limit);
+    }
+
+    public Result<Page> list(Scope scope, boolean catalogue, String search, String kind, String category,
+                             String connector, String cursor, int limit) {
         return service.check(scope, DISCOVER, READ, (tx, policy) -> {
+            Set<String> connectors;
+            if (connector.isEmpty()) connectors = Set.of();
+            else if ("JDBC".equals(connector)) connectors = Connector.FORMATS.stream()
+                    .filter(format -> Connector.of(format).database()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+            else if (Connector.FORMATS.contains(connector)) connectors = Set.of(connector);
+            else return invalid("connector");
             if (limit < 1 || limit > CatalogueQuery.MAX_PAGE_SIZE || search.length() > 200) return invalid("page");
             CatalogueQuery.Cursor after;
             try {
@@ -24,7 +36,7 @@ public record Designs(Configuration service) {
             } catch (IllegalArgumentException ex) {
                 return invalid("cursor");
             }
-            return Result.ok(tx.list(scope.ns(), catalogue, search.strip(), kind, category, after, limit));
+            return Result.ok(tx.list(scope.ns(), catalogue, search.strip(), kind, category, connectors, after, limit));
         });
     }
 
@@ -51,7 +63,7 @@ public record Designs(Configuration service) {
         return service.check(scope, PUBLISH, DESIGN, (tx, policy) -> {
             if (!validName(name) || !validName(category) || category.contains(".")
                     || !validDescription(description) || connector == null
-                    || !dev.mars.jtable.io.common.stream.Connector.FORMATS.contains(connector)
+                    || !Connector.FORMATS.contains(connector)
                     || "WRITER_PROVIDER".equals(kind) && connector.equals("HTTP_JSON")
                     || !("READER_PROVIDER".equals(kind) || "WRITER_PROVIDER".equals(kind))) return invalid("provider");
             var body = JsonNodeFactory.instance.objectNode().put("category", category)
