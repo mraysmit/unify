@@ -145,7 +145,7 @@ public record Runs(Configuration service) {
         var warning = new dev.mars.jtable.pipeline.execution.Diagnostics.PreviewIssue(
                 dev.mars.jtable.pipeline.execution.Diagnostics.Severity.WARNING, null,
                 "Sensitive parameters used. Only schema and counts are available.", List.of());
-        return new CsvPipeline.Sample(s.columns(), List.of(), s.limit(), s.limitReached(), null, s.engineVersion(),
+        return new CsvPipeline.Sample(s.columns(), List.of(), s.limit(), s.limitReached(), null, null, s.engineVersion(),
                 s.engine(), s.lineage(), s.stageRows(), s.format(), null, s.skipped(), List.of(), List.of(),
                 List.of(warning), s.joins());
     }
