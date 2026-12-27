@@ -2,7 +2,7 @@
 export const help = {
   workbench: { title: 'Workbench', text: 'Build a pipeline one stage at a time, preview it on sample records, then save a version.',
     steps: ['Start a pipeline from a reader in Catalogue.', 'Select a stage to edit it.', 'Paste records in Sample data and preview.', 'Save a version. Operators run saved versions.'] },
-  catalogue: { title: 'Catalogue', text: 'Readers, writers and published views in this namespace. Start a pipeline from a reader, or inspect any entry and its versions.' },
+  catalogue: { title: 'Catalogue', text: 'Combine capability, connector and text filters across all categories. JDBC includes H2, SQLite, Oracle and SQL Server. Clear the search to restore collapsed categories.' },
   pipelines: { title: 'Pipelines', text: 'Saved pipelines in this namespace. Drafts you are editing are listed under In this workspace.' },
   connections: { title: 'Connections', text: 'A connection points to a folder, database or web address. Pipelines choose the file, table, source query or path to use there.',
     note: 'Connections hold a credential reference, never the credential.' },
