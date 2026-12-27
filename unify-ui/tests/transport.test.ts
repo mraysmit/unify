@@ -22,6 +22,7 @@ const changed: Draft = { revision: 2, subject: 'new:' + crypto.randomUUID(), bas
   design: { name: 'Report', description: '' } }
 /** What Java sends when it has nothing to explain about a sample. */
 const unexplained = { sources: [], origins: [], issues: [], joins: [] }
+const listingRequests: URL[] = []
 const cancelled: string[] = []
 const previewRequests: string[] = []
 const record = { id: crypto.randomUUID(), mode: 'EXECUTION', readerId: ws, readerVersion: 1, actor: 'u1',
@@ -66,8 +67,9 @@ const server = createServer((req, res) => {
     })
   } else if (req.url?.includes('/catalogue?') || req.url?.includes('/definitions?')) {
     const url = new URL(req.url, location.origin)
+    listingRequests.push(url)
     const late = url.pathname.includes(ns)
-    const result = JSON.stringify({ entries: [], total: late ? 11 : 3, next: null })
+    const result = JSON.stringify({ entries: [], total: late ? 11 : 3, categoryTotals: { Files: 3 }, next: null })
     if (late) setTimeout(() => res.end(result), 75)
     else res.end(result)
   } else if (req.url?.endsWith('/events')) {
@@ -344,6 +346,20 @@ test('preview, execution and fragmented authenticated progress use validated pay
   await expect(expired.events(scope, id, signal, value => ids.push(value.id))).rejects.toMatchObject({ status: 401 })
   expect(lost).toEqual([401])
   expect(ids).toEqual([id])
+})
+
+test('catalogue requests carry the connector across category pages and retain full counts', async () => {
+  const { store, api, clear } = createWorkbench(() => 'grant')
+  const query = { org, ns: crypto.randomUUID(), ws, catalogue: true, connector: 'HTTP_JSON', q: 'A & B',
+    cursor: 'after+one', kind: 'READER_PROVIDER', category: 'Files' }
+  const result = await store.dispatch(api.endpoints.listing.initiate(query)).unwrap()
+  expect(Object.fromEntries(listingRequests.at(-1)!.searchParams)).toEqual({
+    q: query.q, connector: query.connector, kind: query.kind, category: query.category, cursor: query.cursor, limit: '50',
+  })
+  expect(result.categoryTotals).toEqual({ Files: 3 })
+  await store.dispatch(api.endpoints.listing.initiate({ ...query, catalogue: false })).unwrap()
+  expect(listingRequests.at(-1)!.searchParams.has('connector')).toBe(false)
+  clear()
 })
 
 test('a late catalogue result cannot replace another namespace', async () => {
