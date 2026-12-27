@@ -696,6 +696,8 @@ It returns, for each category, the number of matching entries and one page of th
 
 **Inspection.** `inspect` returns one exact version's full contract and, for views, its dependency graph from `definition_dependency`. It calls `decide(INSPECT)` first. Neither discovery nor inspection opens a connector or engine; neither reads a business record.
 
+**HTTP contract.** `GET /catalogue` accepts one optional `connector` alongside `kind`, `category`, `q`, `limit` and `cursor`. An empty connector includes all entries. `JDBC` matches H2, SQLite, Oracle and SQL Server. An exact provider format selects only that format. An unknown value returns 422 after the scope check. PostgreSQL filters the latest version metadata before counting and keyset paging. `total` and `categoryTotals` cover all matches before the cursor. The Workbench reuses the first response where possible and requests individual category pages with the same filters. Each workspace and namespace has its own in-session cursor history per category.
+
 **Scale.** Designed for tens of thousands of entries per namespace. The mockup exercises 1,200, and the acceptance scenario uses thousands (AC58).
 
 ## Connections and credentials
