@@ -51,12 +51,20 @@ Run the companion `browserManagesStructure` test with `mvn -pl unify-server -am 
 
 Run both with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#sensitiveJdbcSourceSmoke+browserReloadsSensitiveJdbcSamples"`.
 
+### CSV encoding and sample formats
+
+- `previewLimitSmoke` checks the FR013 default of 100 rows and independent input and result caps.
+- `encodedCsvSmoke` reads an ISO-8859-1 file through a pinned reader. Compare the generated client's decoded `preparedBase64`, the Edge preview download and the committed UTF-16LE file against the same expected bytes.
+- `browserChecksEachSampleFormat` uses an older reader pin for CSV, JSON, XML, HTTP JSON, H2, SQLite, Oracle and SQL Server. Use an example, paste and upload. Reject a bad replacement and check that the accepted sample survives.
+
+Run together with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#previewLimitSmoke+encodedCsvSmoke+browserChecksEachSampleFormat"`.
+
 ## Release evidence
 
-The clean JDK 25 build on 26 December 2026 passed 785 Java tests and 46 Workbench tests with no failures or skips. The 41 packaged tests included all 21 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
+The clean JDK 25 build on 27 December 2026 passed 806 Java tests and 48 Workbench tests with no failures or skips. The 43 packaged tests included all 22 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
-The packaged smoke scenarios check authoring, connection pins and driver handshakes. Separate [connector tests](../README.md#oracle-and-microsoft-sql-server) passed against Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCP and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. The MySQL 8.4.13 CSV integration test also passed. See the [verification record](IMPLEMENTATION_PLAN.md#database-verification).
+The packaged smoke scenarios check authoring, connection pins and driver handshakes. Separate [connector tests](../README.md#oracle-and-microsoft-sql-server) passed against Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCPS and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. The MySQL 8.4.13 CSV integration test also passed. See the [verification record](IMPLEMENTATION_PLAN.md#database-verification).
 
 Run the smoke tests after each server contract change. Run the full clean verification before merging. Record the JDK, database, test totals, failures and skipped cases. Compare HTTP output with PostgreSQL history and committed files where relevant. Check both generated clients against the same published document. A passing schema comparison alone cannot establish the runtime behaviour.
 
-The single-instance tests expire the stopped service's lease in PostgreSQL to verify recovery deterministically. P07 still needs two active service instances to qualify owner routing, remote cancellation and failover. Automatic engine selection requires a qualified P04 profile.
+The single-instance tests expire the stopped service's lease in PostgreSQL to verify recovery deterministically. P07 still needs two active service instances to qualify owner routing, remote cancellation and failover. The [P04 profile](ENGINE_QUALIFICATION.md) applies to Java hosts on the measured platform. The packaged service pins the engine.
