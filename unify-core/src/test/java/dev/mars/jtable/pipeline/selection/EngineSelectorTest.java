@@ -188,6 +188,15 @@ class EngineSelectorTest {
     }
 
     @Test
+    void acceptsTheVersionReportedByTheDuckDbDriver() {
+        var installed = Map.of("sqlite",SQLITE_VERSION,"duckdb","v"+DUCKDB_VERSION);
+        var choice = new EngineSelector(PROFILE,installed,null).select(
+                automatic(ShapeClass.SCAN,100_000,DEFAULT_BUDGETS,Set.of()));
+        assertEquals("v"+DUCKDB_VERSION,choice.engineVersion());
+        assertThrows(IllegalArgumentException.class, () -> new SelectionProfile.VersionRange("vendored","1.0"));
+    }
+
+    @Test
     void anUnsupportedUseCaseFailsBeforeReading() {
         List<TestedUseCase> tested = new ArrayList<>(allGroups());
         tested.replaceAll(t -> t.shape() == ShapeClass.MULTI_JOIN && t.records() == 1_000_000
@@ -199,6 +208,9 @@ class EngineSelectorTest {
         SelectionException e = assertThrows(SelectionException.class,
                 () -> selector.select(automatic(ShapeClass.MULTI_JOIN, 2_000_000, DEFAULT_BUDGETS, Set.of())));
         assertTrue(e.getMessage().contains("unsupported at this budget"), e.getMessage());
+        // The large-source fallback must not bypass evidence that neither backend could finish.
+        assertThrows(SelectionException.class, () -> selector.select(
+                automatic(ShapeClass.MULTI_JOIN,100_000_000,DEFAULT_BUDGETS,Set.of())));
     }
 
     // ---- Source change after the size was reported ----
