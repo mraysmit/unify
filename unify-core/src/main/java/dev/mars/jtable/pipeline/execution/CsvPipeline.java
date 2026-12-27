@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /** Both modes share compilation, loading, typed stages and serialization. Only execution opens a file sink. */
 public final class CsvPipeline {
-    public static final int PREVIEW_ROWS = 5;
+    public static final int PREVIEW_ROWS = 100;
     public static final int MAX_PREVIEW_ROWS = 1000;
     public static final int SAMPLE_BYTES = 256 * 1024;
     public static final int MAX_ROWS = 250_000;
@@ -55,7 +55,7 @@ public final class CsvPipeline {
 
     public static final class Cancelled extends RuntimeException {}
     public record Sample(List<String> columns, List<List<String>> rows, int limit, boolean limitReached,
-                         String csv, String engineVersion, String engine, List<RecipePlan.Column> lineage,
+                         String csv, String preparedBase64, String engineVersion, String engine, List<RecipePlan.Column> lineage,
                          Map<String, Long> stageRows, String format, String prepared, int skipped,
                          List<SourceSample> sources, List<RowOrigin> origins, List<PreviewIssue> issues, List<JoinCounts> joins) {}
     /** {@code issue} is the code that a run keeps. {@code problem} explains the same failure to the author. */
@@ -437,6 +437,7 @@ public final class CsvPipeline {
                         }
                     }
                     if (!preview && written != dataset.rowCount()) throw new IOException();
+                    if (!preview) sink.prepare();
                     checkpoint();
                     if (!preview) {
                         control.beforePublication(read, written);
@@ -462,8 +463,13 @@ public final class CsvPipeline {
                                 : "The source records behind these rows could not be traced.", List.of()));
                     }
                 }
+                String encoded = null;
+                if (preview && !output.charset().equals(StandardCharsets.UTF_8)) {
+                    var bytes = output.charset().newEncoder().encode(java.nio.CharBuffer.wrap(buffer.getBuffer()));
+                    encoded = StandardCharsets.US_ASCII.decode(Base64.getEncoder().encode(bytes)).toString();
+                }
                 var result = preview ? new Sample(schema.columns().stream().map(ColumnDefinition::name).toList(),
-                        List.copyOf(rows), resultLimit, capped, output.format().equals("CSV") ? buffer.toString() : null, version, engine.name(),
+                        List.copyOf(rows), resultLimit, capped, output.format().equals("CSV") ? buffer.toString() : null, encoded, version, engine.name(),
                         columns, Collections.unmodifiableMap(new LinkedHashMap<>(counts)), output.format(),
                         output.database() ? null : buffer.toString(), skipped, List.copyOf(sources.values()), origins, issues, joins) : null;
                 return new Outcome("COMPLETED", committed ? "COMMITTED" : "NOT_STARTED", read, written,
@@ -488,6 +494,8 @@ public final class CsvPipeline {
         /** Says what went wrong without repeating a value. Engine messages can contain one, so they are never shown. */
         private String explain(Exception failure, String format) {
             String message = Objects.toString(failure.getMessage(), "");
+            if (failure instanceof java.nio.charset.CharacterCodingException)
+                return "A character cannot be read or written with the selected encoding. Check the file and CSV settings.";
             if (phase.startsWith("stage-")) {
                 if (message.equals("Join budget exceeded") || message.equals("Generated record limit exceeded"))
                     return "This stage makes too many records" + (preview ? " for a preview" : "") + ". Check the join keys.";
@@ -574,8 +582,9 @@ public final class CsvPipeline {
                             var field = schema.column(j);
                             try { row[j] = text == null ? ValueNormalizer.checkTyped(null, field) : ValueNormalizer.fromText(text, field); }
                             catch (ValueConversionException wrong) {
-                                if (!preview) throw wrong;
-                                throw stop("Conversion failed", "Record " + number(source, batch, i) + ", field " + wrong.column() + ": "
+                                int location = source.recordNumber(batch,i);
+                                if (location <= 0) location = read - batch.rowCount() + i + 1;
+                                throw stop("Conversion failed", "Record " + location + ", field " + wrong.column() + ": "
                                         + wrong.reason() + ".", List.of());
                             }
                         }
