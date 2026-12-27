@@ -126,8 +126,9 @@ export function Frame({ page, go, contexts, context, locked, name, granted, choo
         </div>
       </header>
       {!!missing.length && <aside className="roleNotice" aria-label="Your role"><InfoCircleOutlined /><span>You can discover and inspect this namespace
-        {can.length ? ', and ' + can.map(([, action]) => action).join(', ') : ''}. Not available: {missing.map(([, action, roles]) =>
-        action + ' (' + roles + ')').join('; ')}.</span></aside>}
+        {can.length ? ', and ' + can.map(([, action]) => action).join(', ') : ''}. You need additional permissions to {missing.map(([, action, roles]) =>
+        action + ' (' + roles + ')').join(', ')}.
+        {missing.some(([action]) => action === 'SAVE') && ' Preview stage (Ctrl+Enter) and Save version (Ctrl+S) are unavailable.'}</span></aside>}
       <main className="page">{children}</main>
     </div>
   </div>
