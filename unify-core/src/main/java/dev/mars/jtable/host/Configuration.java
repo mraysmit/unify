@@ -72,7 +72,11 @@ public record Configuration(ConfigurationStore store, Actor actor, dev.mars.jtab
     public record PipelineSummary(List<String> inputs, int stageCount, String outputFormat, String engine, LastRun lastRun) {}
     public record Entry(UUID id, String name, String kind, String description, String category,
                         String connector, int version, long revision, Endpoint endpoint, PipelineSummary pipeline) {}
-    public record Page(List<Entry> entries, long total, String next) {}
+    public record Page(List<Entry> entries, long total, String next, Map<String,Long> categoryTotals) {
+        public Page(List<Entry> entries, long total, String next) {
+            this(entries, total, next, Map.of());
+        }
+    }
     public record Design(String name, String description, UUID readerId, Integer readerVersion, Recipe recipe) {}
     public record Draft(String subject, Design design, int baseVersion, long revision, boolean dirty) {}
     public record Version(UUID id, int version, String kind, String name, String description, String category,
