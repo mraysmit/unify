@@ -163,6 +163,7 @@ record HttpInput(URI uri, Map<String,String> headers, Authorization authorizatio
             return new RecordSource() {
                 public TableSchema schema() { return source.schema(); }
                 public int skipped() { return source.skipped(); }
+                public int position() { return source.position(); }
                 public dev.mars.jtable.core.schema.RecordBatch nextBatch() throws IOException { return source.nextBatch(); }
                 public void close() throws IOException {
                     try { source.close(); } finally { Files.deleteIfExists(temp); }
