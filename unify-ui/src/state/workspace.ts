@@ -11,6 +11,11 @@ export function keyOf(context: Context) {
 
 export interface Panels {
   width?: number
+  connectionLayout?: Context['layout']
+  browserTab?: 'catalogue' | 'data'
+  sourceTab?: 'input' | 'fields'
+  stageTab?: string
+  resultTab?: 'results' | 'sample' | 'schema' | 'issues' | 'lineage'
   search?: string
   filter?: string
   connector?: string
