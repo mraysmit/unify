@@ -29,6 +29,9 @@ final class Versions {
         if (a == null || b == null || a.isBlank() || b.isBlank()) {
             throw new IllegalArgumentException("A version cannot be blank");
         }
+        // DuckDB reports its actual server version as v1.x.y. Keep that form in the run record.
+        if (a.startsWith("v")) a = a.substring(1);
+        if (b.startsWith("v")) b = b.substring(1);
         String[] left = a.split("\\.");
         String[] right = b.split("\\.");
         for (int i = 0; i < Math.max(left.length, right.length); i++) {
