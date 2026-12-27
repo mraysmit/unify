@@ -32,7 +32,7 @@ export function Mark() {
   </svg>
 }
 
-type ScopeProps = { contexts: Context[], context: Context, disabled: boolean, choose: (key: string) => void, manage: () => void }
+type ScopeProps = { contexts: Context[], context: Context, disabled: boolean, choose: (key: string) => void, manage?: () => void }
 
 function unique(items: { id: string, name: string }[]) {
   return [...new Map(items.map(({ id, name }) => [id, name]))]
@@ -76,7 +76,7 @@ function ScopeMenu({ contexts, context, disabled, choose, manage }: ScopeProps) 
       <label>Design workspace · editing session<select disabled={disabled} value={workspace.id}
         onChange={e => pick(inNamespace.filter(c => c.workspace.id === e.target.value))}>
         {unique(inNamespace.map(c => c.workspace)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-      <Button icon={<SlidersOutlined />} onClick={() => { setOpen(false); manage() }}>Manage structure</Button>
+      <Button icon={<SlidersOutlined />} disabled={!manage} onClick={() => { setOpen(false); manage?.() }}>Manage structure</Button>
     </div>
   </>
 }
@@ -85,12 +85,13 @@ type Props = {
   page: string, go: (path: string) => void, contexts: Context[], context: Context
   /** While a full-page editor or a request is open, its edits would be lost by moving away. */
   locked: boolean
+  scopeLocked: boolean
   name?: string, granted?: string[]
   choose: (key: string) => void, search: () => void, help: () => void, lesson: () => void, signOut: () => void
   children: React.ReactNode
 }
 
-export function Frame({ page, go, contexts, context, locked, name, granted, choose, search, help, lesson, signOut, children }: Props) {
+export function Frame({ page, go, contexts, context, locked, scopeLocked, name, granted, choose, search, help, lesson, signOut, children }: Props) {
   const item = ({ path, label, icon }: { path: string, label: string, icon: React.ReactNode }) =>
     <button key={path} type="button" className="navItem" title={label} aria-label={label} aria-current={page === path ? 'page' : undefined}
       disabled={locked} onClick={() => go(path)}>{icon}<span>{label}</span></button>
@@ -117,7 +118,8 @@ export function Frame({ page, go, contexts, context, locked, name, granted, choo
     </nav>
     <div className="appBody">
       <header className="globalHeader">
-        <ScopeMenu contexts={contexts} context={context} disabled={locked} choose={choose} manage={() => go('structure')} />
+        <ScopeMenu contexts={contexts} context={context} disabled={scopeLocked} choose={choose}
+          manage={locked ? undefined : () => go('structure')} />
         <div className="globalActions">
           {name && <><span>Signed in as <strong>{name}</strong></span><HelpTip about="session" /></>}
           <button type="button" className="signOut" onClick={signOut}>Sign out</button>
