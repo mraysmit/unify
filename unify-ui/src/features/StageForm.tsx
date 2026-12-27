@@ -1,5 +1,7 @@
 import { Button } from 'antd'
 import { useEffect, useRef, useState } from 'react'
+import { useWorkspace } from '../state/workspace'
+import { panelKey } from './Listing'
 import { Tabs, type TabItem } from './Controls'
 import type { Outline, Recipe, StageForm } from '../api/configuration'
 import type { EditorTools } from './StageEditor'
@@ -158,7 +160,9 @@ export function StageFormEditor({ recipe, index, tools, settings, actions, sql }
   const step = recipe.stages[index]
   const [loaded, setLoaded] = useState<Loaded>()
   const [held, setHeld] = useState<Held>()
-  const [picked, pick] = useState<Tab>()
+  const tabKey = panelKey(scope, 'stage/' + index + '/' + step?.kind)
+  const picked = useWorkspace(state => state.panels[tabKey]?.stageTab)
+  const pick = (stageTab: Tab) => useWorkspace.getState().panel(tabKey, { stageTab })
   const latest = useRef(recipe)
   useEffect(() => { latest.current = recipe })
   // Only what the form is read from. Other stage settings can change while form edits are held.
@@ -206,7 +210,8 @@ export function StageFormEditor({ recipe, index, tools, settings, actions, sql }
   }
   const { result, problem } = loaded?.value ?? {}
   const items = tabs(step.kind, step.parameters?.length ?? 0, !!step.viewId, loaded && !usable)
-  const tab = picked && items.some(i => i.key === picked && !i.disabled) ? picked : loaded && !usable && step.kind !== 'OUTPUT' ? 'sql' : items[0]?.key ?? 'sql'
+  const tab = items.find(i => i.key === picked && !i.disabled)?.key ??
+    (loaded && !usable && step.kind !== 'OUTPUT' ? 'sql' : items[0]?.key ?? 'sql')
   function choose(next: Tab) {
     if (next === 'sql' && usable) void tools.run(async () => {
       await tools.compose()
