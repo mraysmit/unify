@@ -237,17 +237,17 @@ class PackagedWorkbenchIT {
         var last = admin.listGrants(oid, null).getFirst();
         rejected(409, () -> admin.revokeGrant(last.getId(), oid, null));
         var auditor = new DesignResourceApi(api("auditors"));
-        rejected(403, () -> auditor.catalogue(nid, oid, null, null, null, 10, null));
+        rejected(403, () -> auditor.catalogue(nid, oid, null, null, null, null, 10, null));
         var grant = admin.addGrant(oid, new GrantInput().role(Role.VIEWER).group("auditors"), nid);
-        assertNotNull(auditor.catalogue(nid, oid, null, null, null, 10, null).getTotal());
+        assertNotNull(auditor.catalogue(nid, oid, null, null, null, null, 10, null).getTotal());
         rejected(403, () -> auditor.registerProvider(nid, oid, reader("Denied")));
         var other = admin.createStructure(oid, structure(Kind.NAMESPACE, "Private"));
-        rejected(403, () -> auditor.catalogue(other.getId(), oid, null, null, null, 10, null));
+        rejected(403, () -> auditor.catalogue(other.getId(), oid, null, null, null, null, 10, null));
         var contexts = new AdministrationResourceApi(api("auditors")).contexts();
         assertTrue(contexts.stream().allMatch(c -> c.getNamespace().getId().equals(nid)));
         rejected(403, () -> new AdministrationResourceApi(api("auditors")).listGrants(oid, null));
         admin.revokeGrant(grant.getId(), oid, nid);
-        rejected(403, () -> auditor.catalogue(nid, oid, null, null, null, 10, null));
+        rejected(403, () -> auditor.catalogue(nid, oid, null, null, null, null, 10, null));
         rejected(409, () -> admin.removeStructure(nid, Kind.NAMESPACE, oid, tag(1)));
         admin.removeStructure(other.getId(), Kind.NAMESPACE, oid, tag(1));
         try (var db = postgres.createConnection(""); var sql = db.createStatement();
@@ -352,6 +352,153 @@ class PackagedWorkbenchIT {
         assertFalse(Files.readString(log).contains(token));
     }
 
+    private void seedCatalogue(UUID nid) throws Exception {
+        try (var db = postgres.createConnection(""); var seed = db.prepareStatement("""
+                with created as (
+                    insert into definition(id,ns,kind,name)
+                    select gen_random_uuid(),?,'READER_PROVIDER','Ledger '||lpad(n::text,4,'0')
+                    from generate_series(1,2500) n returning ns,id,name
+                )
+                insert into definition_version(ns,definition_id,version,envelope,sha256,created_by)
+                select ns,id,1,jsonb_build_object('envelopeVersion',1,'kind','READER_PROVIDER','body',
+                    jsonb_build_object('description',case when name='Ledger 2499' then 'Year end' else 'Monthly' end,
+                    'connector',case when name<='Ledger 0052' then
+                        (array['H2','SQLITE','ORACLE','SQLSERVER'])[1 + (right(name,4)::int - 1) % 4]
+                        when name='Ledger 2499' then 'HTTP_JSON' else 'CSV' end,
+                    'category',case when name<='Ledger 0052' then 'Accounts' else 'Files' end)),
+                    repeat('a',64),'fixture' from created
+                """)) {
+            seed.setObject(1,nid);
+            assertEquals(2500,seed.executeUpdate());
+        }
+    }
+
+    @Test @Order(39) void catalogueConnectorSmoke() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"Provider filters")).getId();
+        seedCatalogue(nid);
+        var design = new DesignResourceApi(api("administrators"));
+        design.registerProvider(nid,oid,reader("Ledger export").kind("WRITER_PROVIDER").connector("H2"));
+        var url = "/api/v1/orgs/" + org + "/namespaces/" + nid + "/catalogue?";
+        var token = provider.jwt("unify",true,120);
+        var query = url + "connector=JDBC&kind=READER_PROVIDER&q=LeDgEr&limit=5";
+        var generated = design.catalogue(nid,oid,null,"JDBC",null,"READER_PROVIDER",5,"LeDgEr");
+        assertEquals(52L,generated.getTotal());
+        assertEquals(Map.of("Accounts",52L),generated.getCategoryTotals());
+        var first = json.readTree(get(query,token).body());
+        assertEquals(52,first.path("total").asInt());
+        assertEquals(52,first.path("categoryTotals").path("Accounts").asInt());
+        assertEquals(5,first.path("entries").size());
+        assertEquals("Ledger 0001",first.path("entries").get(0).path("name").asString());
+        design.registerProvider(nid,oid,reader("Ledger 0000").category("Accounts").connector("H2"));
+        var next = json.readTree(get(query + "&cursor=" + first.path("next").asString(),token).body());
+        assertEquals("Ledger 0006",next.path("entries").get(0).path("name").asString());
+        assertEquals(53,next.path("total").asInt());
+        assertEquals(13,json.readTree(get(url+"connector=ORACLE",token).body()).path("total").asInt());
+        assertEquals(1,json.readTree(get(url+"connector=HTTP_JSON&q=YEAR",token).body()).path("total").asInt());
+        assertEquals(1,json.readTree(get(url+"connector=JDBC&category=Files",token).body()).path("total").asInt());
+        assertEquals(0,json.readTree(get(url+"connector=CSV&kind=WRITER_PROVIDER",token).body()).path("total").asInt());
+        var added = design.registerProvider(nid,oid,reader("Quarterly").connector("JSON"));
+        assertEquals(Map.of("Files",1L),design.catalogue(nid,oid,null,"JSON",null,null,50,"").getCategoryTotals());
+        design.reviseProvider(added.getId(),nid,oid,reader("Quarterly").connector("XML").category("Reports"),tag(1));
+        assertEquals(0,design.catalogue(nid,oid,null,"JSON",null,null,50,"").getTotal());
+        var revised = design.catalogue(nid,oid,null,"XML",null,null,50,"");
+        assertEquals(Map.of("Reports",1L),revised.getCategoryTotals());
+        assertEquals(2,revised.getEntries().getFirst().getVersion());
+        problem(url+"connector=INVALID",token,422);
+        problem(url+"connector=CSV",provider.jwt("unify",false,120),403);
+    }
+
+    @Test @Order(40) void browserFiltersCatalogueByConnector() throws Exception {
+        var oid = new AdministrationResourceApi(api("administrators")).createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"Catalogue checks").adminGroup("catalogue-admin")).getId();
+        var admin = new AdministrationResourceApi(api("catalogue-admin"));
+        var first = admin.contexts().getFirst();
+        var home = first.getNamespace().getId();
+        seedCatalogue(home);
+        var other = admin.createStructure(oid,structure(Kind.NAMESPACE,"Reserve")).getId();
+        var work = admin.createStructure(oid,structure(Kind.WORKSPACE,"Review")).getId();
+        var design = new DesignResourceApi(api("catalogue-admin"));
+        design.registerProvider(home,oid,reader("Ledger export").kind("WRITER_PROVIDER").connector("H2"));
+        design.registerProvider(other,oid,reader("Reserve reader").connector("XML"));
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"catalogue-admin");
+                visit(page,"Catalogue");
+                page.getByText("2501 matching entries").waitFor();
+                var connector = page.getByRole(AriaRole.COMBOBOX,new Page.GetByRoleOptions().setName("Connector").setExact(true));
+                assertEquals(1,connector.count());
+                var files = page.locator(".category").filter(new Locator.FilterOptions().setHasText("Files"));
+                files.getByText("2449 entries").waitFor();
+                files.getByText("Ledger 0053").waitFor();
+                files.getByRole(AriaRole.BUTTON,new Locator.GetByRoleOptions().setName("Next").setExact(true)).click();
+                files.getByText("Ledger 0103").waitFor();
+                control(page,"Inspect Ledger 0001").waitFor();
+                files.locator("summary").click();
+                var search = page.getByLabel("Find providers or views");
+                search.fill("YEAR END");
+                control(page,"Inspect Ledger 2499").waitFor();
+                search.fill("");
+                files.getByText("2449 entries").waitFor();
+                assertFalse((Boolean) files.evaluate("e => e.open"));
+                files.locator("summary").click();
+                files.getByText("Ledger 0053").waitFor();
+                files.locator("summary").click();
+                connector.selectOption("JDBC");
+                page.getByText("53 matching entries").waitFor();
+                control(page,"Read").click();
+                search.fill("ledger");
+                page.getByText("52 matching entries").waitFor();
+                page.getByText("52 entries").waitFor();
+                page.locator(".cards").getByText("Ledger 0001").waitFor();
+                control(page,"Next").click();
+                control(page,"Inspect Ledger 0051").waitFor();
+                assertEquals(List.of("Ledger 0051","Ledger 0052"),page.locator(".cards h3").allTextContents());
+                control(page,"List").click();
+                page.locator(".categoryList").getByText("Ledger 0051").waitFor();
+                assertEquals(List.of("Ledger 0051","Ledger 0052"),page.locator(".categoryList .linkButton").allTextContents());
+                var scope = page.locator(".scopeSwitch");
+                var menu = page.locator(".scopeMenu");
+                scope.click();
+                menu.getByLabel("Design workspace").selectOption(work.toString());
+                scope.getByText("Review").waitFor();
+                visit(page,"Catalogue");
+                page.getByText("2501 matching entries").waitFor();
+                assertEquals("",connector.inputValue());
+                connector.selectOption("CSV");
+                page.getByText("2447 matching entries").waitFor();
+                scope.click();
+                menu.getByLabel("Namespace").selectOption(other.toString());
+                scope.getByText("Reserve").waitFor();
+                visit(page,"Catalogue");
+                connector.selectOption("XML");
+                control(page,"Inspect Reserve reader").waitFor();
+                scope.click();
+                menu.getByLabel("Namespace").selectOption(home.toString());
+                scope.getByText("default").waitFor();
+                visit(page,"Catalogue");
+                page.getByText("2447 matching entries").waitFor();
+                assertEquals("CSV",connector.inputValue());
+                scope.click();
+                menu.getByLabel("Design workspace").selectOption(first.getWorkspace().getId().toString());
+                scope.getByText("Design").waitFor();
+                visit(page,"Catalogue");
+                page.locator(".categoryList").getByText("Ledger 0051").waitFor();
+                assertEquals("JDBC",connector.inputValue());
+                assertEquals("ledger",search.inputValue());
+                assertEquals("true",control(page,"Read").getAttribute("aria-pressed"));
+                connector.selectOption("HTTP_JSON");
+                control(page,"Inspect Ledger 2499").waitFor();
+                control(page,"Write").click();
+                page.getByText("0 matching entries").waitFor();
+                assertEquals(0,page.locator(".category").count());
+                page.getByText("No entries match",new Page.GetByTextOptions().setExact(false)).waitFor();
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
     @Test @Order(4) void largeCatalogueSearchAndPaging() throws Exception {
         var oid = UUID.fromString(org);
         var admin = new AdministrationResourceApi(api("administrators"));
@@ -371,16 +518,16 @@ class PackagedWorkbenchIT {
             assertEquals(2500, seed.executeUpdate());
         }
         var client = new DesignResourceApi(api("administrators"));
-        var page = client.catalogue(nid, oid, "Files", null, "READER_PROVIDER", 20, "");
+        var page = client.catalogue(nid, oid, "Files", null, null, "READER_PROVIDER", 20, "");
         assertEquals(2500L, page.getTotal());
         assertEquals(20, page.getEntries().size());
-        var next = client.catalogue(nid, oid, "Files", page.getNext(), "READER_PROVIDER", 20, "");
+        var next = client.catalogue(nid, oid, "Files", null, page.getNext(), "READER_PROVIDER", 20, "");
         assertEquals("Reader 0021", next.getEntries().getFirst().getName());
-        var match = client.catalogue(nid, oid, null, null, null, 20, "READER 2499");
+        var match = client.catalogue(nid, oid, null, null, null, null, 20, "READER 2499");
         assertEquals(1L, match.getTotal());
         assertEquals("Reader 2499", match.getEntries().getFirst().getName());
-        rejected(422, () -> client.catalogue(nid, oid, null, "?", null, 20, ""));
-        rejected(422, () -> client.catalogue(nid, oid, null, null, null, 201, ""));
+        rejected(422, () -> client.catalogue(nid, oid, null, null, "?", null, 20, ""));
+        rejected(422, () -> client.catalogue(nid, oid, null, null, null, null, 201, ""));
     }
 
     private Run terminal(RunResourceApi api, UUID id, UUID nid, UUID oid) throws Exception {
@@ -3150,6 +3297,7 @@ class PackagedWorkbenchIT {
                 visit(page,"Catalogue");
                 control(page,"Inspect Positions").waitFor();
                 found.addAll(differences(reference,page, ".page-heading p",".pageHeading p", ".help-tip",".helpTip", ".catalogue-explanation",".explanation", ".filter-chip.active",".choice[aria-pressed=true]",
+                        ".catalogue-filter",".catalogueFilter", "#catalogue-connector",".catalogueFilter select",
                         ".search-field input",".search input", ".catalogue-category",".category", ".catalogue-category summary",".category summary",
                         ".catalogue-category summary strong",".category summary h2", ".provider-card",".cards article", ".provider-card h3",".cards h3",
                         ".type-tile.green",".glyph.READER_PROVIDER", ".badge.blue",".badge.blue", ".badge.outline",".category summary .badge"));
