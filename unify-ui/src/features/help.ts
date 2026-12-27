@@ -18,7 +18,7 @@ export const help = {
   versions: { title: 'Versions', text: 'Lists saved versions. Inspect or compare them, or publish a SQL stage as a view.' },
   save: { title: 'Save version', text: 'Applies your edits, checks the sample again and saves a numbered version that never changes.', note: 'Needs sample records and the Editor, Publisher or Administrator role.' },
   engine: { title: 'Execution engine', text: 'The database engine that runs the SQL stages. It is saved with the pipeline and used for previews and runs.' },
-  preview: { title: 'Preview pipeline', text: 'Runs every stage on your sample records, up to five per input. The result shows its schema, issues and lineage. A progress strip names the stage being run, with Cancel. The destination stays unchanged.' },
+  preview: { title: 'Preview pipeline', text: 'Runs every stage on your sample records, up to the configured limit (100 rows per input by default). The result shows its schema, issues and lineage. A progress strip names the stage being run, with Cancel. The destination stays unchanged.' },
   run: { title: 'Run saved version', text: 'Runs the last saved version against live inputs and writes the destination. Drafts are not run.', note: 'Needs the Operator or Administrator role.' },
   browser: { title: 'Data browser', text: 'Catalogue lists readers and views. The plus button binds a reader as another input. Pipeline data shows the fields and earlier results the pipeline can use.' },
   stage: { title: 'Add stage', text: 'Adds a SQL query, transform, join or validation after the selected stage. If the output is selected, the new stage goes in front of it.' },
