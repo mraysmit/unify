@@ -24,6 +24,11 @@ import java.util.*;
 /** Compile against logical schemas before opening a single source. Only generated SQL reaches JDBC. */
 public final class PortableSql {
     private PortableSql() {}
+    private static final RelDataTypeSystem TYPES = new RelDataTypeSystemImpl() {
+        @Override public RelDataType deriveAvgAggType(RelDataTypeFactory factory, RelDataType argument) {
+            return factory.createTypeWithNullability(factory.createSqlType(SqlTypeName.DOUBLE),true);
+        }
+    };
     private static final SqlParser.Config PARSER = SqlParser.config().withCaseSensitive(true)
             .withUnquotedCasing(Casing.UNCHANGED).withQuotedCasing(Casing.UNCHANGED);
     /** Text generated for people. The stock dialect escapes every character outside ASCII. */
@@ -253,7 +258,7 @@ public final class PortableSql {
                 return builder.build();
             }
         }));
-        var config = Frameworks.newConfigBuilder().defaultSchema(catalog).parserConfig(PARSER)
+        var config = Frameworks.newConfigBuilder().typeSystem(TYPES).defaultSchema(catalog).parserConfig(PARSER)
                 .sqlValidatorConfig(SqlValidator.Config.DEFAULT.withTypeCoercionEnabled(false)
                         .withIdentifierExpansion(true).withDefaultNullCollation(NullCollation.LOW))
                 // A long IN list stays a condition. Calcite otherwise joins it to a table of values.
@@ -264,6 +269,20 @@ public final class PortableSql {
                 throw new IllegalArgumentException("Only queries are permitted");
             int[] count = {0};
             var typed = parsed.accept(new SqlShuttle() {
+                @Override public SqlNode visit(SqlDataTypeSpec type) {
+                    if (!type.getTypeName().isSimple()) throw new QueryProblem("Use an unqualified portable CAST type");
+                    var alias = switch (type.getTypeName().getSimple().toUpperCase(Locale.ROOT)) {
+                        case "INT32", "INT" -> SqlTypeName.INTEGER;
+                        case "REAL" -> SqlTypeName.DOUBLE;
+                        case "TEXT", "STRING" -> SqlTypeName.VARCHAR;
+                        case "BOOL" -> SqlTypeName.BOOLEAN;
+                        case "LOCAL_DATETIME" -> SqlTypeName.TIMESTAMP;
+                        default -> null;
+                    };
+                    if (alias == null) return type;
+                    var pos = type.getParserPosition();
+                    return new SqlDataTypeSpec(new SqlBasicTypeNameSpec(alias,pos),pos);
+                }
                 @Override public SqlNode visit(SqlDynamicParam param) {
                     if (param.getIndex() >= parameters.size()) throw new QueryProblem("Add a typed parameter for each ? in the SQL");
                     count[0]++;
@@ -283,10 +302,13 @@ public final class PortableSql {
                 @Override public SqlNode visit(SqlCall call) {
                     if (call instanceof SqlOrderBy sort) order(sort.orderList);
                     if (call instanceof SqlSelect select) order(select.getOrderList());
+                    if (call instanceof SqlBasicCall function && function.getOperator().getName().equalsIgnoreCase("LENGTH"))
+                        function.setOperator(SqlStdOperatorTable.CHAR_LENGTH);
                     if (call.getKind() == SqlKind.DIVIDE) {
+                        // Promote only numeric arguments. A CAST here would also accept unconverted text.
                         var pos = call.getParserPosition();
-                        var type = new SqlDataTypeSpec(new SqlBasicTypeNameSpec(SqlTypeName.DOUBLE, pos), pos);
-                        call.setOperand(0, SqlStdOperatorTable.CAST.createCall(pos, call.operand(0), type));
+                        call.setOperand(0, SqlStdOperatorTable.MULTIPLY.createCall(pos,
+                                SqlLiteral.createApproxNumeric("1E0",pos), call.operand(0)));
                     }
                     if (call.getKind() == SqlKind.UNION && !((SqlSetOperator) call.getOperator()).isAll())
                         throw new IllegalArgumentException("Only UNION ALL is portable");
