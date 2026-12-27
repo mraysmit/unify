@@ -144,6 +144,12 @@ public final class EngineSelector {
         String engine;
         String useCase;
         SelectionProfile.RecordRange range = null;
+        UseCase matched = profile.match(request.shape(), state, budgetClass, total.records());
+        if (matched.engine() == null) {
+            throw new SelectionException("Profile " + profile.id() + " " + profile.version() + " use case " + matched.id()
+                    + " (" + request.shape() + ", " + state + ", " + budgetClass + ", " + total.records()
+                    + " records) is unsupported at this budget: neither engine stayed within it in testing");
+        }
         if (installed.size() == 1) {
             engine = installed.keySet().iterator().next();
             useCase = EngineSelection.ONLY_INSTALLED;
@@ -155,12 +161,6 @@ public final class EngineSelector {
             engine = SelectionInputs.DUCKDB;
             useCase = EngineSelection.EXCEEDS_SQLITE_BUDGET;
         } else {
-            UseCase matched = profile.match(request.shape(), state, budgetClass, total.records());
-            if (matched.engine() == null) {
-                throw new SelectionException("Profile " + profile.id() + " " + profile.version() + " use case " + matched.id()
-                        + " (" + request.shape() + ", " + state + ", " + budgetClass + ", " + total.records()
-                        + " records) is unsupported at this budget: neither engine stayed within it in testing");
-            }
             engine = matched.engine();
             useCase = matched.id();
             range = matched.records();
