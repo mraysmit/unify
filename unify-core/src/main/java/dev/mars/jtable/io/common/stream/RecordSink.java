@@ -35,6 +35,9 @@ public interface RecordSink extends AutoCloseable {
     /** Writes one batch. Its schema must equal the schema the sink was opened for. */
     void write(RecordBatch batch) throws IOException;
 
+    /** Finish any fallible staging work before the host records its publication intent. */
+    default void prepare() throws IOException {}
+
     /** Publishes everything written. After this the sink accepts no more batches. */
     void complete() throws IOException;
 
