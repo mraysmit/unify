@@ -13,6 +13,7 @@ import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
 
@@ -45,11 +46,14 @@ public class DesignResource {
     @APIResponse(responseCode = "200", description = "catalogue",
             content = @Content(schema = @Schema(implementation = Page.class)))
     public Response catalogue(@QueryParam("q") @DefaultValue("") String text,
+            @Parameter(
+                    description = "CSV, JSON, XML, HTTP_JSON, H2, SQLITE, ORACLE, SQLSERVER or JDBC for all four database connectors")
+            @QueryParam("connector") @DefaultValue("") String connector,
             @QueryParam("kind") @DefaultValue("") String kind,
             @QueryParam("category") @DefaultValue("") String category,
             @QueryParam("cursor") String cursor,
             @QueryParam("limit") @DefaultValue("50") int limit) {
-        return Responses.send(caller.get().designs().list(scope(null), true, text, kind, category, cursor, limit));
+        return Responses.send(caller.get().designs().list(scope(null), true, text, kind, category, connector, cursor, limit));
     }
 
     @GET @Path("definitions")
