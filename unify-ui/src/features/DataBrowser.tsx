@@ -26,7 +26,7 @@ export function DataBrowser({ recipe, selected, blocked, bind, inspect, select, 
   const { panels, panel } = useWorkspace()
   const width = panels[key]?.width ?? narrow
   const [tab, setTab] = useState<'catalogue' | 'data'>('catalogue')
-  const entries = useEntries(source, 'catalogue')
+  const entries = useEntries(source, 'browser')
   const { data, collapsed } = entries
   const start = useRef<{ x: number, width: number } | undefined>(undefined)
   const resize = (value: number) => panel(key, { width: Math.round(Math.min(most, Math.max(least, value))) })
