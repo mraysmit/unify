@@ -1,6 +1,6 @@
 import { Button } from 'antd'
 import { CopyOutlined, DeleteOutlined, InfoCircleOutlined } from './icons'
-import { formats, recipe, type Design, type Draft, type Inspection, type Recipe } from '../api/configuration'
+import { csvEncodings, formats, recipe, type Design, type Draft, type Inspection, type Recipe } from '../api/configuration'
 import { connectorFor, formatLabel } from './Connections'
 import { EditorPage } from './Controls'
 import type { EditorTools } from './StageEditor'
@@ -41,7 +41,7 @@ export function exampleRecipe(id: string, version: number, format = 'CSV'): Reci
 }
 
 /** Request settings for the open pipeline. An empty result bound follows the input bound. */
-export const defaultPreviewRows = { input: '5', result: '' }
+export const defaultPreviewRows = { input: '100', result: '' }
 
 export function previewLimits(rows: typeof defaultPreviewRows) {
   const limit = Number(rows.input)
@@ -66,9 +66,20 @@ interface Props {
   discard?: () => void
 }
 
+export function CsvEncoding({ name, value, change, busy }: {
+  name: string, value?: string | null, change: (value: typeof csvEncodings[number]) => void, busy: boolean
+}) {
+  return <label>CSV encoding for {name}
+    <select value={value ?? 'UTF-8'} disabled={busy} onChange={e => {
+      const next = csvEncodings.find(option => option === e.target.value)
+      if (next) change(next)
+    }}>{csvEncodings.map(option => <option key={option}>{option}</option>)}</select>
+  </label>
+}
+
 /** The output format of a typed pipeline. A connection is kept only while its type still suits the format. */
 export function OutputFormat({ recipe: valid, busy, update }: { recipe: Recipe, busy: boolean, update: (value: Recipe) => void }) {
-  return <label>Output format
+  return <><label>Output format
     <select value={valid.output?.format ?? 'CSV'} disabled={busy} onChange={e => {
       const format = formats.find(f => f === e.target.value)
       if (format) update({ ...valid, output: { format }, outputConnection:
@@ -77,6 +88,9 @@ export function OutputFormat({ recipe: valid, busy, update }: { recipe: Recipe, 
       {formats.filter(f => f !== 'HTTP_JSON').map(f => <option key={f} value={f}>{formatLabel(f)}</option>)}
     </select>
   </label>
+    {(valid.output?.format ?? 'CSV') === 'CSV' && <CsvEncoding name="output" busy={busy} value={valid.output?.encoding}
+      change={encoding => update({ ...valid, output: { ...valid.output, format: 'CSV', encoding } })} />}
+  </>
 }
 
 /** The whole pipeline on one page: its name, how its stages connect, and the definition as text. */
