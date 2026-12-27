@@ -50,9 +50,13 @@ public final class CsvRecordSource implements RecordSource {
     private TableSchema schema;
     private final CsvFormat format;
     private dev.mars.jtable.io.common.stream.Connector selection;
-    private int physical, skipped;
+    private int physical, skipped, delivered;
+    private int[] recordNumbers;
     @Override public int skipped() { return skipped; }
-    @Override public int position() { return selection == null ? 0 : physical - selection.header(); }
+    @Override public int position() { return delivered; }
+    @Override public int recordNumber(RecordBatch batch, int index) {
+        return recordNumbers == null ? RecordSource.super.recordNumber(batch,index) : recordNumbers[index];
+    }
 
     private int columnLimit = Integer.MAX_VALUE;
     private final Reader reader;
@@ -99,6 +103,7 @@ public final class CsvRecordSource implements RecordSource {
     public CsvRecordSource(Reader input, CsvFormat format, int columnLimit,
                            dev.mars.jtable.io.common.stream.Connector options, TableSchema positional) throws IOException {
         this.selection = options;
+        recordNumbers = new int[format.batchSize()];
         this.format = format;
         this.columnLimit = columnLimit;
         reader = input;
@@ -197,6 +202,12 @@ public final class CsvRecordSource implements RecordSource {
                     if (Boolean.TRUE.equals(selection.skipBlank())) { skipped++; continue; }
                     throw new IOException("Line " + recordLine + ": blank record");
                 }
+            }
+            if (selection != null) {
+                delivered = physical - selection.header();
+                // A configured range uses physical positions including preamble and header.
+                recordNumbers[builder.rowCount()] = selection.first() != null || selection.last() != null
+                        || selection.header() > 1 ? physical : delivered;
             }
             builder.add(convert());
         }
