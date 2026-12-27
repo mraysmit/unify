@@ -16,13 +16,15 @@ Switching between **Cards** and **List** keeps your current pages. During the sa
 
 ## Production desktop shortcuts
 
-After signing in, use **Ctrl+K** to find a page, definition, reader or binding. **Escape** closes a menu, window or lesson. The arrow keys move between tabs. A line under the header lists what your role cannot do and who can. The information buttons explain nearby controls.
+After signing in, press **Ctrl+K** to search the current namespace. Choose a page to navigate there or a binding or stage to select it in the open draft. Selecting a saved provider, pipeline, view or connection opens its details and keeps your catalogue filters. Choose **More results** to load another page of saved matches.
+
+**Escape** closes search even when the field contains text. It also closes a menu, help popup or dialog. Use the arrow keys to move between tabs. The notice under the header identifies restricted actions and the roles that grant them. **Ctrl+Enter** and **Ctrl+S** require Editor, Publisher or Administrator access. They do nothing while a dialog, help popup or context menu is open.
 
 1. In **Catalogue**, choose **Start pipeline** on a reader and enter a name. In the Workbench, choose **Use typed stages** or adjust the fields of an existing typed pipeline. The plus button in the **Data browser** binds a second reader.
 2. Select a source or stage, then **Add stage**. Edit [its fields and rules](../README.md#production-workbench), or open the **SQL** tab to see and edit the statement. For a join, check the inputs, key pairs and suggested result names. **Review rename** shows changes to dependent SQL before you accept. **Check plan** validates the whole recipe without reading data.
 3. Choose a connection for each source and for the output, or keep **Deployment default**. **New connection for …** opens a full-page editor and returns with the new connection selected. Your unapplied edits are kept. Then enter the file, table, source query or path to use there. See [named connections](../README.md#connectors-and-exchange) for the settings of each type.
 4. In **Sample data**, paste samples, load a file or use the example. **Ctrl+Enter** previews the selected stage. Pending edits are applied first. If they fail a check, they stay in the editor with the reason. **Preview pipeline** runs the final result. A strip shows the current stage while it runs, and **Cancel** stops it. See [Preview results](#preview-results) for what each tab shows.
-5. **Ctrl+S** opens **Save version**, with an optional note. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
+5. **Ctrl+S** opens **Save version**, with an optional note. Choose **Save this version** or press **Enter** in the note field to confirm. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
 6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
 
 ### Manage organisation structure
