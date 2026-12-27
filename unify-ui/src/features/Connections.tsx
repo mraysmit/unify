@@ -11,7 +11,7 @@ type Entry = Page['entries'][number]
 type Direction = 'READ' | 'WRITE'
 /** Where a saved connection returns to. Without a target it only updates the library. */
 export type ConnectionTarget = { binding: number } | 'output'
-export type ConnectionTask = { connector: string, usage: string, existing?: Version, target?: ConnectionTarget }
+export type ConnectionTask = { connector: string, usage: string, existing?: Version, target?: ConnectionTarget, settings?: ConnectionSettings }
 
 const files = ['CSV', 'JSON', 'XML']
 const remoteDatabase = (kind: string) => kind === 'ORACLE' || kind === 'SQLSERVER'
@@ -116,22 +116,26 @@ interface EditorProps {
   run: (work: () => Promise<void>) => Promise<void>
   report: (message: string, failed?: boolean) => void
   task: ConnectionTask
+  back?: string
+  changed?: (settings: ConnectionSettings) => void
   saved: (version: Version) => void
   close: () => void
   /** Whose configuration is being edited. */
   place?: string
 }
 
-export function ConnectionEditor({ client, scope, signal, busy, run, report, task, saved, close, place }: EditorProps) {
+export function ConnectionEditor({ client, scope, signal, busy, run, report, task, back, changed, saved, close, place }: EditorProps) {
   const { existing, target } = task
-  const [value, setValue] = useState<ConnectionSettings>({
+  const [value, setValue] = useState<ConnectionSettings>(task.settings ?? {
     name: existing?.name ?? '', description: existing?.description ?? '',
     endpoint: existing?.endpoint ?? { connector: existing?.connector ?? task.connector, usage: task.usage, location: '' },
   })
   const { endpoint } = value
   function edit(patch: Partial<ConnectionSettings>) {
     report('')
-    setValue({ ...value, ...patch })
+    const next = { ...value, ...patch }
+    setValue(next)
+    changed?.(next)
   }
   const point = (patch: Partial<Endpoint>) => edit({ endpoint: { ...endpoint, ...patch } })
   const milliseconds = (text: string) => text === '' ? undefined : Number(text)
@@ -147,7 +151,7 @@ export function ConnectionEditor({ client, scope, signal, busy, run, report, tas
   const secured = http || remote || endpoint.connector === 'H2'
   const [location, example] = locations[endpoint.connector] ?? ['Location', '']
   return <EditorPage title="Configure connection" about="connection" saveHelp="saveConnection" subtitle={place} busy={busy} save="Save connection" close={close}
-    back={target ? 'Back to Workbench' : 'Back to Connections'}
+    back={back ?? (target ? 'Back to Workbench' : 'Back to Connections')}
     badge={<span className="badge">{existing ? existing.name + ' · v' + existing.version : 'New'}</span>}
     submit={() => run(async () => saved(await client.saveConnection(scope, value, signal, existing)))}>
     <div className="fields">
