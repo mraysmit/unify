@@ -8,7 +8,7 @@ import { types, type Outline, type Page, type Recipe, type Selection } from '../
 import { ConnectionPicker, withConnection, type ConnectionTarget } from './Connections'
 import { Dialog, Tabs } from './Controls'
 import { HelpTip } from './HelpTip'
-import { stageNames } from './Processing'
+import { CsvEncoding, stageNames } from './Processing'
 import { adopt, ReaderVersion } from './Readers'
 import { StageFormEditor } from './StageForm'
 import { ParameterInput, StageParameters } from './StageParameters'
@@ -267,6 +267,9 @@ export function StageEditor({ value, update, tools, busy, strip, footer, results
               <div className="editorBody" role="tabpanel" aria-label={sourceTab === 'input' ? 'Input' : 'Fields'}>
                 {sourceTab === 'input' ? <>
                   {connection({ binding: -index - 1 })}
+                  {(source.source?.format ?? 'CSV') === 'CSV' && <CsvEncoding name={source.alias} busy={busy}
+                    value={source.source?.encoding} change={encoding => update({ ...value, bindings: bindings.map(b =>
+                      b === source ? { ...b, source: { ...b.source, format: 'CSV', encoding } } : b) })} />}
                   <ReaderVersion client={client} scope={scope} signal={signal} run={run} busy={busy} refresh={tools.refresh}
                     key={source.providerId} id={source.providerId} version={source.version}
                     use={(version, format) => update(adopt(value, -index - 1, version, format))} />
