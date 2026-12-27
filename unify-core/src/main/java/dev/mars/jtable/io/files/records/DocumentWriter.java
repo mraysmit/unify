@@ -5,10 +5,9 @@ import dev.mars.jtable.core.schema.*;
 import dev.mars.jtable.io.common.stream.*;
 import javax.xml.stream.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
-/** Prepared previews and staged destinations use the same UTF-8 encoder. */
+/** Prepared previews and staged destinations use the connector's declared encoding. */
 public final class DocumentWriter implements RecordSink {
     private final Connector settings;
     private final TableSchema schema;
@@ -28,17 +27,23 @@ public final class DocumentWriter implements RecordSink {
                 && (!replace || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS))) throw new IOException("Destination exists");
         Path temp = Files.createTempFile(target.getParent(), ".unify-", ".partial");
         try {
-            var out = Files.newBufferedWriter(temp, StandardCharsets.UTF_8);
+            var out = Files.newBufferedWriter(temp, settings.charset());
             RecordSink encoder;
             try { encoder = render(out, schema, settings); }
             catch (Exception e) { out.close(); throw e; }
             return new RecordSink() {
-                private boolean published;
+                private boolean prepared, published;
                 public void write(RecordBatch batch) throws IOException { encoder.write(batch); }
+                public void prepare() throws IOException {
+                    if (!prepared) {
+                        encoder.complete();
+                        out.close();
+                        prepared = true;
+                    }
+                }
                 public void complete() throws IOException {
                     if (published) throw new IOException("Already published");
-                    encoder.complete();
-                    out.close();
+                    prepare();
                     if (replace) Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     else Files.createLink(target, temp);
                     published = true;
