@@ -100,11 +100,11 @@ final class Renderer {
             }
             case Project project -> {
                 String input = render(project.getInput());
-                yield "SELECT " + list(n, i -> expr(project.getProjects().get(i), Renderer::col) + " AS " + col(i))
+                yield "SELECT " + list(n, i -> expression(project,project.getProjects().get(i)) + " AS " + col(i))
                         + ",o" + trace("w") + " FROM (" + input + ") p";
             }
             case Filter filter -> "SELECT * FROM (" + render(filter.getInput()) + ") f WHERE "
-                    + expr(filter.getCondition(), Renderer::col);
+                    + expression(filter,filter.getCondition());
             case Sort sort -> {
                 var keys = new ArrayList<String>();
                 for (var key : sort.getCollation().getFieldCollations()) {
@@ -206,6 +206,35 @@ final class Renderer {
 
     private boolean duck() { return engine != null && engine.name().equals("duckdb"); }
 
+    private String expression(RelNode node, RexNode value) {
+        // Calcite can fold IN and BETWEEN into a single search argument.
+        return expr(RexUtil.expandSearch(node.getCluster().getRexBuilder(), null, value),Renderer::col);
+    }
+
+    private String checked(String sql, RexCall call) {
+        if (sql.length() > 65536) throw unsupported();
+        var type = PortableSql.logical(call.getType());
+        if (type == LogicalType.INT32 && !duck()) return "unify_INT32(" + sql + ")";
+        if (type != LogicalType.DOUBLE) return sql;
+        if (!duck()) return "unify_finite(" + sql + ")";
+        return "(CASE WHEN NOT isfinite(" + sql + ") THEN error('non-finite result') ELSE " + sql + " END)";
+    }
+
+    private String fromText(String x, LogicalType target) {
+        if (!duck()) return "unify_" + target.name() + "(" + x + ")";
+        String pattern = switch (target) {
+            case INT32 -> "[+-]?[0-9]+";
+            case DOUBLE -> "[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?";
+            case BOOLEAN -> "(?i:true|false)";
+            case DATE -> "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+            case TIME -> "[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?";
+            case LOCAL_DATETIME -> "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?";
+            default -> throw unsupported();
+        };
+        return "(CASE WHEN " + x + " IS NULL THEN NULL WHEN regexp_full_match(" + x + ",'" + pattern
+                + "') THEN CAST(" + x + " AS " + PortableSql.sqlType(target).name() + ") ELSE error('invalid cast') END)";
+    }
+
     private String expr(RexNode value, IntFunction<String> ref) {
         if (value instanceof RexInputRef field) return ref.apply(field.getIndex());
         if (value instanceof RexDynamicParam param)
@@ -236,6 +265,10 @@ final class Renderer {
             case IS_NOT_NULL -> "(" + x + " IS NOT NULL)";
             case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_OR_EQUAL, GREATER_THAN, GREATER_THAN_OR_EQUAL,
                     PLUS, MINUS, TIMES -> {
+                var left = PortableSql.logical(call.operands.getFirst().getType());
+                var right = PortableSql.logical(call.operands.getLast().getType());
+                if (left != right && !(Set.of(LogicalType.INT32,LogicalType.DOUBLE).containsAll(List.of(left,right))))
+                    throw new PortableSql.QueryProblem("Use an explicit conversion for incompatible operands");
                 String op = switch (call.getKind()) {
                     case EQUALS -> "=";
                     case NOT_EQUALS -> "<>";
@@ -247,15 +280,20 @@ final class Renderer {
                     case MINUS -> "-";
                     default -> "*";
                 };
-                yield "(" + x + op + y + ")";
+                String sql = "(" + x + op + y + ")";
+                yield switch (call.getKind()) {
+                    case PLUS, MINUS, TIMES -> checked(sql,call);
+                    default -> sql;
+                };
             }
-            case MINUS_PREFIX -> "(-" + x + ")";
-            case DIVIDE -> "(CASE WHEN " + y + "=0 THEN "
+            case MINUS_PREFIX -> checked("(-" + x + ")",call);
+            case DIVIDE -> checked("(CASE WHEN " + y + "=0 THEN "
                     + (duck() ? "error('division by zero')" : "abs(-9223372036854775808)")
-                    + " ELSE CAST(" + x + " AS DOUBLE)/" + y + " END)";
+                    + " ELSE CAST(" + x + " AS DOUBLE)/" + y + " END)",call);
             case CAST -> {
                 var source = PortableSql.logical(call.operands.getFirst().getType());
                 var target = PortableSql.logical(call.getType());
+                if (source == LogicalType.STRING && target != source) yield checked(fromText(x,target),call);
                 if (source != target && !(source == LogicalType.INT32 && target == LogicalType.DOUBLE)) throw unsupported();
                 // SQLite stores temporal values as text. Its CAST to DATE or TIME keeps only a leading number.
                 boolean temporal = target == LogicalType.DATE || target == LogicalType.TIME || target == LogicalType.LOCAL_DATETIME;
@@ -269,6 +307,8 @@ final class Renderer {
             }
             default -> switch (call.getOperator().getName().toUpperCase(Locale.ROOT)) {
                 case "COALESCE" -> "COALESCE(" + String.join(",", args) + ")";
+                case "||" -> "(" + x + "||" + y + ")";
+                case "ABS" -> checked("ABS(" + x + ")",call);
                 case "CHAR_LENGTH", "CHARACTER_LENGTH" -> "LENGTH(" + x + ")";
                 case "LOWER", "UPPER" -> {
                     String lo = "abcdefghijklmnopqrstuvwxyz", hi = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
