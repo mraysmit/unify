@@ -13,6 +13,8 @@ export interface Panels {
   width?: number
   search?: string
   filter?: string
+  connector?: string
+  categoryPages?: Record<string, string[]>
   collapsed?: string[]
   stage?: number
   subject?: string
