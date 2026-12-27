@@ -13,8 +13,8 @@ import { keyOf, selection, useWorkspace } from '../state/workspace'
 import type { Workbench } from '../store/api/workbench'
 import { StructurePage } from './Administration'
 import { BindingSamples } from './BindingSamples'
-import { exampleSample, samplesAfterEdit } from './sampleData'
-import { BundleExchange, utf8 } from './BundleExchange'
+import { exampleSample, readSample, samplesAfterEdit } from './sampleData'
+import { BundleExchange } from './BundleExchange'
 import { CataloguePage, ConnectionsPage, DefinitionsPage, PipelinesPage } from './Catalogue'
 import { chosen, ConnectionEditor, connectorFor, withConnection, type ConnectionTarget, type ConnectionTask } from './Connections'
 import { Dialog, PageHeading } from './Controls'
@@ -367,8 +367,9 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
 
   function reloadBinding(alias: string, input: File | string, merge: (value: string) => string) {
     void run(async () => {
-      const text = typeof input === 'string' ? input : await utf8(input, 262144)
+      const text = typeof input === 'string' ? input : await readSample(input, typed?.bindings.find(b => b.alias === alias))
         .catch(() => { throw new RequestFailure(0, 'Check the file encoding and 256 KiB size limit.') })
+      if (!text) throw new RequestFailure(0, 'Load a file or paste records for this range.')
       const combined = merge(text)
       if (new TextEncoder().encode(combined).length > 262144)
         throw new RequestFailure(0, 'The combined sample exceeds 256 KiB.')
@@ -452,7 +453,8 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
       let text = sample
       try {
         if (file) {
-          text = await utf8(file, 262144).catch(() => { throw new RequestFailure(0, 'Check the file encoding and 256 KiB size limit.') })
+          text = await readSample(file, typed?.bindings.length === 1 ? typed.bindings[0] : undefined)
+            .catch(() => { throw new RequestFailure(0, 'Check the file encoding and 256 KiB size limit.') })
         }
         const draft = await settle()
         const parameters = await designInputs(draft, 'Preview')
@@ -607,7 +609,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
     {typed && typed.bindings.length > 1 && <BindingSamples recipe={typed} text={sample} disabled={busy}
       change={editSample} reload={reloadBinding} />}
     <label>{typed?.bindings[0]?.source?.format ?? 'CSV'} sample
-      <textarea className="mono" rows={6} spellCheck={false} disabled={busy} value={sample} placeholder="Paste a UTF-8 sample"
+      <textarea className="mono" rows={6} spellCheck={false} disabled={busy} value={sample} placeholder="Paste sample records"
         onChange={e => editSample(e.target.value)} /></label>
     <p className="hint">Up to 256 KiB. {limits && <>Preview reads up to {limits.limit} rows per input and shows up to {limits.resultLimit} rows. </>}Supply CSV for database samples and JSON for HTTP.
       For multiple inputs, use a JSON object with one string per alias.</p>
@@ -618,7 +620,11 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched }: Sco
         if (file) previewInput(file)
       }} /></label>
       {(typed?.bindings.length ?? 1) === 1 &&
-        <Button disabled={busy} onClick={() => editSample(exampleSample(typed?.bindings[0]))}>Use example sample</Button>}
+        <Button disabled={busy} onClick={() => {
+          const example = exampleSample(typed?.bindings[0])
+          if (example) editSample(example)
+          else setFailure('Load a file or paste records for this range.')
+        }}>Use example sample</Button>}
     </div>
   </>
   const checkPlan = () => run(async () => {
