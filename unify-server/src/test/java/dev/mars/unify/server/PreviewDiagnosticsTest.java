@@ -147,7 +147,7 @@ class PreviewDiagnosticsTest {
                 checked++;
             }
         }
-        assertEquals(30, checked);
+        assertEquals(70, checked);
     }
 
     @ParameterizedTest @ValueSource(strings = {"sqlite", "duckdb"})
@@ -166,11 +166,11 @@ class PreviewDiagnosticsTest {
 
         var plan = recipe(engine, joined("inner"), report("select * from Enriched", "Enriched"));
         String five = "isin,ccy\nX1,USD\nX2,EUR\nX3,GBP\nX4,CAD\nX5,CHF\n";
-        var exact = done(pipeline.preview(samples(HOLDINGS, five), plan));
+        var exact = done(pipeline.preview(samples(HOLDINGS, five), plan, null, null, 5));
         assertFalse(exact.limitReached());
         assertFalse(exact.sources().getLast().capped());
         for (var next : List.of("X9,JPY\n", "malformed\n")) {
-            var capped = done(pipeline.preview(samples(HOLDINGS, five + next), plan));
+            var capped = done(pipeline.preview(samples(HOLDINGS, five + next), plan, null, null, 5));
             assertEquals(List.of(false, true), capped.sources().stream().map(SourceSample::capped).toList());
             assertTrue(capped.limitReached());
             assertTrue(capped.issues().getFirst().message().endsWith("because the preview read only part of Instruments."), capped.issues().toString());
