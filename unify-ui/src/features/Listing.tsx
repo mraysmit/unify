@@ -19,14 +19,19 @@ export function useEntries({ workbench, scope, refresh }: Source, page: string, 
   const state = useWorkspace(all => all.panels[key])
   const q = state?.search ?? ''
   const kind = fixed ?? state?.filter ?? ''
+  const connector = state?.connector ?? ''
+  const categoryPages = state?.categoryPages ?? {}
   const [history, setHistory] = useState<string[]>([])
   // A change of refresh asks again after something was saved.
-  const request = { ...scope, catalogue: page === 'catalogue', q, kind, cursor: history.at(-1) ?? '', category: '', refresh }
+  const request = { ...scope, catalogue: page === 'catalogue' || page === 'browser', q, kind, connector, cursor: history.at(-1) ?? '', category: '', refresh }
   const { currentData, error, refetch } = workbench.api.useListingQuery(request)
   return {
-    q, kind, data: currentData, error, refetch, collapsed: state?.collapsed ?? [],
-    search: (text: string) => { panel(key, { search: text }); setHistory([]) },
-    filter: (value: string) => { panel(key, { filter: value }); setHistory([]) },
+    q, kind, connector, request, data: currentData, error, refetch, collapsed: state?.collapsed ?? [],
+    categoryPages,
+    setPage: (group: string, cursors: string[]) => panel(key, { categoryPages: { ...categoryPages, [group]: cursors } }),
+    setConnector: (value: string) => { panel(key, { connector: value, categoryPages: {} }); setHistory([]) },
+    search: (text: string) => { panel(key, { search: text, categoryPages: {} }); setHistory([]) },
+    filter: (value: string) => { panel(key, { filter: value, categoryPages: {} }); setHistory([]) },
     collapse: (collapsed: string[]) => panel(key, { collapsed }),
     number: history.length + 1,
     previous: history.length ? () => setHistory(history.slice(0, -1)) : undefined,
