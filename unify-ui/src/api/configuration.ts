@@ -50,7 +50,9 @@ export const databases = ['H2', 'SQLITE', 'ORACLE', 'SQLSERVER'] as const
 export const connectors = ['FILE', ...databases, 'HTTP_JSON'] as const
 export type ConnectionSettings = { name: string, description: string, endpoint: Endpoint }
 export const formats = ['CSV', 'JSON', 'XML', ...databases, 'HTTP_JSON'] as const
+export const csvEncodings = ['UTF-8', 'ISO-8859-1', 'windows-1252', 'UTF-16LE', 'UTF-16BE'] as const
 const connector = z.strictObject({
+  encoding: z.enum(csvEncodings).nullish(),
   format: z.enum(formats), first: z.int().nullish(), last: z.int().nullish(), headerRecord: z.int().nullish(),
   skipBlank: z.boolean().nullish(), delimiter: z.string().nullish(), quote: z.string().nullish(),
   nullToken: z.string().nullish(), separator: z.string().nullish(), member: z.string().nullish(),
@@ -132,7 +134,8 @@ const sample = z.object({
   columns: z.array(z.string()), rows: cells,
   engine: z.string().optional(), lineage: lineage.optional(), stageRows: z.record(z.string(), z.number()).optional(),
   limit: z.number(), limitReached: z.boolean(), csv: z.string().nullish(),
-  format: z.string().optional(), prepared: z.string().nullish(), skipped: z.number().optional(), engineVersion: z.string(),
+  format: z.string().optional(), prepared: z.string().nullish(), preparedBase64: z.string().nullish(),
+  skipped: z.number().optional(), engineVersion: z.string(),
 })
 const preview = z.object({ id: z.uuid(), sample })
 const run = z.object({
