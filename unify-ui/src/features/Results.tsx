@@ -8,9 +8,9 @@ import {
 } from './icons'
 import { originsOf } from './Processing'
 
-export function downloadFile(name: string, content: string, mime: string) {
+export function downloadFile(name: string, content: string | Uint8Array, mime: string) {
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([content], { type: mime + ';charset=utf-8' }))
+  link.href = URL.createObjectURL(new Blob([content], { type: typeof content === 'string' ? mime + ';charset=utf-8' : mime }))
   link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
@@ -126,7 +126,8 @@ function RecordLineage({ sample, origin }: { sample: Sample, origin?: Sample['or
 }
 
 function Download({ sample, disabled }: { sample: Sample, disabled?: boolean }) {
-  const content = sample.prepared ?? sample.csv
+  const content = sample.preparedBase64 == null ? sample.prepared ?? sample.csv
+    : Uint8Array.from(atob(sample.preparedBase64), ch => ch.charCodeAt(0))
   const format = sample.format ?? 'CSV'
   const ext = format.toLowerCase()
   if (content == null) return null
