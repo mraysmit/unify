@@ -28,7 +28,7 @@ public interface ConfigurationStore {
         boolean removable(Structure item);
         void remove(Structure item);
 
-        Page list(UUID ns, boolean catalogue, String search, String kind, String category,
+        Page list(UUID ns, boolean catalogue, String search, String kind, String category, Set<String> connectors,
                   CatalogueQuery.Cursor after, int limit);
         List<Designs.Revision> revisions(UUID ns, UUID id, int before);
         DefinitionSummary summary(UUID ns, UUID id);
