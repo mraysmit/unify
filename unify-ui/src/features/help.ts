@@ -1,7 +1,7 @@
 /** What the information buttons say. Keep each entry to what the control does, then who can use it or what to expect. */
 export const help = {
   workbench: { title: 'Workbench', text: 'Build a pipeline one stage at a time, preview it on sample records, then save a version.',
-    steps: ['Start a pipeline from a reader in Catalogue.', 'Select a stage to edit it.', 'Paste records in Sample data and preview.', 'Save a version. Operators run saved versions.'] },
+    steps: ['Create a connection and register a reader. Bind its input in Catalogue, then choose New pipeline.', 'Select a stage to edit it.', 'Paste records in Sample data and preview.', 'Save a version. Operators run saved versions.'] },
   catalogue: { title: 'Catalogue', text: 'Combine capability, connector and text filters across all categories. JDBC includes H2, SQLite, Oracle and SQL Server. Clear the search to restore collapsed categories.' },
   pipelines: { title: 'Pipelines', text: 'Saved pipelines in this namespace. Drafts you are editing are listed under In this workspace.' },
   connections: { title: 'Connections', text: 'A connection points to a folder, database or web address. Pipelines choose the file, table, source query or path to use there.',
@@ -28,7 +28,8 @@ export const help = {
   layout: { title: 'Cards or List', text: 'Changes how entries are shown. Your choice is remembered in this design workspace.' },
   newReader: { title: 'New reader', text: 'Registers a source format in this namespace.', note: 'Needs the Publisher or Administrator role.' },
   newConnection: { title: 'New connection', text: 'Adds a file folder, database or web address for pipelines to read or write.', note: 'Needs the Editor, Publisher or Administrator role.' },
-  newPipeline: { title: 'New pipeline', text: 'Opens Catalogue. Choose Start pipeline on the reader to use.' },
+  newPipeline: { title: 'New pipeline', text: 'Starts with the input bound in this workspace and an output stage. Choose Bind input on a catalogue reader first.' },
+  binding: { title: 'Bind input', text: 'Choose where the pinned reader gets its data. Enter the file, table or request details. This binding stays in this workspace and namespace until you sign out.' },
   importing: { title: 'Import bundle', text: 'Adds definitions exported from another namespace. You check names before anything is saved.', note: 'Needs the Publisher or Administrator role.' },
   actions: { title: 'Pipeline actions', text: 'View shows saved versions. Open edits the pipeline in the Workbench. Run saved version uses live inputs. Export bundle downloads the pipeline and what it depends on.' },
   validate: { title: 'Validate settings', text: 'Checks required fields and syntax without contacting the endpoint.' },
