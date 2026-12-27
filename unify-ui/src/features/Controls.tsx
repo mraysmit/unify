@@ -23,7 +23,10 @@ export function Dialog({ title, subtitle, open, wide, palette, close, children, 
     if (!open && dialog.current?.open) dialog.current.close()
   }, [open])
   return <dialog ref={dialog} aria-labelledby={palette ? undefined : id} aria-label={palette ? title : undefined}
-    className={palette ? 'palette' : wide ? 'wide' : undefined} onClose={() => { if (open) close() }}>
+    className={palette ? 'palette' : wide ? 'wide' : undefined} onClose={event => {
+      // Native close events are queued. The same element may already be open again.
+      if (open && !event.currentTarget.open) close()
+    }}>
     {open && <>
       {!palette && <div className="dialogHead"><div><h2 id={id}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
         <button type="button" className="iconButton" aria-label="Close" onClick={close}><CloseOutlined /></button></div>}
