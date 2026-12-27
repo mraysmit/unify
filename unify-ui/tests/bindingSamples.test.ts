@@ -1,6 +1,14 @@
 import { expect, test } from 'vitest'
 import type { Recipe } from '../src/api/configuration'
-import { exampleSample, samplesAfterEdit } from '../src/features/sampleData'
+import { decodeSample, exampleSample, samplesAfterEdit } from '../src/features/sampleData'
+
+test('file samples obey the binding encoding and reject invalid byte sequences', () => {
+  expect(decodeSample(new Uint8Array([0x80,0xe9]), 'ISO-8859-1')).toBe('\u0080é')
+  expect(decodeSample(new Uint8Array([0x80,0xe9]), 'windows-1252')).toBe('€é')
+  expect(decodeSample(new Uint8Array([0,0x41]), 'UTF-16BE')).toBe('A')
+  expect(() => decodeSample(new Uint8Array([0xe9]))).toThrow()
+  expect(() => decodeSample(new Uint8Array([0x41]), 'UTF-16LE')).toThrow()
+})
 
 type Binding = Recipe['bindings'][number]
 const binding: Binding = {
@@ -21,6 +29,16 @@ test('example samples follow the binding fields and offline formats', () => {
   expect(exampleSample({ ...binding, source: { format: 'CSV', delimiter: ';', headerRecord: 2 } }))
     .toBe('\nsymbol;units\nNorth;1\nSouth;2\n')
   expect(exampleSample()).toBe('id,name\n001,North\n002,South\n')
+})
+
+test('examples honour positional CSV and supply enough records for each range', () => {
+  expect(exampleSample({ ...binding, source: { format: 'CSV', headerRecord: 0 } })).toBe('North,1\nSouth,2\n')
+  expect(exampleSample({ ...binding, source: { format: 'CSV', headerRecord: 2, first: 5, last: 6 } })
+    .trimEnd().split('\n')).toHaveLength(6)
+  expect(exampleSample({ ...binding, source: { format: 'SQLITE', first: 4, last: 5 } })
+    .trimEnd().split('\n')).toHaveLength(6)
+  expect(JSON.parse(exampleSample({ ...binding, source: { format: 'HTTP_JSON', last: 4 } }))).toHaveLength(4)
+  expect(exampleSample({ ...binding, source: { format: 'XML', first: 4 } }).match(/<row>/g)?.length).toBeGreaterThanOrEqual(4)
 })
 
 test('connection and parameter edits invalidate only the sample that was bound to those values', () => {
