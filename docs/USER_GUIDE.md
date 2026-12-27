@@ -14,6 +14,16 @@ Each category shows its total and pages of up to 50 entries. **Next** and **Prev
 
 Switching between **Cards** and **List** keeps your current pages. During the same session, returning to a workspace and namespace restores its filters, search, pages and collapsed categories. The Workbench data browser has its own search.
 
+## Build a first pipeline
+
+1. In the empty **Workbench**, choose **New connection**. For a CSV file, name the connection and enter its base directory inside the namespace’s data directory. Save the connection.
+2. Choose **New reader**, name the CSV reader and choose **Create reader**. A Publisher or Administrator can register a reader. An Editor can use an existing one.
+3. In **Catalogue**, choose **Bind input** on the reader. Select the saved connection for **SourceRows**, enter the file name relative to the base directory and confirm with **Bind input**. Registration alone leaves **New pipeline** disabled.
+4. Choose **New pipeline** in the Workbench or Pipelines. Enter the pipeline name and choose **Apply to draft**. The source and output stages are ready to configure. Check the source fields and output query against your file. The initial example expects `id` and `name` columns.
+5. Paste sample records in **Sample data**, choose **Preview pipeline** and inspect the output. Choose **Save version** to retain the reader and connection versions with the pipeline.
+
+Use the header to change namespace or design workspace. The page stays open unless an unfinished configuration needs to reopen. During this sign-in, each combination keeps its bound input, tab selections, stage, data browser width, searches and catalogue and connection layouts. Switching clears sample records and preview results. Load a new sample before previewing again.
+
 ## Production desktop shortcuts
 
 After signing in, press **Ctrl+K** to search the current namespace. Choose a page to navigate there or a binding or stage to select it in the open draft. Selecting a saved provider, pipeline, view or connection opens its details and keeps your catalogue filters. Choose **More results** to load another page of saved matches.
