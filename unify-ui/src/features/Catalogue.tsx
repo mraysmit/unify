@@ -4,10 +4,10 @@ import {
   PartitionOutlined, PlayCircleOutlined, PlusOutlined, UploadOutlined,
 } from './icons'
 import { useState } from 'react'
-import type { Context, Draft } from '../api/configuration'
+import { cataloguePageSize, type Context, type Draft } from '../api/configuration'
 import { Choices, PageHeading, SearchField } from './Controls'
 import { HelpTip } from './HelpTip'
-import { LayoutSwitch, Outcome, Pager, useEntries, type Entry, type Source } from './Listing'
+import { LayoutSwitch, Outcome, Pager, useEntries, type Entries, type Entry, type Source } from './Listing'
 import { kinds } from './Navigator'
 import { engineName } from './Results'
 import { Status } from './Runs'
@@ -27,17 +27,6 @@ type CatalogueProps = Common & Layout & {
 export function CataloguePage({ context, layout, setLayout, blocked, inspect, start, register, ...source }: CatalogueProps) {
   const entries = useEntries(source, 'catalogue')
   const { data, q, collapsed } = entries
-  const groups = new Map<string, Entry[]>()
-  for (const entry of data?.entries ?? []) {
-    const group = entry.category || 'Other'
-    groups.set(group, [...groups.get(group) ?? [], entry])
-  }
-  const actions = (item: Entry) => <>
-    {start && item.kind === 'READER_PROVIDER' &&
-      <Button type="primary" disabled={blocked} aria-label={'Start pipeline from ' + item.name} onClick={() => start(item)}>Start pipeline</Button>}
-    <Button icon={<EyeOutlined />} disabled={blocked} aria-label={'Inspect ' + item.name} onClick={() => inspect(item)}>Inspect</Button>
-  </>
-  const mode = (item: Entry) => item.kind === 'WRITER_PROVIDER' ? <span className="badge amber">Write</span> : <span className="badge blue">Read</span>
   return <>
     <PageHeading title="Catalogue" about="catalogue" description={'Providers and views owned by namespace ' + context.namespace.name + '.'}>
       {register && <Button type="primary" icon={<PlusOutlined />} disabled={blocked} onClick={register}>New reader</Button>}{register && <HelpTip about="newReader" />}
@@ -48,28 +37,73 @@ export function CataloguePage({ context, layout, setLayout, blocked, inspect, st
       <Choices label="Show" value={entries.kind} change={entries.filter} disabled={blocked}
         items={[['', 'All'], ['READER_PROVIDER', 'Read'], ['WRITER_PROVIDER', 'Write'], ['VIEW', 'Views']]} />
       <LayoutSwitch layout={layout} blocked={blocked} change={setLayout} />
+      <label className="catalogueFilter">Connector
+        <select value={entries.connector} onChange={e => entries.setConnector(e.target.value)} disabled={blocked}>
+          <option value="">All</option><option>CSV</option><option>JSON</option><option>XML</option>
+          <option>JDBC</option><option value="HTTP_JSON">HTTP JSON</option>
+        </select>
+      </label>
       <SearchField label="Find providers or views" value={q} change={entries.search} disabled={blocked} />
     </div>
     {data && <p className="hint" role="status">{data.total} matching {data.total === 1 ? 'entry' : 'entries'} in namespace {context.namespace.name}</p>}
-    <Outcome entries={entries} empty="This namespace has no readers yet. Add a connection, then register a reader." />
-    <div className="catalogue">{[...groups].map(([group, items]) => <details key={group} className="card category" open={!!q || !collapsed.includes(group)}>
-      <summary onClick={e => {
-        e.preventDefault()
-        if (!q) entries.collapse(collapsed.includes(group) ? collapsed.filter(s => s !== group) : [...collapsed, group])
-      }}><FolderOutlined /><h2>{group}</h2><span className="badge">{items.length} {items.length === 1 ? 'entry' : 'entries'}</span><DownOutlined /></summary>
+    {data?.total === 0 && (entries.kind || entries.connector || q)
+      ? <p className="notice">No entries match. Change the filters or clear the search.</p>
+      : <Outcome entries={entries} empty="This namespace has no readers yet. Add a connection, then register a reader." />}
+    <div className="catalogue">{Object.entries(data?.categoryTotals ?? {}).map(([group, total]) => {
+      const open = !!q.trim() || !collapsed.includes(group)
+      return <details key={group} className="card category" open={open}>
+        <summary onClick={e => {
+          e.preventDefault()
+          if (!q.trim()) entries.collapse(open ? [...collapsed, group] : collapsed.filter(s => s !== group))
+        }}><FolderOutlined /><h2>{group}</h2><span className="badge">{total} {total === 1 ? 'entry' : 'entries'}</span><DownOutlined /></summary>
+        {open && <Category group={group} total={total} entries={entries} layout={layout}
+          blocked={blocked} inspect={inspect} start={start} workbench={source.workbench} />}
+      </details>
+    })}</div>
+  </>
+}
+
+type CategoryProps = Pick<CatalogueProps, 'workbench' | 'blocked' | 'inspect' | 'layout'> & {
+  group: string, total: number, entries: Entries, start: CatalogueProps['start']
+}
+
+function Category({ group, total, entries, layout, workbench, blocked, inspect, start }: CategoryProps) {
+  const key = 'category/' + group
+  const history = entries.categoryPages[key] ?? []
+  const cursor = history.at(-1) ?? ''
+  // The first response often already contains the entire category or its first page.
+  const initial = entries.data?.entries.filter(entry => (entry.category || 'Other') === group) ?? []
+  const reuse = !cursor && (initial.length === total || initial.length === cataloguePageSize)
+  const page = workbench.api.useListingQuery({ ...entries.request, category: group, cursor }, { skip: reuse })
+  if (!reuse && page.error) return <div className="failure" role="alert">Unable to load {group}. <Button onClick={page.refetch}>Retry</Button></div>
+  const items = reuse ? initial : page.currentData?.entries
+  if (!items) return <p className="hint" role="status">Loading {group}…</p>
+  const next = reuse ? (initial.length < total ? entries.data?.next : null) : page.currentData?.next
+  const offset = history.length * cataloguePageSize
+  const actions = (item: Entry) => <>
+    {start && item.kind === 'READER_PROVIDER' &&
+      <Button type="primary" disabled={blocked} aria-label={'Start pipeline from ' + item.name} onClick={() => start(item)}>Start pipeline</Button>}
+    <Button icon={<EyeOutlined />} disabled={blocked} aria-label={'Inspect ' + item.name} onClick={() => inspect(item)}>Inspect</Button>
+  </>
+  const mode = (item: Entry) => item.kind === 'WRITER_PROVIDER' ? <span className="badge amber">Write</span> : <span className="badge blue">Read</span>
+  return <>
       {layout === 'cards' ? <div className="cards">{items.map(item => <article key={item.id} className="card">
         <div className="cardTop"><span className={'glyph ' + item.kind}>{iconFor(item.kind)}</span><span className="badge">{item.connector ?? 'SQL'}</span></div>
         <h3>{item.name}</h3>
         <p>{item.description || 'No description.'}</p>
         <div className="row"><span className="badge">{kinds[item.kind]}</span>{mode(item)}<span className="badge">v{item.version}</span></div>
         <div className="cardActions">{actions(item)}</div>
-      </article>)}</div> : <div className="categoryList"><div className="tableWrap framed listing"><table>
+      </article>)}</div> : <div className="categoryList"><div className="tableWrap framed listing"><table aria-label={'Catalogue ' + group}>
         <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Connector</th><th scope="col">Version</th><th scope="col">Actions</th></tr></thead>
         <tbody>{items.map(item => <tr key={item.id}><td><button type="button" className="linkButton" disabled={blocked} onClick={() => inspect(item)}>{item.name}</button>
           <small>{item.description}</small></td><td>{kinds[item.kind]}</td><td>{item.connector ?? 'SQL'}</td><td>v{item.version}</td><td><div className="row">{actions(item)}</div></td></tr>)}</tbody>
       </table></div></div>}
-    </details>)}</div>
-    <Pager entries={entries} blocked={blocked} />
+    {(history.length > 0 || next) && <div className="row pager" role="group" aria-label={'Pages for ' + group}>
+      <span>Showing {offset + 1}–{offset + items.length} of {total}</span>
+      <Button disabled={blocked || !history.length} onClick={() => entries.setPage(key, history.slice(0, -1))}>Previous</Button>
+      <span>Page {history.length + 1} of {Math.ceil(total / cataloguePageSize)}</span>
+      <Button disabled={blocked || !next} onClick={() => next && entries.setPage(key, [...history, next])}>Next</Button>
+    </div>}
   </>
 }
 
