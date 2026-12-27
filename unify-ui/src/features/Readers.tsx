@@ -10,33 +10,34 @@ import { exampleRecipe } from './Processing'
 type Entry = Page['entries'][number]
 const categories: Record<string, string> = { HTTP_JSON: 'HTTP', H2: 'Databases', SQLITE: 'Databases', ORACLE: 'Databases', SQLSERVER: 'Databases' }
 
+export type ReaderSettings = { name: string, description: string, category: string, connector: string }
+
 type EditorProps = {
   busy: boolean
   existing?: Entry
-  submit: (input: { name: string, description: string, category: string, connector: string }) => void
+  value: ReaderSettings
+  change: (value: ReaderSettings) => void
+  submit: (input: ReaderSettings) => void
   close: () => void
   place?: string
 }
 
-export function ReaderEditor({ busy, existing, submit, close, place }: EditorProps) {
-  const [name, setName] = useState(existing?.name ?? '')
-  const [connector, setConnector] = useState(existing?.connector ?? 'CSV')
-  const [category, setCategory] = useState(existing?.category ?? '')
-  const [description, setDescription] = useState(existing?.description ?? '')
+export function ReaderEditor({ busy, existing, value, change, submit, close, place }: EditorProps) {
+  const { name, connector, category, description } = value
   return <EditorPage title="Configure reader" about="reader" subtitle={place} busy={busy} close={close} back="Back to Catalogue"
     save={existing ? 'Save reader version' : 'Create reader'}
     badge={<span className="badge">{existing ? existing.name + ' · v' + existing.version : 'New'}</span>}
     submit={() => submit({ name, description, connector, category: category.trim() || categories[connector] || 'Files' })}>
     <div className="fields">
       <label>{existing ? 'Reader name' : 'New reader name'}<input required maxLength={100} disabled={busy || !!existing} value={name}
-        onChange={e => setName(e.target.value)} /></label>
-      <label>Reader format<select disabled={busy} value={connector} onChange={e => setConnector(e.target.value)}>
+        onChange={e => change({ ...value, name: e.target.value })} /></label>
+      <label>Reader format<select disabled={busy} value={connector} onChange={e => change({ ...value, connector: e.target.value })}>
         {formats.map(format => <option key={format} value={format}>{formatLabel(format)}</option>)}
       </select></label>
       <label>Category<input maxLength={100} disabled={busy} value={category} placeholder={categories[connector] ?? 'Files'}
-        onChange={e => setCategory(e.target.value)} /></label>
+        onChange={e => change({ ...value, category: e.target.value })} /></label>
       <label>Reader description<textarea rows={2} maxLength={2000} disabled={busy} value={description}
-        onChange={e => setDescription(e.target.value)} /></label>
+        onChange={e => change({ ...value, description: e.target.value })} /></label>
     </div>
     <p className="notice"><InfoCircleOutlined /><span>A reader names a source and its format. It stores no connection. Choose the connection in each pipeline.
       {existing && ' Pipelines keep v' + existing.version + ' until you choose the new version in the Workbench.'}
