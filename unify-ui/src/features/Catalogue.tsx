@@ -21,10 +21,10 @@ export function iconFor(kind: string) {
 }
 
 type CatalogueProps = Common & Layout & {
-  context: Context, start?: (entry: Entry) => void, register?: () => void
+  context: Context, start?: (entry: Entry) => void, prepare?: (entry: Entry) => void, register?: () => void
 }
 
-export function CataloguePage({ context, layout, setLayout, blocked, inspect, start, register, ...source }: CatalogueProps) {
+export function CataloguePage({ context, layout, setLayout, blocked, inspect, start, prepare, register, ...source }: CatalogueProps) {
   const entries = useEntries(source, 'catalogue')
   const { data, q, collapsed } = entries
   return <>
@@ -57,17 +57,17 @@ export function CataloguePage({ context, layout, setLayout, blocked, inspect, st
           if (!q.trim()) entries.collapse(open ? [...collapsed, group] : collapsed.filter(s => s !== group))
         }}><FolderOutlined /><h2>{group}</h2><span className="badge">{total} {total === 1 ? 'entry' : 'entries'}</span><DownOutlined /></summary>
         {open && <Category group={group} total={total} entries={entries} layout={layout}
-          blocked={blocked} inspect={inspect} start={start} workbench={source.workbench} />}
+          blocked={blocked} inspect={inspect} start={start} prepare={prepare} workbench={source.workbench} />}
       </details>
     })}</div>
   </>
 }
 
-type CategoryProps = Pick<CatalogueProps, 'workbench' | 'blocked' | 'inspect' | 'layout'> & {
+type CategoryProps = Pick<CatalogueProps, 'workbench' | 'blocked' | 'inspect' | 'layout' | 'prepare'> & {
   group: string, total: number, entries: Entries, start: CatalogueProps['start']
 }
 
-function Category({ group, total, entries, layout, workbench, blocked, inspect, start }: CategoryProps) {
+function Category({ group, total, entries, layout, workbench, blocked, inspect, start, prepare }: CategoryProps) {
   const key = 'category/' + group
   const history = entries.categoryPages[key] ?? []
   const cursor = history.at(-1) ?? ''
@@ -81,6 +81,8 @@ function Category({ group, total, entries, layout, workbench, blocked, inspect, 
   const next = reuse ? (initial.length < total ? entries.data?.next : null) : page.currentData?.next
   const offset = history.length * cataloguePageSize
   const actions = (item: Entry) => <>
+    {prepare && item.kind === 'READER_PROVIDER' &&
+      <Button disabled={blocked} aria-label={'Bind input from ' + item.name} onClick={() => prepare(item)}>Bind input</Button>}
     {start && item.kind === 'READER_PROVIDER' &&
       <Button type="primary" disabled={blocked} aria-label={'Start pipeline from ' + item.name} onClick={() => start(item)}>Start pipeline</Button>}
     <Button icon={<EyeOutlined />} disabled={blocked} aria-label={'Inspect ' + item.name} onClick={() => inspect(item)}>Inspect</Button>
@@ -165,14 +167,14 @@ export function DefinitionsPage({ blocked, inspect, ...source }: Common) {
 
 type PipelinesProps = Common & {
   context: Context, active?: string, drafts: Draft[]
-  create?: () => void, open?: (subject: string, configure?: boolean) => void, resume?: (draft: Draft) => void
+  browse?: () => void, create?: () => void, open?: (subject: string, configure?: boolean) => void, resume?: (draft: Draft) => void
   execute?: (entry: Entry) => void, download?: (entry: Entry) => void
   lastRun?: (id: string) => void
   /** The import panel, for people who can publish. */
   exchange?: (close: () => void) => React.ReactNode
 }
 
-export function PipelinesPage({ context, active, drafts, blocked, inspect, create, open, resume, execute, download, exchange, lastRun, ...source }: PipelinesProps) {
+export function PipelinesPage({ context, active, drafts, blocked, inspect, browse, create, open, resume, execute, download, exchange, lastRun, ...source }: PipelinesProps) {
   const entries = useEntries(source, 'pipelines', 'PIPELINE')
   const [importing, setImporting] = useState(false)
   const { data } = entries
@@ -181,12 +183,14 @@ export function PipelinesPage({ context, active, drafts, blocked, inspect, creat
     <PageHeading title="Pipelines" about="pipelines" description={'Saved in namespace ' + context.namespace.name + '.' +
       (current ? ' ' + context.workspace.name + ' has “' + current.design.name + '” open in the Workbench.' : '')}>
       {exchange && <Button icon={<UploadOutlined />} disabled={blocked} aria-expanded={importing} onClick={() => setImporting(!importing)}>Import bundle</Button>}{exchange && <HelpTip about="importing" />}
-      {create && <Button type="primary" icon={<PlusOutlined />} disabled={blocked} onClick={create}>New pipeline</Button>}{create && <HelpTip about="newPipeline" />}
+      {browse && <Button type="primary" icon={<PlusOutlined />} disabled={blocked || !create} onClick={create}>New pipeline</Button>}{browse && <HelpTip about="newPipeline" />}
     </PageHeading>
+    {browse && !create && <div className="notice"><span>Bind a reader in the catalogue before creating a pipeline.</span>
+      <Button disabled={blocked} onClick={browse}>Browse catalogue</Button></div>}
     {importing && exchange?.(() => setImporting(false))}
     <div className="filterBar"><span className="hint" role="status">{data ? data.total + (data.total === 1 ? ' saved pipeline' : ' saved pipelines') : ''}</span>
       <SearchField label="Search pipelines" value={entries.q} change={entries.search} disabled={blocked} /></div>
-    <Outcome entries={entries} empty="No saved pipelines yet. Start one from a reader in the Catalogue." />
+    <Outcome entries={entries} empty="No saved pipelines yet." />
     {!!data?.total && <div className="card tableWrap listing pipelines"><table>
       <thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Flow</th>
         <th scope="col">Engine</th><th scope="col">Last run</th><th scope="col">Actions <HelpTip about="actions" /></th></tr></thead>
