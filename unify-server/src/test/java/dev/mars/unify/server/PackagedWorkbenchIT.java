@@ -975,6 +975,240 @@ class PackagedWorkbenchIT {
         return page;
     }
 
+    private void withWorkspace(String group, java.util.function.Consumer<Page> check) {
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                check.accept(login(browser,group));
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    private static void changeScope(Page page, String field, UUID id, String expected) {
+        var scope = page.locator(".scopeSwitch");
+        scope.click();
+        page.locator(".scopeMenu").getByLabel(field).selectOption(id.toString());
+        scope.getByText(expected).waitFor();
+        assertFalse(page.locator(".scopeMenu").isVisible());
+    }
+
+    @Test @Order(43) void browserBuildsFirstPipeline() throws Exception {
+        var root = new AdministrationResourceApi(api("administrators"));
+        var oid = root.createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"First pipeline").adminGroup("first-author")).getId();
+        var admin = new AdministrationResourceApi(api("first-author"));
+        var context = admin.contexts().getFirst();
+        var ns = context.getNamespace().getId();
+        var other = admin.createStructure(oid,structure(Kind.WORKSPACE,"Review")).getId();
+        Files.createDirectories(storage.resolve(oid.toString()).resolve(ns.toString()).resolve("feeds"));
+        var design = new DesignResourceApi(api("first-author"));
+        withWorkspace("first-author",page -> {
+            visit(page,"Pipelines");
+            var create = control(page,"New pipeline");
+            create.waitFor();
+            assertTrue(create.isDisabled(),"An empty namespace needs a binding first");
+            page.getByText("Bind a reader",new Page.GetByTextOptions().setExact(false)).first().waitFor();
+            visit(page,"Workbench");
+            var guide = page.locator(".card.empty");
+            assertTrue(guide.innerText().contains("input binding"));
+            control(page,"New connection").click();
+            page.getByLabel("Connection name").fill("Inbox");
+            page.getByLabel("Base directory").fill("feeds");
+            control(page,"Save connection").click();
+            control(page,"New reader").click();
+            page.getByLabel("New reader name").fill("Customers");
+            control(page,"Create reader").click();
+            control(page,"Bind input from Customers").waitFor();
+            visit(page,"Pipelines");
+            assertTrue(create.isDisabled(),"Registering a reader must not create an input binding");
+            control(page,"Browse catalogue").click();
+            var bind = control(page,"Bind input from Customers");
+            bind.click();
+            control(page,"Back to Catalogue").click();
+            visit(page,"Pipelines");
+            assertTrue(create.isDisabled(),"Cancelling must leave no partial binding");
+            control(page,"Browse catalogue").click();
+            bind.click();
+            page.getByLabel("Connection for SourceRows").selectOption(new com.microsoft.playwright.options.SelectOption().setLabel("Inbox · v1"));
+            control(page,"Bind input").click();
+            alert(page,"Check the connection for SourceRows").waitFor();
+            page.getByLabel("File name for SourceRows").fill("customers.csv");
+            changeScope(page,"Design workspace",other,"Review");
+            control(page,"Bind input from Customers").waitFor();
+            changeScope(page,"Design workspace",context.getWorkspace().getId(),"Design");
+            assertEquals("customers.csv",page.getByLabel("File name for SourceRows").inputValue());
+            control(page,"Bind input").click();
+            page.getByText("Ready to build a pipeline").waitFor();
+            visit(page,"Pipelines");
+            assertTrue(create.isEnabled());
+            changeScope(page,"Design workspace",other,"Review");
+            create.waitFor();
+            assertTrue(create.isDisabled(),"Bindings belong to one workspace");
+            changeScope(page,"Design workspace",context.getWorkspace().getId(),"Design");
+            create.click();
+            page.getByLabel("Pipeline name").fill("First report");
+            page.getByLabel("Preview rows per input").fill("17");
+            changeScope(page,"Design workspace",other,"Review");
+            page.getByText("Start or open a pipeline").waitFor();
+            visit(page,"Connections");
+            changeScope(page,"Design workspace",context.getWorkspace().getId(),"Design");
+            assertEquals("First report",page.getByLabel("Pipeline name").inputValue());
+            assertEquals("17",page.getByLabel("Preview rows per input").inputValue());
+            control(page,"Apply to draft").click();
+            page.locator(".flow button").first().waitFor();
+            assertEquals(2,page.locator(".flow button").count());
+            assertEquals("customers.csv",page.getByLabel("File name for SourceRows").inputValue());
+            sample(page,CSV);
+            control(page,"Preview pipeline").click();
+            page.getByText("Report · Preview").waitFor();
+            saveVersion(page);
+            page.getByText("Saved version 1.").waitFor();
+        });
+        var saved = design.definitions(ns,oid,null,null,"PIPELINE",10,null).getEntries();
+        assertEquals(1,saved.size());
+        var recipe = design.loadVersion(saved.getFirst().getId(),1,ns,oid).getRecipe();
+        assertEquals(1,recipe.getBindings().size());
+        var binding = recipe.getBindings().getFirst();
+        assertEquals(design.definitions(ns,oid,null,null,"READER_PROVIDER",10,null).getEntries().getFirst().getId(),binding.getProviderId());
+        assertEquals(design.definitions(ns,oid,null,null,"CONNECTION",10,null).getEntries().getFirst().getId(),binding.getConnection().getId());
+        assertEquals("customers.csv",binding.getConnection().getResource());
+    }
+
+    @Test @Order(44) void browserRestoresWorkspaceTabs() throws Exception {
+        var root = new AdministrationResourceApi(api("administrators"));
+        var oid = root.createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"Tab preferences").adminGroup("tab-author")).getId();
+        var admin = new AdministrationResourceApi(api("tab-author"));
+        var context = admin.contexts().getFirst();
+        var ns = context.getNamespace().getId();
+        var ws = context.getWorkspace().getId();
+        var other = admin.createStructure(oid,structure(Kind.NAMESPACE,"Reserve")).getId();
+        var work = admin.createStructure(oid,structure(Kind.WORKSPACE,"Review")).getId();
+        var design = new DesignResourceApi(api("tab-author"));
+        var reader = design.registerProvider(ns,oid,reader("Feed")).getId();
+        var draft = new DraftInput().baseVersion(0).design(new Design().name("Daily").description("")
+                .readerId(reader).readerVersion(1).recipe(textRecipe(reader)));
+        for (var id : List.of(ws,work)) design.applyDraft("new:" + UUID.randomUUID(),id,ns,oid,draft,tag(0));
+        withWorkspace("tab-author",page -> {
+            visit(page,"Pipelines");
+            control(page,"Continue Daily").click();
+            control(page,"Use a wide browser").click();
+            page.getByLabel("Search this scope").fill("Feed");
+            tab(page,"Pipeline data").click();
+            tab(page,"Fields").click();
+            sample(page,CSV);
+            page.locator(".flow button").last().click();
+            tab(page,"SQL").click();
+            changeScope(page,"Design workspace",work,"Review");
+            page.getByText("Start or open a pipeline").waitFor();
+            visit(page,"Pipelines");
+            control(page,"Continue Daily").click();
+            control(page,"Use a wide browser").waitFor();
+            assertEquals("",page.getByLabel("Search this scope").inputValue());
+            assertEquals("true",tab(page,"Input").getAttribute("aria-selected"));
+            changeScope(page,"Namespace",other,"Reserve");
+            page.getByText("Start or open a pipeline").waitFor();
+            changeScope(page,"Namespace",ns,"default");
+            page.locator(".flow button").first().waitFor();
+            assertEquals("true",tab(page,"Input").getAttribute("aria-selected"));
+            changeScope(page,"Design workspace",ws,"Design");
+            page.locator(".flow button[aria-pressed=true]").getByText("Report").waitFor();
+            control(page,"Use the standard width").waitFor();
+            assertEquals("true",tab(page,"SQL").getAttribute("aria-selected"));
+            assertEquals("true",tab(page,"Pipeline data").getAttribute("aria-selected"));
+            assertEquals("true",tab(page,"Sample data").getAttribute("aria-selected"));
+            assertEquals("",page.getByLabel("CSV sample").inputValue(),"Record data is not a preference");
+            tab(page,"Catalogue").click();
+            assertEquals("Feed",page.getByLabel("Search this scope").inputValue());
+            page.locator(".flow button").first().click();
+            assertEquals("true",tab(page,"Fields").getAttribute("aria-selected"));
+        });
+    }
+
+    @Test @Order(45) void browserKeepsPageAndLayouts() throws Exception {
+        var root = new AdministrationResourceApi(api("administrators"));
+        var oid = root.createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"Layout preferences").adminGroup("layout-author")).getId();
+        var admin = new AdministrationResourceApi(api("layout-author"));
+        var context = admin.contexts().getFirst();
+        var other = admin.createStructure(oid,structure(Kind.NAMESPACE,"Reserve")).getId();
+        var work = admin.createStructure(oid,structure(Kind.WORKSPACE,"Review")).getId();
+        withWorkspace("layout-author",page -> {
+            visit(page,"Connections");
+            control(page,"List").click();
+            var search = page.getByLabel("Search connections");
+            search.fill("Inbox");
+            visit(page,"Catalogue");
+            assertEquals("true",control(page,"Cards").getAttribute("aria-pressed"),"Catalogue has its own layout");
+            page.getByLabel("Find providers or views").fill("Sales");
+            changeScope(page,"Namespace",other,"Reserve");
+            assertEquals("",page.getByLabel("Find providers or views").inputValue());
+            visit(page,"Connections");
+            assertEquals("",search.inputValue());
+            assertEquals("true",control(page,"Cards").getAttribute("aria-pressed"));
+            search.fill("Archive");
+            changeScope(page,"Design workspace",work,"Review");
+            assertEquals("",search.inputValue());
+            changeScope(page,"Design workspace",context.getWorkspace().getId(),"Design");
+            assertEquals("Archive",search.inputValue());
+            changeScope(page,"Namespace",context.getNamespace().getId(),"default");
+            assertEquals("Inbox",search.inputValue());
+            assertEquals("true",control(page,"List").getAttribute("aria-pressed"));
+            visit(page,"Catalogue");
+            assertEquals("Sales",page.getByLabel("Find providers or views").inputValue());
+            assertEquals("true",control(page,"Cards").getAttribute("aria-pressed"));
+        });
+    }
+
+    @Test @Order(46) void firstPipelineBindingSmoke() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var nid = admin.createStructure(oid,structure(Kind.NAMESPACE,"Binding checks")).getId();
+        var ws = admin.contexts().stream().filter(c -> c.getNamespace().getId().equals(nid)).findFirst().orElseThrow().getWorkspace().getId();
+        var design = new DesignResourceApi(api("administrators"));
+        var subject = "new:" + UUID.randomUUID();
+        var input = new DraftInput().baseVersion(0).design(new Design().name("Unbound").description(""));
+        var draft = design.applyDraft(subject,ws,nid,oid,input,tag(0));
+        rejected(422,() -> design.saveDraft(subject,ws,nid,oid,new SaveInput().sample(CSV),tag(draft.getRevision())));
+        assertEquals(0L,design.definitions(nid,oid,null,null,"PIPELINE",10,null).getTotal());
+        assertEquals(draft.getRevision(),design.readDraft(subject,ws,nid,oid).getRevision());
+        assertTrue(runIds(nid).isEmpty());
+    }
+
+    @Test @Order(47) void browserResumesUnfinishedSetup() throws Exception {
+        var root = new AdministrationResourceApi(api("administrators"));
+        var oid = root.createStructure(UUID.fromString(org),
+                structure(Kind.ORGANISATION,"Pending setup").adminGroup("setup-author")).getId();
+        var admin = new AdministrationResourceApi(api("setup-author"));
+        var context = admin.contexts().getFirst();
+        var home = context.getNamespace().getId();
+        var other = admin.createStructure(oid,structure(Kind.NAMESPACE,"Reserve")).getId();
+        withWorkspace("setup-author", page -> {
+            visit(page,"Catalogue");
+            control(page,"New reader").click();
+            page.getByLabel("New reader name").fill("Pending feed");
+            assertTrue(page.locator(".scopeSwitch").isEnabled(),"A reader can be left unfinished");
+            changeScope(page,"Namespace",other,"Reserve");
+            control(page,"New reader").waitFor();
+            visit(page,"Connections");
+            control(page,"New connection").click();
+            page.getByLabel("Connection name").fill("Pending location");
+            changeScope(page,"Namespace",home,"default");
+            assertEquals("Pending feed",page.getByLabel("New reader name").inputValue());
+            control(page,"Back to Catalogue").click();
+            control(page,"New reader").waitFor();
+            changeScope(page,"Namespace",other,"Reserve");
+            assertEquals("Pending location",page.getByLabel("Connection name").inputValue());
+            control(page,"Back to Connections").click();
+            changeScope(page,"Namespace",home,"default");
+            control(page,"New connection").waitFor();
+            assertEquals(0,page.getByLabel("New reader name").count());
+        });
+        var design = new DesignResourceApi(api("setup-author"));
+        assertEquals(0L,design.definitions(home,oid,null,null,null,10,null).getTotal());
+        assertEquals(0L,design.definitions(other,oid,null,null,null,10,null).getTotal());
+    }
+
     private static Locator workspaceSearch(Page page, String text) {
         page.keyboard().press("Control+k");
         var field = page.getByLabel("Search datasets, definitions or pages");
@@ -3048,6 +3282,8 @@ class PackagedWorkbenchIT {
                 assertTrue(page.locator(".proposal pre").last().innerText().contains("Located"));
                 control(page,"Accept rename").click();
                 flow.filter(new Locator.FilterOptions().setHasText("Step4")).click();
+                assertEquals("true",tab(page,"Parameters").getAttribute("aria-selected"));
+                tab(page,"SQL").click();
                 page.getByLabel("Stage SQL").waitFor();
                 assertTrue(page.getByLabel("Stage SQL").inputValue().contains("Located"));
                 page.onceDialog(Dialog::dismiss);
