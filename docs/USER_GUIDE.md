@@ -67,13 +67,13 @@ For an HTTP connection, select **Request headers** by name. The server supplies 
 
 ### Preview results
 
-For multiple inputs, open **Sample data** and expand **Samples by binding**. Paste records, load a UTF-8 file or use an example for each input. A file or example must pass the pinned reader's checks before it replaces the previous records. Changing the source connection or its query parameters clears the affected input. The other inputs keep their records.
+For multiple inputs, open **Sample data** and expand **Samples by binding**. Paste records, load a file or use an example for each input. For CSV, set the input encoding to match your file. Choices are UTF-8 (default), ISO-8859-1, windows-1252, UTF-16LE and UTF-16BE. Choose the output encoding separately. **Download preview CSV** uses that encoding. If a character cannot be written, choose a compatible encoding and preview again. A file or example must pass the pinned reader's checks before it replaces the previous records. Changing the source connection or its query parameters clears the affected input. The other inputs keep their records.
 
 If the pipeline has sensitive parameters, loading a file or example opens a masked **Preview** prompt. Enter fresh values to check that input against its reader. You can load inputs in any order. Cancelling or choosing an invalid file keeps the previous records. Choose **Preview pipeline** and enter fresh values again to check the combined result.
 
 Supply CSV with a header for database query results, and JSON for HTTP. Preview reads these records without contacting the live endpoint. If a session expires or the service restarts, reload the samples. The saved draft remains available.
 
-In **Configure pipeline**, set **Preview rows per input** to a whole number from 1 to 1,000. The default is five. Leave **Final preview rows** blank to follow the input limit, or enter a separate limit for the displayed and downloaded result. For example, set eight rows per input and two final rows to inspect just the first two results of a join. A source cap can change matches and totals.
+In **Configure pipeline**, set **Preview rows per input** to a whole number from 1 to 1,000. The default is 100. Leave **Final preview rows** blank to follow the input limit, or enter a separate limit for the displayed and downloaded result. For example, set eight rows per input and two final rows to inspect just the first two results of a join. A source cap can change matches and totals.
 
 The limits apply to the open editor's stage and pipeline previews. They are separate from the saved definition and full-run budgets. A preview reads sample records only and never writes to a destination. After an edit, the last result stays in view marked **Earlier preview**, and its download is off until you preview again.
 
