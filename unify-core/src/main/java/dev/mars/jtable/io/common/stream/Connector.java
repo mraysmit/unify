@@ -5,7 +5,19 @@ import java.util.Set;
 /** Portable settings only. One-based positions, with header record zero denoting positional CSV. */
 public record Connector(String format, Integer first, Integer last, Integer headerRecord, Boolean skipBlank,
                         String delimiter, String quote, String nullToken, String separator, String member,
-                        String root, String row, String namespace, Boolean indented, Boolean replace) {
+                        String root, String row, String namespace, Boolean indented, Boolean replace,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                        String encoding) {
+    public Connector(String format, Integer first, Integer last, Integer headerRecord, Boolean skipBlank,
+                     String delimiter, String quote, String nullToken, String separator, String member,
+                     String root, String row, String namespace, Boolean indented, Boolean replace) {
+        this(format,first,last,headerRecord,skipBlank,delimiter,quote,nullToken,separator,member,root,row,namespace,
+                indented,replace,null);
+    }
+
+    public java.nio.charset.Charset charset() {
+        return encoding == null ? java.nio.charset.StandardCharsets.UTF_8 : java.nio.charset.Charset.forName(encoding);
+    }
     public static final Set<String> FORMATS = Set.of("CSV", "JSON", "XML", "H2", "SQLITE", "ORACLE", "SQLSERVER", "HTTP_JSON");
     public static final Connector CSV = of("CSV");
     public static Connector of(String format) {
@@ -14,6 +26,8 @@ public record Connector(String format, Integer first, Integer last, Integer head
     public Connector {
         if (format == null || !FORMATS.contains(format)) throw new IllegalArgumentException("Unknown connector");
         boolean csv = format.equals("CSV"), json = format.equals("JSON") || format.equals("HTTP_JSON");
+        if (encoding != null && (!csv || !Set.of("UTF-8","ISO-8859-1","windows-1252","UTF-16LE","UTF-16BE").contains(encoding)))
+            throw new IllegalArgumentException("Unsupported CSV encoding");
         if (first != null && first < 1 || last != null && last < (first == null ? 1 : first)
                 || headerRecord != null && headerRecord < 0
                 || csv && first != null && first <= (headerRecord == null ? 1 : headerRecord))
