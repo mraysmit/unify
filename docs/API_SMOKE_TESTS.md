@@ -1,6 +1,6 @@
 # Packaged API smoke tests
 
-This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57, AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
+This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57–58, AC64, AC66, AC71–79. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
 
 ## Running the checks
 
@@ -51,6 +51,14 @@ Run the companion `browserManagesStructure` test with `mvn -pl unify-server -am 
 
 Run both with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#sensitiveJdbcSourceSmoke+browserReloadsSensitiveJdbcSamples"`.
 
+### Catalogue discovery
+
+- `catalogueConnectorSmoke` combines connector, kind, category and case-insensitive text filters. Check the generated Java client and HTTP results against 2,500 readers and a writer. Insert a matching reader before the cursor and verify the next name, updated total and full category counts. After a reader revision, check the new category and connector replace the older metadata. Reject invalid filters and denied access.
+- `browserFiltersCatalogueByConnector` pages two categories independently, finds a description on a later page of a collapsed category, restores the collapsed state and compares card and list order. Change workspace and namespace, then check that the original filters and second page return. Verify the no-match message.
+- `screensMatchTheReferenceDesign` checks the connector label and select against the reference and exercises the desktop at 200% zoom.
+
+Run these with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#catalogueConnectorSmoke+browserFiltersCatalogueByConnector+largeCatalogueSearchAndPaging+screensMatchTheReferenceDesign"`.
+
 ### CSV encoding and sample formats
 
 - `previewLimitSmoke` checks the FR013 default of 100 rows and independent input and result caps.
@@ -61,7 +69,9 @@ Run together with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchI
 
 ## Release evidence
 
-The clean JDK 25 build on 27 December 2026 passed 806 Java tests and 48 Workbench tests with no failures or skips. The 43 packaged tests included all 22 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
+The clean six-module JDK 25 build on 27 December 2026 passed 805 Java tests and 49 Workbench tests. All 45 packaged checks passed, including 23 API smoke scenarios. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
+
+The P04/P05 clean JDK 25 build on 27 December 2026 passed 806 Java tests and 48 Workbench tests with no failures or skips. The 43 packaged tests included all 22 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
 The packaged smoke scenarios check authoring, connection pins and driver handshakes. Separate [connector tests](../README.md#oracle-and-microsoft-sql-server) passed against Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCPS and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. The MySQL 8.4.13 CSV integration test also passed. See the [verification record](IMPLEMENTATION_PLAN.md#database-verification).
 
