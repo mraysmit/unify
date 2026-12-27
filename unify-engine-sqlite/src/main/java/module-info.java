@@ -18,6 +18,7 @@
 module dev.mars.jtable.engine.sqlite {
     requires transitive dev.mars.jtable.core;
     requires java.sql;
+    requires org.xerial.sqlitejdbc;
 
     exports dev.mars.jtable.engine.sqlite;
 }
