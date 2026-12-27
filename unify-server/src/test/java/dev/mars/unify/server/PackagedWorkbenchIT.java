@@ -413,11 +413,11 @@ class PackagedWorkbenchIT {
         rejected(422, () -> editor.saveDraft(subject, ws, nid, oid, new SaveInput().sample("id,name\nsecret\n"),
                 tag(draft.getRevision())));
         var sample = previews.previewCsv(ws, nid, oid, request.revision(draft.getRevision())).getSample();
-        assertEquals(5, sample.getRows().size());
-        assertEquals(5, sample.getLimit());
-        assertTrue(sample.getLimitReached());
+        assertEquals(12, sample.getRows().size());
+        assertEquals(100, sample.getLimit());
+        assertFalse(sample.getLimitReached());
         assertEquals(List.of("001", "sample-1"), sample.getRows().getFirst());
-        assertEquals(CSV.substring(0, CSV.indexOf("006,")), sample.getCsv());
+        assertEquals(CSV, sample.getCsv());
         var saved = editor.saveDraft(subject, ws, nid, oid, new SaveInput().sample(CSV), tag(draft.getRevision()));
         try (var paths = Files.list(dir)) { assertEquals(List.of(input), paths.toList()); }
         var pipeline = UUID.fromString(saved.getSubject().substring("pipeline:".length()));
@@ -1900,6 +1900,113 @@ class PackagedWorkbenchIT {
         } finally { provider.browserGroups = List.of("administrators"); }
     }
 
+    @Test @Order(38) void browserChecksEachSampleFormat() throws Exception {
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var connections = new ConnectionResourceApi(api("administrators"));
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                for (String format : List.of("CSV","JSON","XML","HTTP_JSON","H2","SQLITE","ORACLE","SQLSERVER")) {
+                    var f = fixture("Offline "+format);
+                    String group = "format-"+format;
+                    admin.addGrant(oid,new GrantInput().group(group).role(Role.EDITOR),f.ns);
+                    var reader = design.registerProvider(f.ns,oid,reader("Records").connector(format)).getId();
+                    var recipe = textRecipe(reader);
+                    var binding = recipe.getBindings().getFirst();
+                    binding.getSource().setFormat(format);
+                    if (format.equals("ORACLE") || format.equals("SQLSERVER")) {
+                        var url = format.equals("ORACLE") ? "jdbc:oracle:thin:@tcps://oracle.example.org:2484/ledger"
+                                : "jdbc:sqlserver://sql.example.org:1433;databaseName=Ledger";
+                        var settings = connection("Offline",format,"READ",url);
+                        settings.getEndpoint().credential("finance/ledger");
+                        var saved = connections.createConnection(f.ns,oid,settings);
+                        binding.setConnection(pin(saved.getId(),1,"Finance.Holdings"));
+                    }
+                    design.applyDraft(f.subject,f.ws,f.ns,oid,new DraftInput().baseVersion(0).design(new Design()
+                            .name("Offline records").description("").readerId(reader).readerVersion(1).recipe(recipe)),tag(f.revision));
+                    design.reviseProvider(reader,f.ns,oid,reader("Records").connector(format).description("Revised"),tag(1));
+                    var page = login(browser,group);
+                    visit(page,"Pipelines");
+                    control(page,"Continue Offline records").click();
+                    page.getByText("Reader version 2 is available. This pipeline keeps v1.").waitFor();
+                    tab(page,"Sample data").click();
+                    control(page,"Use example sample").click();
+                    var field = page.getByLabel(format+" sample");
+                    String example = field.inputValue();
+                    assertTrue(example.contains("North"),format);
+                    control(page,"Preview pipeline").click();
+                    awaitSampleRows(page,"North");
+                    tab(page,"Sample data").click();
+                    field.fill(example.replace("North","Pasted"));
+                    control(page,"Preview pipeline").click();
+                    awaitSampleRows(page,"Pasted");
+                    tab(page,"Sample data").click();
+                    var upload = page.getByLabel("Load sample file");
+                    upload.setInputFiles(new com.microsoft.playwright.options.FilePayload("records.txt","text/plain",
+                            example.replace("North","Uploaded").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    awaitSampleRows(page,"Uploaded");
+                    tab(page,"Sample data").click();
+                    upload.setInputFiles(new com.microsoft.playwright.options.FilePayload("invalid.txt","text/plain",
+                            "invalid".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    page.getByText("Reload failed. Showing the last accepted sample.").waitFor();
+                    assertEquals(example.replace("North","Uploaded"),field.inputValue(),format);
+                    assertFalse(history(f.ns,"",200).contains("Uploaded"),format);
+                    try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList(),format); }
+                    page.close();
+                }
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+    }
+
+    private static void awaitSampleRows(Page page, String value) {
+        page.waitForFunction("value => document.querySelector('.sample tbody')?.textContent.includes(value)",value);
+        assertEquals(List.of("001|"+value,"002|South"),rows(page));
+    }
+
+    @Test @Order(37) void encodedCsvSmoke() throws Exception {
+        var f = fixture("Encoded files");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.readDraft(f.subject,f.ws,f.ns,oid).getDesign().getReaderId();
+        var recipe = textRecipe(reader);
+        recipe.getBindings().getFirst().getSource().setEncoding("ISO-8859-1");
+        recipe.setOutput(new org.openapitools.client.model.Connector().format("CSV").encoding("UTF-16LE"));
+        var data = "id,name\n001,José\n";
+        var source = data.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        var expected = data.getBytes(java.nio.charset.StandardCharsets.UTF_16LE);
+        Files.write(f.dir.resolve("input.csv"),source);
+        var draft = design.applyDraft(f.subject,f.ws,f.ns,oid,new DraftInput().baseVersion(0).design(new Design()
+                .name("Encoded ledger").description("").readerId(reader).readerVersion(1).recipe(recipe)),tag(f.revision));
+        var jobs = new RunResourceApi(api("administrators"));
+        var sample = jobs.previewCsv(f.ws,f.ns,oid,new PreviewInput().subject(f.subject).revision(draft.getRevision())
+                .sample(data)).getSample();
+        assertArrayEquals(expected, Base64.getDecoder().decode(sample.getPreparedBase64()));
+        new AdministrationResourceApi(api("administrators")).addGrant(oid,
+                new GrantInput().group("encoding-editors").role(Role.EDITOR),f.ns);
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true).setChannel(channel))) {
+                var page = login(browser,"encoding-editors");
+                visit(page,"Pipelines");
+                control(page,"Continue Encoded ledger").click();
+                assertEquals("ISO-8859-1",page.getByLabel("CSV encoding for SourceRows").inputValue());
+                tab(page,"Sample data").click();
+                page.getByLabel("Load sample file").setInputFiles(new com.microsoft.playwright.options.FilePayload(
+                        "sample.csv","text/csv",source));
+                page.getByText("Report · Preview").waitFor();
+                var download = page.waitForDownload(() -> control(page,"Download preview CSV").click());
+                assertArrayEquals(expected,Files.readAllBytes(download.path()));
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+        var saved = design.saveDraft(f.subject,f.ws,f.ns,oid,new SaveInput().sample(data),tag(draft.getRevision()));
+        var pipeline = UUID.fromString(saved.getSubject().substring("pipeline:".length()));
+        var job = jobs.submitExecution(f.ns,oid,new ExecutionInput().pipelineId(pipeline).submissionKey(UUID.randomUUID()).version(1));
+        assertEquals("COMMITTED",terminal(jobs,job.getId(),f.ns,oid).getDestination());
+        assertArrayEquals(expected,Files.readAllBytes(f.dir.resolve(job.getId()+".csv")));
+    }
+
     @Test @Order(35) void sensitiveJdbcSourceSmoke() throws Exception {
         var oid = UUID.fromString(org);
         var admin = new AdministrationResourceApi(api("administrators"));
@@ -2836,15 +2943,15 @@ class PackagedWorkbenchIT {
                 page.getByText("Normalized · Preview").waitFor();
                 page.locator(".sample th button").first().click();
                 page.locator(".sample th button").first().click();
-                assertTrue(rows(page).getFirst().startsWith("005|"));
+                assertTrue(rows(page).getFirst().startsWith("012|"));
                 page.locator(".sample tbody button").first().click();
-                page.getByText("Source record 5").waitFor();
+                page.getByText("Source record 12").waitFor();
                 control(page,"Done").click();
                 control(page,"Preview pipeline").click();
                 page.getByText("Report · Preview").waitFor();
-                page.getByText("5 rows · Preview limit reached").waitFor();
-                assertTrue(page.getByText("5 rows · Preview limit reached").innerText().contains("DuckDB"));
-                assertEquals(5, page.locator(".sample tbody tr").count());
+                page.getByText("12 rows · End of sample").waitFor();
+                assertTrue(page.getByText("12 rows · End of sample").innerText().contains("DuckDB"));
+                assertEquals(12, page.locator(".sample tbody tr").count());
                 assertTrue(rows(page).getFirst().startsWith("001|"));
                 accessible(page);
                 tab(page,"Sample data").click();
@@ -2853,11 +2960,11 @@ class PackagedWorkbenchIT {
                 page.getByText("Reload failed. Showing the last accepted sample.").waitFor();
                 assertEquals(CSV,page.getByLabel("CSV sample").inputValue());
                 var download = page.waitForDownload(() -> control(page,"Download preview CSV").click());
-                assertEquals(CSV.substring(0, CSV.indexOf("006,")), Files.readString(download.path()));
+                assertEquals(CSV, Files.readString(download.path()));
                 control(page,"Configure pipeline").press("Enter");
                 var sourceLimit = page.getByLabel("Preview rows per input");
                 var resultLimit = page.getByLabel("Final preview rows");
-                assertEquals("5",sourceLimit.inputValue());
+                assertEquals("100",sourceLimit.inputValue());
                 sourceLimit.fill("0");
                 control(page,"Apply to draft").click();
                 assertTrue((Boolean) sourceLimit.evaluate("e => !e.validity.valid && document.activeElement === e"));
