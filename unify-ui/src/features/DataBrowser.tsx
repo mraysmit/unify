@@ -1,7 +1,7 @@
 import {
   CodeOutlined, ColumnWidthOutlined, DownOutlined, FolderOutlined, PlusOutlined, TableOutlined,
 } from './icons'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import type { Recipe } from '../api/configuration'
 import { useWorkspace } from '../state/workspace'
 import { iconFor } from './Catalogue'
@@ -25,7 +25,8 @@ export function DataBrowser({ recipe, selected, blocked, bind, inspect, select, 
   const key = panelKey(source.scope, 'workbench')
   const { panels, panel } = useWorkspace()
   const width = panels[key]?.width ?? narrow
-  const [tab, setTab] = useState<'catalogue' | 'data'>('catalogue')
+  const tab = panels[key]?.browserTab ?? 'catalogue'
+  const setTab = (browserTab: 'catalogue' | 'data') => panel(key, { browserTab })
   const entries = useEntries(source, 'browser')
   const { data, collapsed } = entries
   const start = useRef<{ x: number, width: number } | undefined>(undefined)
