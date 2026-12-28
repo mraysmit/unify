@@ -975,6 +975,566 @@ class PackagedWorkbenchIT {
         return page;
     }
 
+    private Fixture desktopFixture(String group, String format) throws Exception {
+        var f = fixture(group);
+        var oid = UUID.fromString(org);
+        new AdministrationResourceApi(api("administrators")).addGrant(oid,new GrantInput().group(group).role(Role.EDITOR),f.ns);
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.registerProvider(f.ns,oid,reader("Input records").connector(format)).getId();
+        var recipe = textRecipe(reader);
+        recipe.getBindings().getFirst().getSource().setFormat(format);
+        design.applyDraft(f.subject,f.ws,f.ns,oid,new DraftInput().baseVersion(0).design(new Design()
+                .name("Desktop report").description("").readerId(reader).readerVersion(1).recipe(recipe)),tag(f.revision));
+        return f;
+    }
+
+    private static void desktopDraft(Page page) {
+        visit(page,"Pipelines");
+        control(page,"Continue Desktop report").click();
+        page.locator(".flow button").first().waitFor();
+    }
+
+    @Test @Order(48) void browserCsvAndJsonSettings() throws Exception {
+        var f = desktopFixture("csv-options","CSV");
+        var files = new ArrayList<Path>();
+        withWorkspace("csv-options",page -> {
+            desktopDraft(page);
+            var skip = page.getByLabel("Skip blank records");
+            assertEquals(1,skip.count(),"CSV blank records need an explicit policy");
+            assertFalse(skip.isChecked());
+            sample(page,"id,\n1,A\n");
+            control(page,"Preview pipeline").click();
+            alert(page,"blank or duplicate header").waitFor();
+            sample(page,"\ufeffid,name\n1,A\n\n2,B\n");
+            control(page,"Preview pipeline").click();
+            alert(page,"blank record").waitFor();
+            skip.check();
+            page.locator(".flow button").last().click();
+            page.getByLabel("Output format").selectOption("JSON");
+            var style = page.getByLabel("JSON formatting");
+            for (var mode : List.of("Indented","Compact")) {
+                style.selectOption(mode);
+                control(page,"Preview pipeline").click();
+                page.getByText("Report · Preview").waitFor();
+                page.getByText("1 skipped").waitFor();
+                assertEquals(List.of("1|A","2|B"),rows(page));
+                var download = page.waitForDownload(() -> control(page,"Download preview JSON").click());
+                var file = f.dir.resolve(mode + ".json");
+                download.saveAs(file);
+                files.add(file);
+            }
+            accessibleWhenZoomed(page);
+        });
+        var pretty = Files.readString(files.getFirst());
+        var compact = Files.readString(files.getLast());
+        assertTrue(pretty.contains("\n"));
+        assertFalse(compact.strip().contains("\n"));
+        assertEquals(json.readTree(pretty),json.readTree(compact));
+        assertEquals("B",json.readTree(compact).get(1).get("name").asText());
+    }
+
+    @Test @Order(49) void browserJdbcRange() throws Exception {
+        desktopFixture("jdbc-options","SQLITE");
+        withWorkspace("jdbc-options",page -> {
+            desktopDraft(page);
+            var first = page.getByLabel("First result row");
+            assertEquals(1,first.count(),"JDBC readers need an inclusive row range");
+            first.fill("2");
+            page.getByLabel("Last result row").fill("3");
+            tab(page,"Sample data").click();
+            page.getByLabel("SQLITE sample").fill("id,name\n1,A\n2,B\n3,C\n4,D\n");
+            control(page,"Preview pipeline").click();
+            page.getByText("Report · Preview").waitFor();
+            assertEquals(List.of("2|B","3|C"),rows(page));
+            page.getByText("2 skipped").waitFor();
+            page.getByLabel("Last result row").fill("1");
+            alert(page,"Last result row").waitFor();
+            assertTrue(control(page,"Preview pipeline").isDisabled());
+            assertTrue(control(page,"Apply to draft").isDisabled());
+            page.getByLabel("Last result row").fill("");
+            control(page,"Preview pipeline").click();
+            page.getByText("Report · Preview").waitFor();
+            assertEquals(List.of("2|B","3|C","4|D"),rows(page));
+        });
+    }
+
+    @Test @Order(50) void browserHttpHandshake() throws Exception {
+        var f = desktopFixture("http-options","HTTP_JSON");
+        var oid = UUID.fromString(org);
+        var api = new ConnectionResourceApi(api("administrators"));
+        for (var forbidden : List.of("Authorization","cOoKiE")) {
+            var input = connection("Restricted","HTTP_JSON","READ","https://example.org");
+            input.getEndpoint().headers(List.of(forbidden));
+            rejected(422,() -> api.createConnection(f.ns,oid,input));
+        }
+        var requests = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var endpoint = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        endpoint.createContext("/",exchange -> {
+            try (exchange) {
+                requests.add(exchange.getRequestMethod()+" "+exchange.getRequestHeaders().getFirst("Accept-Language"));
+                exchange.sendResponseHeaders(200,-1);
+            }
+        });
+        Files.writeString(f.dir.resolve("headers.properties"),"Accept-Language=en\n");
+        endpoint.start();
+        try {
+            withWorkspace("http-options",page -> {
+                visit(page,"Connections");
+                control(page,"New connection").click();
+                page.getByLabel("Connection name").fill("Rates");
+                page.getByRole(AriaRole.COMBOBOX,new Page.GetByRoleOptions().setName("Connector").setExact(true)).selectOption("HTTP_JSON");
+                page.getByLabel("Accept-Language").check();
+                assertEquals(0,page.getByRole(AriaRole.CHECKBOX,new Page.GetByRoleOptions().setName("Cookie")).count());
+                assertEquals(0,page.getByRole(AriaRole.CHECKBOX,new Page.GetByRoleOptions().setName("Authorization")).count());
+                var url = page.getByLabel("Base URL");
+                url.fill("http://test@127.0.0.1:"+endpoint.getAddress().getPort());
+                control(page,"Validate settings").click();
+                alert(page,"without a user name").waitFor();
+                url.fill("http://127.0.0.1:"+endpoint.getAddress().getPort());
+                control(page,"Test connection (handshake)").click();
+                page.getByText("Handshake succeeded").waitFor();
+                assertTrue(requests.isEmpty());
+                control(page,"Test with GET request").click();
+                page.getByText("GET accepted").waitFor();
+                assertEquals(List.of("GET en"),List.copyOf(requests));
+            });
+        } finally { endpoint.stop(0); }
+    }
+
+    @Test @Order(51) void browserDivisionOnBothEngines() throws Exception {
+        desktopFixture("division-check","CSV");
+        withWorkspace("division-check",page -> {
+            desktopDraft(page);
+            sample(page,"id,name\n1,A\n");
+            page.locator(".flow button").last().click();
+            tab(page,"SQL").click();
+            page.getByLabel("Stage SQL").fill("select 5 / 2 as ratio from SourceRows");
+            for (var engine : List.of("sqlite","duckdb")) {
+                page.getByLabel("Execution engine",new Page.GetByLabelOptions().setExact(true)).selectOption(engine);
+                control(page,"Preview pipeline").click();
+                page.getByText("Report · Preview").waitFor();
+                assertEquals(List.of("2.5"),rows(page));
+                tab(page,"Schema").click();
+                page.locator(".results").getByText("DOUBLE").first().waitFor();
+            }
+        });
+    }
+
+    @Test @Order(52) void viewInputChoiceSmoke() throws Exception {
+        var f = fixture("View input choice");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var reader = design.readDraft(f.subject,f.ws,f.ns,oid).getDesign().getReaderId();
+        var recipe = textRecipe(reader);
+        recipe.addBindingsItem(textRecipe(reader).getBindings().getFirst().alias("Labels"));
+        recipe.setStages(List.of(stage(StageKind.SQL,"Combined",
+                "select a.id, b.name from SourceRows a join Labels b on a.id = b.id","SourceRows","Labels"),
+                stage(StageKind.OUTPUT,"Report","select * from Combined","Combined")));
+        var input = new DraftInput().baseVersion(0).design(new Design().name("Published lookup").description("")
+                .readerId(reader).readerVersion(1).recipe(recipe));
+        var draft = design.applyDraft(f.subject,f.ws,f.ns,oid,input,tag(f.revision));
+        var records = json.writeValueAsString(Map.of("SourceRows","id,name\n1,First\n","Labels","id,name\n1,Second\n"));
+        var saved = design.saveDraft(f.subject,f.ws,f.ns,oid,new SaveInput().sample(records),tag(draft.getRevision()));
+        var view = design.publishView(f.ns,oid,new org.openapitools.client.model.ViewInput().name("Combined lookup")
+                .pipelineId(UUID.fromString(saved.getSubject().substring(9))).version(1).stage("Combined").baseVersion(0));
+        recipe.setStages(List.of(stage(StageKind.JOIN,"Matched",
+                "select a.id, a.name, b.name as label from SourceRows a join Labels b on a.id = b.id","SourceRows","Labels"),
+                stage(StageKind.OUTPUT,"Report","select * from Matched","Matched")));
+        var before = design.applyDraft("new:"+UUID.randomUUID(),f.ws,f.ns,oid,input.design(input.getDesign().name("Use lookup")),tag(0));
+        var request = new HashMap<String,Object>(Map.of("recipe",recipe,"viewId",view.getId(),"version",1));
+        assertEquals(422,postJson(f.ns,"/plans/bind-view",request).statusCode());
+        request.put("input","Missing");
+        assertEquals(422,postJson(f.ns,"/plans/bind-view",request).statusCode());
+        for (var alias : List.of("SourceRows","Labels")) {
+            request.put("input",alias);
+            var response = postJson(f.ns,"/plans/bind-view",request);
+            assertEquals(200,response.statusCode(),response.body());
+            var stages = json.readTree(response.body()).required("stages");
+            assertEquals(view.getId().toString(),stages.get(0).get("viewId").asText());
+            assertEquals(alias.equals("Labels") ? "[\"SourceRows\",\"Combined\"]" : "[\"Combined\",\"Labels\"]",
+                    stages.get(1).required("inputs").toString());
+        }
+        assertEquals(before.getRevision(),design.readDraft(before.getSubject(),f.ws,f.ns,oid).getRevision());
+        new AdministrationResourceApi(api("administrators")).addGrant(oid,new GrantInput().group("choose-input").role(Role.EDITOR),f.ns);
+        withWorkspace("choose-input",page -> {
+            visit(page,"Pipelines");
+            control(page,"Continue Use lookup").click();
+            visit(page,"Catalogue");
+            control(page,"Inspect Combined lookup").click();
+            control(page,"Inspect v1").click();
+            var use = control(page,"Use view v1");
+            assertTrue(use.isDisabled());
+            page.getByLabel("Replace input of Matched").selectOption("SourceRows");
+            use.click();
+            page.getByText("Bound Combined lookup · v1.").waitFor();
+            sample(page,records);
+            control(page,"Preview pipeline").click();
+            page.getByText("Report · Preview").waitFor();
+            assertEquals(List.of("1|Second|Second"),rows(page));
+        });
+    }
+
+    private static void chooseLessonFile(Page page, String label, Path file, boolean nativeChooser) throws Exception {
+        var picker = page.getByLabel(label);
+        if (!nativeChooser) {
+            picker.setInputFiles(file);
+            return;
+        }
+        String title = "Unify-QA03-"+UUID.randomUUID();
+        page.evaluate("title => document.title = title",title);
+        var script = Path.of("src/test/resources/lesson-chooser.ps1").toAbsolutePath();
+        var assistant = new ProcessBuilder("powershell.exe","-NoProfile","-NonInteractive","-WindowStyle","Hidden",
+                "-File",script.toString(),title,file == null ? "Cancel" : file.toAbsolutePath().toString())
+                .redirectErrorStream(true).start();
+        try {
+            picker.click();
+            assertTrue(assistant.waitFor(25,TimeUnit.SECONDS),"Chooser did not close");
+            assertEquals(0,assistant.exitValue(),new String(assistant.getInputStream().readAllBytes()));
+        } finally { if (assistant.isAlive()) assistant.destroyForcibly(); }
+    }
+
+    @Test @Order(53) void browserReopensLessonFiles() throws Exception {
+        boolean nativeChooser = Boolean.getBoolean("unify.nativeChooser");
+        var f = desktopFixture("lesson-files","CSV");
+        var dir = Files.createTempDirectory(storage,"lesson-");
+        var original = dir.resolve("holdings.csv");
+        var renamed = dir.resolve("renamed.csv");
+        var invalid = Files.writeString(dir.resolve("invalid.csv"),"account,units,price,rate\n\"broken");
+        var wrong = Files.writeString(dir.resolve("other.csv"),"id,name\n1,Other\n");
+        var report = dir.resolve("converted.json");
+        try (var playwright = Playwright.create()) {
+            var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
+            try (var browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(!nativeChooser).setChannel(channel))) {
+                var page = login(browser,"lesson-files");
+                desktopDraft(page);
+                sample(page,CSV);
+                control(page,"Holdings lesson").click();
+                page.waitForDownload(() -> control(page,"Get lesson files").click()).saveAs(original);
+                Files.copy(original,renamed);
+                if (nativeChooser) {
+                    chooseLessonFile(page,"Follow along",null,true);
+                    assertTrue(page.getByLabel("Follow along").isVisible());
+                    assertEquals(0,page.locator("dialog[open] .sample").count());
+                }
+                for (var bad : List.of(wrong,invalid)) {
+                    var response = page.waitForResponse(r -> r.url().endsWith("/lessons/holdings"),() -> {
+                        try { chooseLessonFile(page,"Follow along",bad,nativeChooser); }
+                        catch (Exception e) { throw new IllegalStateException(e); }
+                    });
+                    assertEquals(422,response.status());
+                    page.getByText("Use the original holdings.csv file and try again.").waitFor();
+                }
+                chooseLessonFile(page,"Follow along",renamed,nativeChooser);
+                page.getByText("Converted holdings · Preview").waitFor();
+                page.waitForDownload(() -> control(page,"Download preview JSON").click()).saveAs(report);
+                var records = json.readTree(Files.readString(report));
+                var names = List.of("A, Fund","B","C","D","E","F","G","H","J","K","L","M");
+                var totals = List.of(20.,18.,15.,12.,8.75,0.18,12.,8.,1.,13.5,50.,12.);
+                assertEquals(12,records.size());
+                for (int i=0;i<12;i++) {
+                    assertEquals(names.get(i),records.get(i).required("account").asText());
+                    assertEquals(totals.get(i),records.get(i).required("usd").asDouble(),1e-8);
+                }
+                chooseLessonFile(page,"Reopen lesson JSON",report,nativeChooser);
+                page.getByText("Lesson complete · 12 records matched.").waitFor();
+                control(page,"Exit lesson").click();
+                assertEquals(CSV,page.getByLabel("CSV sample").inputValue());
+                page.reload();
+                control(page,"Sign in").click();
+                control(page,"Holdings lesson").click();
+                page.waitForDownload(() -> control(page,"Get lesson files").click());
+                chooseLessonFile(page,"Follow along",original,nativeChooser);
+                page.getByText("Converted holdings · Preview").waitFor();
+                assertEquals(12,page.locator("dialog .sample tbody tr").count());
+            }
+        } finally { provider.browserGroups = List.of("administrators"); }
+        assertTrue(runIds(f.ns).isEmpty());
+        try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
+    }
+
+    @Test @Order(54) void browserResumesFirstPipelineCourse() throws Exception {
+        var f = desktopFixture("training-session","CSV");
+        var original = new DesignResourceApi(api("administrators")).readDraft(f.subject,f.ws,f.ns,UUID.fromString(org));
+        withWorkspace("training-session",page -> {
+            desktopDraft(page);
+            sample(page,CSV);
+            control(page,"Holdings lesson").click();
+            var start = control(page,"First pipeline course");
+            assertEquals(1,start.count(),"The guided course is separate from the four-column exercise");
+            start.click();
+            page.getByText("CP0 · Empty training workspace").waitFor();
+            var file = page.waitForDownload(() -> control(page,"Download course CSV").click());
+            control(page,"Start this lesson").click();
+            page.getByLabel("Connection name").fill("Position files");
+            page.getByLabel("Base directory").fill("positions");
+            control(page,"Save connection").click();
+            page.getByText("CP1 · Position files").waitFor();
+            control(page,"Pause lesson").click();
+            assertEquals(CSV,page.getByLabel("CSV sample").inputValue());
+            control(page,"Holdings lesson").click();
+            control(page,"First pipeline course").click();
+            control(page,"Resume lesson").click();
+            page.getByLabel("New reader name").fill("Holdings");
+            control(page,"Create reader").click();
+            page.getByText("CP2 · Files.Holdings v1").waitFor();
+            control(page,"Pause lesson").click();
+            control(page,"Holdings lesson").click();
+            control(page,"First pipeline course").click();
+            control(page,"Resume lesson").click();
+            assertTrue(control(page,"Bind input").isDisabled());
+            page.getByLabel("Course CSV").setInputFiles(new com.microsoft.playwright.options.FilePayload(
+                    "wrong.csv","text/csv",new byte[]{65}));
+            alert(page,"Use the five-column").waitFor();
+            page.getByLabel("Course CSV").setInputFiles(file.path());
+            page.getByLabel("Input alias").fill("h");
+            control(page,"Bind input").click();
+            page.getByLabel("Pipeline name").fill("Daily holdings");
+            page.getByLabel("Output format").selectOption("JSON");
+            var course = page.locator("dialog[open]");
+            course.getByRole(AriaRole.BUTTON,new Locator.GetByRoleOptions().setName("Preview pipeline").setExact(true)).click();
+            page.getByText("Daily holdings · Preview").waitFor();
+            assertEquals(12,page.locator("dialog[open] .sample tbody tr").count());
+            var jsonFile = page.waitForDownload(() -> control(page,"Download preview JSON").click());
+            page.getByLabel("Check course JSON").setInputFiles(jsonFile.path());
+            course.getByRole(AriaRole.BUTTON,new Locator.GetByRoleOptions().setName("Save version").setExact(true)).click();
+            page.getByText("CP3 · Daily holdings v1").waitFor();
+            control(page,"Reopen version").click();
+            page.getByText("Daily holdings · Preview").waitFor();
+            accessibleWhenZoomed(page);
+            control(page,"Stop lesson").click();
+            assertEquals(CSV,page.getByLabel("CSV sample").inputValue());
+            page.reload();
+            control(page,"Sign in").click();
+            control(page,"Holdings lesson").click();
+            control(page,"First pipeline course").click();
+            page.getByText("CP3 · Daily holdings v1").waitFor();
+            control(page,"Inspect starting configuration").click();
+            page.getByText("Position files",new Page.GetByTextOptions().setExact(false)).first().waitFor();
+            page.onceDialog(Dialog::accept);
+            control(page,"Build from scratch").click();
+            page.getByText("CP0 · Empty training workspace").waitFor();
+            control(page,"Watch course").click();
+            page.getByText("Follow the four steps").first().waitFor();
+            control(page,"Lesson help").click();
+            page.getByText("The connection locates holdings.csv.",new Page.GetByTextOptions().setExact(false)).first().waitFor();
+            page.getByText("Daily holdings · Preview").waitFor();
+            assertEquals(12,page.locator("dialog[open] .sample tbody tr").count());
+            control(page,"Stop lesson").click();
+        });
+        assertTrue(runIds(f.ns).isEmpty());
+        assertEquals(original,new DesignResourceApi(api("administrators")).readDraft(f.subject,f.ws,f.ns,UUID.fromString(org)));
+        try (var files = Files.list(f.dir)) { assertEquals(List.of(f.dir.resolve("input.csv")),files.toList()); }
+    }
+
+    @Test @Order(55) void positionsLessonSmoke() throws Exception {
+        var f = fixture("Course preview");
+        String path = "/lessons/positions";
+        var watch = postJson(f.ns,path,Map.of());
+        assertEquals(200,watch.statusCode(),watch.body());
+        var result = json.readTree(watch.body());
+        var csv = result.required("csv").asText();
+        assertEquals(13,csv.lines().count());
+        assertTrue(csv.startsWith("Account,ISIN,Quantity,Price,Currency\n\" A, Fund \",US001,2,10.00,usd\n"));
+        var records = json.readTree(result.required("preview").required("prepared").asText());
+        assertEquals(12,records.size());
+        assertEquals(" A, Fund ",records.get(0).get("portfolio").asText());
+        assertEquals("US012",records.get(11).get("isin").asText());
+        assertTrue(records.get(0).get("units").isIntegralNumber());
+        assertTrue(records.get(0).get("price").isFloatingPointNumber());
+        assertEquals("usd",records.get(0).get("currency").asText());
+        assertEquals(18.0,records.get(1).get("units").asInt()*records.get(1).get("price").asDouble()*1.2,1e-8);
+        var follow = Map.of("csv",csv.replace("\n","\r\n"),"alias","h","format","JSON");
+        var reread = request(f.ns,path,follow,"smoke-editors",null);
+        assertEquals(200,reread.statusCode(),reread.body());
+        assertEquals(records,json.readTree(json.readTree(reread.body()).get("preview").get("prepared").asText()));
+        assertEquals(422,postJson(f.ns,path,Map.of("csv","wrong","alias","h","format","JSON")).statusCode());
+        assertEquals(422,postJson(f.ns,path,Map.of("csv",csv,"alias","h","format","CSV")).statusCode());
+        assertEquals(422,postJson(f.ns,path,Map.of("csv",csv,"alias","other","format","JSON")).statusCode());
+        assertTrue(runIds(f.ns).isEmpty());
+    }
+
+    @Test @Order(56) void browserInspectsBundlesAndActivity() throws Exception {
+        var f = desktopFixture("inspect-flow","CSV");
+        withWorkspace("inspect-flow",page -> {
+            desktopDraft(page);
+            sample(page,CSV);
+            control(page,"Preview pipeline").click();
+            page.getByText("Report · Preview").waitFor();
+            assertEquals(1,tab(page,"Activity").count());
+            tab(page,"Activity").click();
+            page.getByRole(AriaRole.TABLE,new Page.GetByRoleOptions().setName("Preview activity")).getByText("Report").first().waitFor();
+            assertTrue(page.locator(".results [role=tabpanel]").innerText().contains("12"));
+            saveVersion(page);
+            page.getByText("Saved version 1.").waitFor();
+            control(page,"Visualize").click();
+            var dialog = page.locator("dialog[open]");
+            dialog.getByText("Configuration visualizer").waitFor();
+            assertTrue(dialog.innerText().contains("SourceRows"));
+            assertTrue(dialog.innerText().contains("Report"));
+            assertFalse(dialog.innerText().contains("sample-1"));
+            dismissWindow(page);
+            control(page,"Versions").click();
+            var download = page.waitForDownload(() -> control(page,"Export bundle").click());
+            dismissWindow(page);
+            visit(page,"Pipelines");
+            var writes = new ArrayList<String>();
+            page.onRequest(r -> { if (!r.method().equals("GET") && r.url().contains("/api/v1/")) writes.add(r.url()); });
+            control(page,"View bundle").click();
+            var select = dialog.getByLabel("Bundle file");
+            select.setInputFiles(new com.microsoft.playwright.options.FilePayload("bad.json","application/json",new byte[]{123}));
+            alert(page,"valid").waitFor();
+            select.setInputFiles(download.path());
+            dialog.getByText("Desktop report").first().waitFor();
+            assertTrue(dialog.innerText().contains("Input records"));
+            assertFalse(dialog.innerText().contains("sample-1"));
+            accessibleWhenZoomed(page);
+            dismissWindow(page);
+            assertTrue(writes.isEmpty(),writes.toString());
+        });
+        assertEquals(2,runIds(f.ns).size());
+    }
+
+    @Test @Order(57) void browserReusesSettings() throws Exception {
+        var f = desktopFixture("reuse-settings","CSV");
+        var oid = UUID.fromString(org);
+        var design = new DesignResourceApi(api("administrators"));
+        var before = design.readDraft(f.subject,f.ws,f.ns,oid);
+        var source = before.getDesign().getReaderId();
+        var recipe = textRecipe(source);
+        recipe.getStages().getFirst().setStatement("select name, id from SourceRows order by id");
+        recipe.getBindings().getFirst().getFields().getLast().setNullable(false);
+        var template = design.applyDraft("new:"+UUID.randomUUID(),f.ws,f.ns,oid,new DraftInput().baseVersion(0)
+                .design(new Design().name("Reusable layout").readerId(source).readerVersion(1).description("").recipe(recipe)),tag(0));
+        var saved = design.saveDraft(template.getSubject(),f.ws,f.ns,oid,new SaveInput().sample(CSV),tag(template.getRevision()));
+        withWorkspace("reuse-settings",page -> {
+            desktopDraft(page);
+            for (var action : List.of("Reuse fields from SourceRows","Reuse settings from Report")) {
+                visit(page,"Definition library");
+                control(page,"Reusable layout").click();
+                control(page,"Inspect v1").click();
+                var reuse = control(page,action);
+                page.locator("dialog[open] h3").getByText("Reusable layout · v1").waitFor();
+                assertEquals(1,reuse.count(),action);
+                reuse.click();
+                page.locator(".navItem[aria-current=page]").getByText("Workbench").waitFor();
+                page.locator(".flow button").last().click();
+            }
+            sample(page,CSV);
+            control(page,"Preview pipeline").click();
+            page.getByText("Report · Preview").waitFor();
+            assertEquals("sample-1|001",rows(page).getFirst());
+        });
+        var changed = design.readDraft(f.subject,f.ws,f.ns,oid);
+        assertFalse(changed.getDesign().getRecipe().getBindings().getFirst().getFields().getLast().getNullable());
+        assertEquals("Desktop report",changed.getDesign().getName());
+        assertEquals(source,changed.getDesign().getReaderId());
+        assertEquals(1,design.loadVersion(UUID.fromString(saved.getSubject().substring(9)),1,f.ns,oid).getVersion());
+    }
+
+    @Test @Order(58) void browserReviewsBothConsumersBeforeRename() throws Exception {
+        var f = desktopFixture("branch-review","CSV");
+        var api = new DesignResourceApi(api("administrators"));
+        var oid = UUID.fromString(org);
+        var draft = api.readDraft(f.subject,f.ws,f.ns,oid);
+        var recipe = draft.getDesign().getRecipe();
+        recipe.setStages(List.of(
+                stage(StageKind.SQL,"BaseRows","select id, name from SourceRows","SourceRows"),
+                stage(StageKind.SQL,"ItemNames","select id, name from BaseRows","BaseRows"),
+                stage(StageKind.SQL,"ItemKeys","select a.name from BaseRows a join ItemNames b on a.id = b.id","BaseRows","ItemNames"),
+                stage(StageKind.OUTPUT,"Report","select name from ItemKeys","ItemKeys")));
+        api.applyDraft(f.subject,f.ws,f.ns,oid,new DraftInput().baseVersion(0).design(draft.getDesign()),tag(draft.getRevision()));
+        withWorkspace("branch-review",page -> {
+            desktopDraft(page);
+            sample(page,"id,name\n1,West\n");
+            page.locator(".flow button").filter(new Locator.FilterOptions().setHasText("BaseRows")).click();
+            page.getByLabel("Result alias").fill("SourceData");
+            control(page,"Review rename").click();
+            var changes = page.locator(".proposal pre");
+            changes.first().waitFor();
+            assertEquals(4,changes.count());
+            for (int i : List.of(0,2)) {
+                assertTrue(changes.nth(i).innerText().contains("BaseRows"));
+                assertTrue(changes.nth(i+1).innerText().contains("SourceData"));
+            }
+            control(page,"Accept rename").click();
+            control(page,"Preview pipeline").click();
+            page.getByText("Report · Preview").waitFor();
+            assertEquals(List.of("West"),rows(page));
+        });
+        var revised = api.readDraft(f.subject,f.ws,f.ns,oid).getDesign().getRecipe().getStages();
+        assertEquals(List.of("SourceData"),revised.get(1).getInputs());
+        assertEquals(List.of("SourceData","ItemNames"),revised.get(2).getInputs());
+    }
+
+    @Test @Order(59) void browserReproducesCourseInEmptyNamespace() throws Exception {
+        var oid = UUID.fromString(org);
+        var admin = new AdministrationResourceApi(api("administrators"));
+        var ns = admin.createStructure(oid,structure(Kind.NAMESPACE,"Course rehearsal")).getId();
+        admin.addGrant(oid,new GrantInput().group("course-author").role(Role.PUBLISHER),ns);
+        var folder = Files.createDirectories(storage.resolve(org).resolve(ns.toString()).resolve("positions"));
+        var example = json.readTree(postJson(ns,"/lessons/positions",Map.of()).body());
+        var csv = Files.writeString(folder.resolve("holdings.csv"),example.required("csv").asText());
+        var design = new DesignResourceApi(api("administrators"));
+        assertTrue(design.definitions(ns,oid,null,null,"PIPELINE",10,null).getEntries().isEmpty());
+        withWorkspace("course-author",page -> {
+            visit(page,"Workbench");
+            control(page,"New connection").click();
+            page.getByLabel("Connection name").fill("Position files");
+            page.getByLabel("Base directory").fill("positions");
+            control(page,"Save connection").click();
+            control(page,"New reader").click();
+            page.getByLabel("New reader name").fill("Holdings");
+            control(page,"Create reader").click();
+            control(page,"Bind input from Holdings").click();
+            page.getByLabel("Connection for SourceRows").selectOption(new com.microsoft.playwright.options.SelectOption()
+                    .setLabel("Position files · v1"));
+            page.getByLabel("File name for SourceRows").fill("holdings.csv");
+            control(page,"Bind input").click();
+            page.getByText("Ready to build a pipeline").waitFor();
+            visit(page,"Pipelines");
+            control(page,"New pipeline").click();
+            page.getByLabel("Pipeline name").fill("Daily holdings");
+            page.getByText("Advanced definition").click();
+            var editor = page.getByLabel("Processing definition");
+            var recipe = (tools.jackson.databind.node.ObjectNode) json.readTree(editor.inputValue());
+            var binding = (tools.jackson.databind.node.ObjectNode) recipe.required("bindings").get(0);
+            binding.put("alias","h");
+            var fields = binding.putArray("fields");
+            for (String name : List.of("Account","ISIN","Quantity","Price","Currency")) {
+                String type = name.equals("Quantity") ? "INT32" : name.equals("Price") ? "DOUBLE" : "STRING";
+                fields.addObject().put("name",name).put("type",type).put("nullable",false);
+            }
+            var output = (tools.jackson.databind.node.ObjectNode) recipe.required("stages").get(0);
+            output.putArray("inputs").add("h");
+            output.put("statement","select Account as portfolio, ISIN as isin, Quantity as units, Price as price, Currency as currency from h");
+            recipe.putObject("output").put("format","JSON").put("replace",false);
+            editor.fill(recipe.toString());
+            control(page,"Apply to draft").click();
+            page.locator(".flow button").first().waitFor();
+            tab(page,"Sample data").click();
+            page.getByLabel("Load sample file").setInputFiles(csv);
+            page.getByText("Report · Preview").waitFor();
+            var download = page.waitForDownload(() -> control(page,"Download preview JSON").click());
+            assertEquals(json.readTree(example.required("preview").required("prepared").asText()),json.readTree(download.path().toFile()));
+            saveVersion(page);
+            page.getByText("Saved version 1.").waitFor();
+            control(page,"Versions").click();
+            control(page,"Inspect v1").click();
+            page.getByText("Daily holdings · v1").first().waitFor();
+        });
+        var saved = design.definitions(ns,oid,null,null,"PIPELINE",10,null).getEntries();
+        assertEquals(1,saved.size());
+        var recipe = design.loadVersion(saved.getFirst().getId(),1,ns,oid).getRecipe();
+        assertEquals("h",recipe.getBindings().getFirst().getAlias());
+        assertEquals(1,recipe.getBindings().getFirst().getVersion());
+        assertEquals("JSON",recipe.getOutput().getFormat());
+        assertEquals(1,design.definitions(ns,oid,null,null,"CONNECTION",10,null).getEntries().size());
+        assertEquals(1,design.definitions(ns,oid,null,null,"READER_PROVIDER",10,null).getEntries().size());
+        try (var files = Files.walk(folder.getParent())) {
+            assertEquals(List.of(csv),files.filter(Files::isRegularFile).toList());
+        }
+    }
+
     private void withWorkspace(String group, java.util.function.Consumer<Page> check) {
         try (var playwright = Playwright.create()) {
             var channel = System.getProperty("unify.browser",System.getProperty("os.name").startsWith("Windows") ? "msedge" : "chromium");
