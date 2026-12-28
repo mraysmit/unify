@@ -34,7 +34,8 @@ const failed: PreviewOutcome = { id, name: '', earlier: false, issues: [
 
 function Card({ outcome, progress }: { outcome?: PreviewOutcome, progress?: Progress }) {
   const [tab, show] = useState<ResultTab>('results')
-  return <Results outcome={outcome} progress={progress} cancel={() => { actions.push('cancel') }} tab={tab} show={show} records="Sample editor"
+  return <Results outcome={outcome} activity={{ events: progress ? [progress] : [], counts: outcome?.sample?.stageRows, status: 'Latest preview' }}
+    progress={progress} cancel={() => { actions.push('cancel') }} tab={tab} show={show} records="Sample editor"
     locate={name => name === 'Removed' ? undefined : () => { actions.push(name) }} />
 }
 const tab = (name: RegExp) => screen.getByRole('tab', { name })
@@ -52,6 +53,15 @@ test('rows open the values and source records behind them, in the order shown', 
   expect(within(dialog.getByRole('region', { name: 'Holdings records' })).getAllByRole('row').slice(1).map(row => row.textContent)).toEqual(['1A9', '5D(empty)'])
   await user.click(dialog.getByRole('button', { name: 'Done' }))
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('Activity reports stage counts without exposing input values', async () => {
+  const user = userEvent.setup()
+  render(<Card outcome={done} />)
+  await user.click(tab(/Activity/))
+  const activity = within(screen.getByRole('table', { name: 'Preview activity' }))
+  expect(activity.getAllByRole('row').slice(1).map(row => row.textContent)).toEqual(['HoldingsResult—4', 'RatesResult—3', 'EnrichedResult—4'])
+  expect(activity.queryByText('USD')).toBeNull()
 })
 
 test('unmatched and capped samples lead to the issue, its stage, the schema and the lineage', async () => {
