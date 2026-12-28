@@ -9,6 +9,7 @@ import { SignIn } from './features/Access'
 import { endSession, useSession } from './state/session'
 import { createWorkbench, type Workbench } from './store/api/workbench'
 import { theme } from './theme'
+import { clearTraining } from './api/training'
 import './theme.css'
 import './workbench.css'
 
@@ -53,6 +54,7 @@ async function boot() {
           bearer = ''
           clearTimeout(timer)
           unsubscribe()
+          clearTraining()
           workbench.clear()
         }
       })
