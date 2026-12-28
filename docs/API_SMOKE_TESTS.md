@@ -1,6 +1,6 @@
 # Packaged API smoke tests
 
-This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57–58, AC64, AC66, AC71–81. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
+This plan covers the server contract in [the implementation plan](IMPLEMENTATION_PLAN.md#4-java-api-contract), FR025, FR032, FR035, FR037, FR039–047 and AC57–58, AC64, AC66, AC71–83. Test the installed Quarkus service over HTTP with the local OIDC issuer, a disposable PostgreSQL 18 database, real files and both embedded engines. Use separate namespaces and temporary destinations. No deployment credentials or live customer data are needed.
 
 ## Running the checks
 
@@ -44,6 +44,27 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 
 Run the companion `browserManagesStructure` test with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#structureSmoke+browserManagesStructure"`. It checks recovery from a conflicting edit, pending drafts, saved pipeline preservation, non-empty namespace protection and administrator actions in Edge. The browser signs in again to verify that the selection survives a reload.
 
+### Desktop connectors, views and reuse
+
+- `browserCsvAndJsonSettings` checks a byte-order mark, blank records, an empty header and both JSON layouts. `browserJdbcRange` checks an inclusive result range, an invalid range and an open end. `browserHttpHandshake` rejects credentials in the URL and forbidden header names. A loopback listener counts requests separately from connections. Only the explicit read sends a GET with the selected header (AC82).
+- `browserDivisionOnBothEngines` verifies that dividing two integers returns DOUBLE with value 2.5 on SQLite and DuckDB. `browserReviewsBothConsumersBeforeRename` checks both before-and-after SQL pairs and the accepted inputs. The stage form tests cover case-only duplicates, join naming, reader creation and unsaved changes.
+- `viewInputChoiceSmoke` publishes a two-input view. An ambiguous bind without a choice and a bind naming an unrelated input fail. Select one of the matching inputs in Edge and verify the other remains intact in the joined rows. `publishedViewSmoke` retains the single-input and upgrade cases.
+- `browserInspectsBundlesAndActivity` checks actual preview counts, the open recipe and a local export. Recover from malformed JSON and verify no write requests. `browserReusesSettings` copies fields and an output query from version one, previews the changed draft and checks the original reader and saved version.
+
+### Training and native file selection
+
+`positionsLessonSmoke` compares the five-column Watch response with the uploaded CSV, verifies the typed JSON and rejects incompatible input. `browserResumesFirstPipelineCourse` covers CP0 through CP3, reattachment after a pause, recovery from a wrong file, restart, zoom and the unchanged regular draft, history and destination. Training resources are simulated. The application uses the Java preview engine.
+
+`browserReproducesCourseInEmptyNamespace` starts a Publisher with no pipeline, reader or connection. It creates the resources using the normal Workbench, edits the five fields, alias and SQL in **Advanced definition**, attaches the CSV from disk, compares every downloaded JSON object with the course response and inspects saved v1. It verifies one pipeline, one connection, one reader and no new destination file.
+
+The regular `browserReopensLessonFiles` test exercises disk files with Playwright. To include the native chooser on an interactive Windows desktop with Edge, run
+
+```powershell
+mvn -pl unify-server -am verify "-Dunify.nativeChooser=true" "-Dit.test=PackagedWorkbenchIT#browserReopensLessonFiles"
+```
+
+The opt-in [test helper](../unify-server/src/test/resources/lesson-chooser.ps1) addresses only the uniquely titled test window and its owned file dialog. Cancel, wrong CSV, malformed CSV, a renamed matching CSV, JSON reattachment and a reload with the original CSV are separate steps. Java checks each account and USD amount independently of the browser. This is automated native coverage. Record participant observations separately.
+
 ### Sensitive JDBC source checks
 
 - `sensitiveJdbcSourceSmoke` creates a named SQLite query in Edge. Switching an ordinary parameter to **Sensitive** clears its default. Preview and save take fresh masked values before the database exists. Reject execution with a missing value. Supply different account values for the first execution and its repeat, then compare each output CSV with the matching source row. Check the version, exported bundle, responses, history and service log for the unique test marker.
@@ -86,7 +107,7 @@ Run together with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchI
 
 ## Release evidence
 
-The clean six-module JDK 25 build on 27 December 2026 passed 816 Java tests and 52 Workbench tests. All 56 packaged checks passed, including 24 API smoke scenarios. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
+On 28 December 2026 the clean six-module JDK 25 build passed 826 Java tests and 55 Workbench tests. All 66 packaged checks passed, including 26 API smoke scenarios. Two additional Java Playwright checks passed against the same package in a separate JUnit run, bringing the total to 828 Java passes and 68 packaged checks. They verified the two-consumer rename and the empty-namespace course rehearsal. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
 
 The P04/P05 clean JDK 25 build on 27 December 2026 passed 806 Java tests and 48 Workbench tests with no failures or skips. The 43 packaged tests included all 22 API smoke scenarios and the multi-input JDBC browser check. Both PostgreSQL suites ran on 18.6. The live OpenAPI document and the generated contract matched the published snapshot.
 
