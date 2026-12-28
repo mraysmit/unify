@@ -25,12 +25,13 @@ import { LeaveDialog } from './LeaveDialog'
 import { Lesson } from './Lesson'
 import { panelKey, type Entry } from './Listing'
 import { Navigator } from './Navigator'
-import { defaultPreviewRows, exampleRecipe, Origins, OutputFormat, PipelineSettings, previewLimits, processing } from './Processing'
+import { defaultPreviewRows, exampleRecipe, Origins, OutputFormat, PipelineSettings, previewLimits, processing, rangeIssue } from './Processing'
 import { ReaderEditor, ReaderVersion, type ReaderSettings } from './Readers'
-import { downloadFile, previewStatus, Results, type PreviewOutcome, type ResultTab } from './Results'
+import { downloadFile, previewStatus, Results, type Activity, type PreviewOutcome, type ResultTab } from './Results'
 import { RunDetails, RunHistory } from './Runs'
 import { declarations, RunParameters } from './RunParameters'
 import { StageEditor } from './StageEditor'
+import { ConfigurationVisualizer } from './ConfigurationVisualizer'
 import { DefinitionWindow } from './Versions'
 
 type Props = { workbench: Workbench }
@@ -99,6 +100,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
   const resume = useRef(pendingSettings ? undefined : panels?.subject)
   const [enlarged, enlarge] = useState(false)
   const [note, setNote] = useState('')
+  const [activity, setActivity] = useState<Activity>({ events: [], status: 'No preview yet.' })
   const [progress, setProgress] = useState<Progress>()
   const running = useRef<{ id: string, controller: AbortController }>()
   const [preview, setPreview] = useState<PreviewOutcome>()
@@ -150,7 +152,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
   const navigate = useNavigate()
   const [, page = 'workbench', part] = pathname.split('/')
   const go = useCallback((path: string) => { void navigate('/' + path) }, [navigate])
-  const [panelled, openWindow] = useState<'search' | 'help' | 'lesson' | 'save'>()
+  const [panelled, openWindow] = useState<'search' | 'help' | 'lesson' | 'save' | 'bundle' | 'recipe'>()
   const [inspecting, inspect] = useState<Entry>()
   const tab = panels?.resultTab ?? 'results'
   const setTab = (resultTab: ResultTab) => panel(key, { resultTab })
@@ -247,7 +249,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
     panel(key, { subject: draft?.subject, stage: preserveSample ? stage : -1 })
     if (!preserveSample) setPreviewRows(defaultPreviewRows)
     if (!preserveSample) { setNote(''); enlarge(false) }
-    if (!preserveSample) { setSample(''); setTab('results'); setPreview(undefined) }
+    if (!preserveSample) { setSample(''); setTab('results'); setPreview(undefined); setActivity({ events: [], status: 'No preview yet.' }) }
     setDefinition(draft?.design.recipe ? JSON.stringify(draft.design.recipe, null, 2) : '')
     setInspection(undefined)
     setEdit(draft)
@@ -314,6 +316,8 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
     if (!changed) return edit
     if (!edit.design.name.trim()) throw new RequestFailure(0, 'Enter a pipeline name first. Your edits are kept.')
     const recipe = await composed()
+    const issue = recipe && rangeIssue(recipe)
+    if (issue) throw new RequestFailure(0, issue)
     const primary = recipe?.bindings[0]
     const saved = await client.apply(scope, { ...edit, design: { ...edit.design, recipe,
       readerId: primary?.providerId ?? edit.design.readerId, readerVersion: primary?.version ?? edit.design.readerVersion } },
@@ -486,8 +490,19 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
     running.current = { id: input.id, controller }
     setProgress({ phase: 'starting', completed: 0, total: 0, read: 0, written: 0 })
     try {
-      return await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), input, setProgress)
+      setActivity({ events: [], status: 'Preview running' })
+      const result = await client.previewEvents(scope, draft, AbortSignal.any([signal, controller.signal]), input, event => {
+        setProgress(event)
+        setActivity(last => {
+          const prior = last.events.at(-1)
+          const replace = prior?.phase === event.phase && prior.stage === event.stage
+          return { ...last, events: [...last.events.slice(-127, replace ? -1 : undefined), event] }
+        })
+      })
+      setActivity(last => ({ ...last, counts: result.stageRows, status: 'Preview complete' }))
+      return result
     } catch (error) {
+      setActivity(last => ({ ...last, status: controller.signal.aborted ? 'Preview cancelled' : 'Preview failed' }))
       if (!controller.signal.aborted) throw error
       setMessage('Preview cancelled. The destination is unchanged.')
       return undefined
@@ -629,7 +644,8 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
   const current = processing(definition)
   const typed = current && typeof current !== 'string' ? current : undefined
   const target = stage < 0 ? typed?.bindings[-stage - 1]?.alias : typed?.stages[stage]?.name
-  const ready = !!(editable && edit && (edit.revision || changed) && !blocked)
+  const rangeError = typed && rangeIssue(typed)
+  const ready = !rangeError && !!(editable && edit && (edit.revision || changed) && !blocked)
   const canPreview = ready && !!limits
   const canSave = ready && (changed || !!edit?.dirty)
   const place = 'Namespace ' + context.namespace.name + ' · Editing in ' + context.workspace.name
@@ -694,15 +710,16 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
     {target && <Button size="small" type="primary" icon={<PlayCircleOutlined />} aria-keyshortcuts="Control+Enter" disabled={!canPreview} onClick={() => previewInput(undefined, target)}>Preview stage</Button>}
   </div>
   const footer = <>
+    {rangeError && <p className="failure" role="alert">{rangeError}</p>}
     {!limits && <p className="failure" role="alert">Open Configure pipeline and enter preview limits from 1 to 1,000.</p>}
     {inspection && <div className="checked"><p role="status">Plan checked · {inspection.shape}</p><Origins columns={inspection.columns} /></div>}
     <div className="applyBar"><span className={changed ? 'pending' : undefined}>{changed
       ? 'Unapplied changes · applied when you preview, save or move on' : <><CheckCircleOutlined /> Changes are applied to the draft</>}</span>
       <Button type="text" size="small" icon={<ReloadOutlined />} disabled={!changed || busy}
         onClick={() => show(drafts.find(d => d.subject === edit?.subject) ?? (edit?.revision ? edit : undefined))}>Revert changes</Button>
-      <Button type="primary" size="small" icon={<CheckOutlined />} disabled={!changed || busy} onClick={() => run(async () => { await settle(sample) })}>Apply to draft</Button></div>
+      <Button type="primary" size="small" icon={<CheckOutlined />} disabled={!changed || busy || !!rangeError} onClick={() => run(async () => { await settle(sample) })}>Apply to draft</Button></div>
   </>
-  const results = <Results outcome={preview} progress={progress} cancel={cancelPreview} tab={tab} show={setTab} records={records} locate={locate} />
+  const results = <Results activity={activity} outcome={preview} progress={progress} cancel={cancelPreview} tab={tab} show={setTab} records={records} locate={locate} />
 
   return <Frame page={page} go={go} contexts={contexts} context={context} locked={blocked || !!leaving}
     scopeLocked={busy || !!leaving} name={access.currentData?.displayName}
@@ -714,6 +731,8 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
       save={canSave ? () => openWindow('save') : undefined}
       jump={index => { go('workbench'); void run(async () => { await keep(); selectStage(index) }) }}
       inspect={inspect} />
+    {(panelled === 'recipe' || panelled === 'bundle') && <ConfigurationVisualizer
+      recipe={panelled === 'recipe' ? typed : undefined} close={() => openWindow(undefined)} />}
     <Lesson client={client} scope={scope} open={panelled === 'lesson'} close={() => openWindow(undefined)} />
     <LeaveDialog open={!!leaving} name={edit?.design.name ?? ''} stay={() => { opener.current = null; setLeaving(undefined) }}
       save={() => {
@@ -751,10 +770,20 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
     <RunDetails detail={lastRun} close={() => setLastRun(undefined)} />
     <DefinitionWindow item={inspecting} close={() => { inspect(undefined); setFailure(''); setMessage('') }} outcome={inspecting && outcome}
       client={client} scope={scope} signal={signal} run={run} busy={busy}
-      bindView={editable && typed && !paged && granted.includes('BIND') ? async (item, version) => {
+      selected={stage} reuse={editable && typed && !paged ? async replace => {
         const recipe = await composed()
         if (!recipe) throw new RequestFailure(0, 'Open a typed pipeline first.')
-        const next = await client.bindView(scope, recipe, item.id, version, signal)
+        const next = replace(recipe)
+        await client.check(scope, next, signal)
+        updateRecipe(next)
+        inspect(undefined)
+        go('workbench')
+        setMessage('Settings copied to ' + target + '. Preview before saving.')
+      } : undefined}
+      target={typed} bindView={editable && typed && !paged && granted.includes('BIND') ? async (item, version, alias) => {
+        const recipe = await composed()
+        if (!recipe) throw new RequestFailure(0, 'Open a typed pipeline first.')
+        const next = await client.bindView(scope, recipe, item.id, version, signal, alias)
         updateRecipe(next)
         selectStage(next.stages.findIndex(s => s.viewId === item.id))
         inspect(undefined)
@@ -808,6 +837,10 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
           <Button disabled title="Requires Editor, Publisher or Administrator" aria-keyshortcuts="Control+Enter">Preview stage</Button><HelpTip about="preview" />
         </>}
         {edit && <>
+          {typed && <Button disabled={blocked} onClick={() => void run(async () => {
+            await composed()
+            openWindow('recipe')
+          })}>Visualize</Button>}{typed && <HelpTip about="visualize" />}
           {saved && <Button icon={<HistoryOutlined />} disabled={blocked} onClick={() => inspect(saved)}>Versions</Button>}{saved && <HelpTip about="versions" />}
           <Button icon={<SaveOutlined />} aria-keyshortcuts="Control+S" disabled={!canSave} onClick={() => openWindow('save')}>Save version</Button><HelpTip about="save" />
           <span className="divider" aria-hidden="true" />
@@ -884,7 +917,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
       {page === 'catalogue' && <CataloguePage {...source} context={context} layout={layout} setLayout={setLayout}
         prepare={editable ? reader => { setFailure(''); setMessage(''); setPreparing({ reader }) } : undefined}
         start={editable ? item => leave(() => start(item)) : undefined} register={publisher ? () => read() : undefined} />}
-      {page === 'pipelines' && <PipelinesPage {...source} context={context} active={edit?.subject} drafts={drafts}
+      {page === 'pipelines' && <PipelinesPage {...source} viewBundle={() => openWindow('bundle')} context={context} active={edit?.subject} drafts={drafts}
         browse={editable ? () => go('catalogue') : undefined} create={create}
         lastRun={granted.includes('VIEW_HISTORY') ? id => run(async () => setLastRun(await client.snapshot(scope, id, signal))) : undefined}
         open={editable ? (subject, configure) => leave(async () => {
