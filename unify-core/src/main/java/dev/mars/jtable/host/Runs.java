@@ -159,6 +159,20 @@ public record Runs(Configuration service) {
 
     public record Lesson(String csv, CsvPipeline.Sample preview) {}
 
+    public record PositionsInput(String csv, String alias, String format) {}
+
+    public Result<Lesson> positionsLesson(Scope scope, PositionsInput input) {
+        return service.check(scope, INSPECT, READ, (tx,policy) -> Result.ok(true)).then(allowed -> {
+            boolean watch = input == null || (input.csv() == null && input.alias() == null && input.format() == null);
+            if (!watch && (input.csv() == null || !"h".equals(input.alias()) || !"JSON".equals(input.format())))
+                return invalid("lesson-settings");
+            String csv = watch ? CsvPipeline.POSITIONS : input.csv().replace("\r\n","\n");
+            if (!CsvPipeline.POSITIONS.equals(csv)) return invalid("lesson-file");
+            var outcome = service.pipeline().positionsLesson(csv);
+            return outcome.preview() == null ? previewFailure(outcome) : Result.ok(new Lesson(csv,outcome.preview()));
+        });
+    }
+
     public Result<Lesson> lesson(Scope scope, String input) {
         return service.check(scope, INSPECT, READ, (tx,policy) -> Result.ok(true)).then(allowed -> {
             String csv = input == null ? CsvPipeline.LESSON : input.replace("\r\n","\n");
