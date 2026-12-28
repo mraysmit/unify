@@ -258,7 +258,10 @@ public record Plans(Configuration service) {
         });
     }
 
-    public record BindViewInput(Recipe recipe, UUID viewId, int version) {}
+    /** input selects the alias to rewire when more than one input matches the publication. */
+    public record BindViewInput(Recipe recipe, UUID viewId, int version, String input) {
+        public BindViewInput(Recipe recipe, UUID viewId, int version) { this(recipe, viewId, version, null); }
+    }
 
     /** Resolve an exact publication and propose an edit. No draft or business data is touched. */
     public Result<Recipe> bindView(Scope scope, BindViewInput request) {
@@ -296,12 +299,16 @@ public record Plans(Configuration service) {
                     query.inputs(), query.statement(), false, request.viewId(), request.version(),
                     query.parameters(), null, query.expectedSchema(), replace ? next.displayName() : query.displayName());
             if (replace) {
+                if (request.input() != null) return invalid("input");
                 stages.set(index, pin);
             } else {
                 var shared = next.inputs().stream().filter(query.inputs()::contains).toList();
-                if (next.viewId() != null || shared.size() != 1 || stages.stream().anyMatch(s -> request.viewId().equals(s.viewId())))
-                    return Result.invalid("incompatible-view", "viewId", "The next stage needs one matching input and must be editable");
-                String before = shared.getFirst();
+                if (next.viewId() != null || shared.isEmpty() || stages.stream().anyMatch(s -> request.viewId().equals(s.viewId())))
+                    return Result.invalid("incompatible-view", "viewId", "The next stage needs a matching input and must be editable");
+                if (request.input() == null && shared.size() > 1)
+                    return Result.invalid("ambiguous-view-input", "input", "Choose which input of the next stage to replace");
+                String before = request.input() == null ? shared.getFirst() : request.input();
+                if (!shared.contains(before)) return invalid("input");
                 var schemas = visible(RecipePlan.scope(recipe, index), next.inputs());
                 String sql = PortableSql.rename(schemas, next.statement(), next.types(), before, pin.name());
                 var inputs = next.inputs().stream().map(i -> i.equals(before) ? pin.name() : i).toList();
