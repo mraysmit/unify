@@ -4,6 +4,7 @@ import type { Sample, Selection } from '../api/configuration'
 import type { Workbench } from '../store/api/workbench'
 import { utf8 } from './BundleExchange'
 import { Dialog } from './Controls'
+import { FirstPipelineCourse } from './FirstPipelineCourse'
 import { downloadFile, SampleTable } from './Results'
 
 export function Lesson({ client, scope, open, close }: {
@@ -13,6 +14,7 @@ export function Lesson({ client, scope, open, close }: {
   const [result, display] = useState<Sample>()
   const [busy, wait] = useState(false)
   const [error, warn] = useState('')
+  const [course, setCourse] = useState(false)
   const [step, advance] = useState(0)
   async function practice(mode: 'watch' | 'files' | 'load' | 'compare', file?: File) {
     const current = new AbortController()
@@ -44,6 +46,7 @@ export function Lesson({ client, scope, open, close }: {
     } finally { if (!current.signal.aborted) wait(false) }
   }
   function leave() {
+    setCourse(false)
     controller.current?.abort()
     wait(false)
     display(undefined)
@@ -51,10 +54,12 @@ export function Lesson({ client, scope, open, close }: {
     advance(0)
     close()
   }
+  if (course && open) return <FirstPipelineCourse positions={client.positions} scope={scope} close={leave} />
   return <Dialog wide title="Convert holdings to USD" open={open} close={leave} footer={<Button onClick={leave}>Exit lesson</Button>}>
       <p>This exercise uses sample files. Your pipeline and live destinations stay unchanged.</p>
       <p>Multiply units by price, then apply the exchange rate. For B, 3 × 5 × 1.2 gives 18 USD.</p>
       <div className="row">
+        <Button disabled={busy} onClick={() => setCourse(true)}>First pipeline course</Button>
         <Button type="primary" disabled={busy} onClick={() => practice('watch')}>Watch</Button>
         <Button disabled={busy} onClick={() => practice('files')}>Get lesson files</Button>
       </div>
