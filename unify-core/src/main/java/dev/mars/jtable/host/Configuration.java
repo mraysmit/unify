@@ -81,7 +81,7 @@ public record Configuration(ConfigurationStore store, Actor actor, dev.mars.jtab
     public record Draft(String subject, Design design, int baseVersion, long revision, boolean dirty) {}
     public record Version(UUID id, int version, String kind, String name, String description, String category,
                           String connector, UUID readerId, Integer readerVersion, String createdBy, String createdAt, Recipe recipe,
-                          Endpoint endpoint) {}
+                          Endpoint endpoint, Integer viewIndex) {}
 
     public Administration administration() { return new Administration(this); }
     public Plans plans() { return new Plans(this); }
