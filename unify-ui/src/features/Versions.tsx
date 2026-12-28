@@ -1,6 +1,6 @@
 import { Button } from 'antd'
 import { Fragment, useEffect, useState } from 'react'
-import type { Endpoint, Revision, Selection, Version } from '../api/configuration'
+import type { Endpoint, Recipe, Revision, Selection, Version } from '../api/configuration'
 import { uses } from './Connections'
 import { Dialog } from './Controls'
 import type { Entry } from './Listing'
@@ -15,7 +15,10 @@ type Props = {
   run: (task: () => Promise<void>) => Promise<void>
   busy: boolean
   published?: (message: string) => void
-  bindView?: (item: Entry, version: number) => Promise<void>
+  target?: Recipe
+  selected: number
+  reuse?: (replace: (current: Recipe) => Recipe) => Promise<void>
+  bindView?: (item: Entry, version: number, input?: string) => Promise<void>
 }
 
 function PublishView({ stage, views, busy, publish }: {
@@ -81,10 +84,16 @@ export function DefinitionWindow({ item, close, outcome, probe, revise, download
   </Dialog>
 }
 
-function Versions({ client, scope, item, signal, run, busy, published, bindView }: Props) {
+function Versions({ client, scope, item, signal, run, busy, published, target, bindView, selected, reuse }: Props) {
+  const [input, chooseInput] = useState('')
   const [list, setList] = useState<Revision[]>([])
   const [detail, setDetail] = useState<Version>()
   const [compare, setCompare] = useState<Version>()
+  const index = detail?.viewIndex ?? -1
+  const following = target?.stages[index]
+  const query = detail?.recipe?.stages[index]
+  const matches = following && !following.viewId && query ? following.inputs.filter(alias => query.inputs.includes(alias)) : []
+  const choose = matches.length > 1
   const [views, setViews] = useState<Entry[]>([])
   const [failed, setFailed] = useState(false)
   const { org, ns } = scope
@@ -99,6 +108,8 @@ function Versions({ client, scope, item, signal, run, busy, published, bindView 
     void run(async () => setList([...list, ...await client.versions(scope, item.id, signal, before)]))
   }
   const recipe = detail?.recipe
+  const source = target?.bindings[-selected - 1]
+  const step = target?.stages[selected]
   const changed = compare?.recipe
   return <div className="versions">
     {failed && <p className="failure" role="alert">Unable to load the versions. Close this window and try again.</p>}
@@ -108,6 +119,7 @@ function Versions({ client, scope, item, signal, run, busy, published, bindView 
         const saved = await client.version(scope, item.id, v.version, signal)
         if (published && item.kind === 'PIPELINE' && saved.recipe?.stages.some(s => s.kind === 'SQL' && !s.viewId))
           setViews(await client.views(scope, signal))
+        chooseInput('')
         setDetail(saved)
         setCompare(undefined)
       })}>Inspect v{v.version}</Button>
@@ -119,11 +131,34 @@ function Versions({ client, scope, item, signal, run, busy, published, bindView 
       <h3>{detail.name} · v{detail.version}</h3>
       <p>{detail.description}</p>
       {item.kind === 'VIEW' && (bindView
-        ? <Button type="primary" disabled={busy} onClick={() => run(() => bindView(item, detail.version))}>Use view v{detail.version}</Button>
+        ? <>
+          {choose && <label>Replace input of {following?.name}
+            <select disabled={busy} value={input} onChange={e => chooseInput(e.target.value)}>
+              <option value="">Choose an input</option>
+              {matches.map(alias => <option key={alias}>{alias}</option>)}
+            </select>
+          </label>}
+          <Button type="primary" disabled={busy || (choose && !matches.includes(input))}
+            onClick={() => run(() => bindView(item, detail.version, choose ? input : undefined))}>Use view v{detail.version}</Button>
+        </>
         : <p className="hint">Open an editable pipeline with matching inputs to use this version.</p>)}
       {detail.endpoint && <dl className="pairs">{settings(detail.endpoint).map(([label, value]) =>
         <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}</dl>}
       {recipe && <p>{recipe.bindings.length} {recipe.bindings.length === 1 ? 'input' : 'inputs'} · {recipe.stages.length + 1} stages · {recipe.engine} · {recipe.output?.format ?? 'CSV'}</p>}
+      {recipe && item.kind === 'PIPELINE' && reuse && (source || step && !step.viewId) && <div>
+        <p>Copy to {source?.alias ?? step?.name} in the open pipeline. Its name and connections stay the same.</p>
+        {source && recipe.bindings.map(b => (b.source?.format ?? 'CSV') === (source.source?.format ?? 'CSV') &&
+          <Button key={b.alias} disabled={busy} onClick={() => run(() => reuse(current => ({
+            ...current, bindings: current.bindings.map((binding, i) => i === -selected - 1 ? { ...binding, fields: b.fields } : binding),
+          })))}>Reuse fields from {b.alias}</Button>)}
+        {step && recipe.stages.map(s => !s.viewId && s.kind === step.kind && JSON.stringify(s.inputs) === JSON.stringify(step.inputs) &&
+          <Button key={s.name} disabled={busy} onClick={() => run(() => reuse(current => ({
+            ...current, stages: current.stages.map((stage, i) => i === selected ? {
+              ...stage, statement: s.statement, rejectInvalid: s.rejectInvalid, parameters: s.parameters,
+              expectedSchema: s.expectedSchema, relationship: s.relationship,
+            } : stage),
+          })))}>Reuse settings from {s.name}</Button>)}
+      </div>}
       {recipe?.stages.map((stage, i) => <div key={i}>
         <strong>{stage.name} · {stage.kind}</strong><pre>{stage.statement}</pre>
         {published && item.kind === 'PIPELINE' && stage.kind === 'SQL' && !stage.viewId &&
