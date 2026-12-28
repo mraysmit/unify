@@ -166,6 +166,14 @@ public class RunResource {
         return Responses.send(sample.then(value -> value.plan().preview(value.text(), null, null)));
     }
 
+    @POST @Path("lessons/positions")
+    @Operation(operationId = "positionsLesson")
+    @APIResponse(responseCode = "200", description = "Isolated first pipeline exercise with typed JSON preview",
+            content = @Content(schema = @Schema(implementation = Runs.Lesson.class)))
+    public Response positionsLesson(Runs.PositionsInput input) {
+        return Responses.send(caller.get().runs().positionsLesson(scope(), input));
+    }
+
     public record LessonInput(String csv) {}
 
     @POST @Path("lessons/holdings")
