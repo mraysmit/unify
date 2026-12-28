@@ -144,6 +144,38 @@ public final class CsvPipeline {
         return new Transfer(null,recipe,null,null,13,13,Map.of()).process(null,null,null,csv);
     }
 
+    /** The five-column course has its own answer key. No connection or destination is accepted. */
+    public static final String POSITIONS = """
+            Account,ISIN,Quantity,Price,Currency
+            " A, Fund ",US001,2,10.00,usd
+            B,US002,3,5.00,EUR
+            C,US003,5,2.00,GBP
+            D,US004,4,4.00,CAD
+            E,US005,1,7.00,CHF
+            F,US006,6,3.00,JPY
+            G,US007,2,5.00,EUR
+            H,US008,8,1.00,USD
+            J,US009,1,100.00,JPY
+            K,US010,2,9.00,GBP
+            L,US011,5,10.00,USD
+            M,US012,2,5.00,EUR
+            """;
+
+    public Outcome positionsLesson(String csv) {
+        if (!POSITIONS.equals(csv)) throw new IllegalArgumentException("Use the course file");
+        var input = new Recipe.Binding("h",UUID.fromString("bc7d3f39-31b7-40e4-a7a1-125ffbc807dd"),1,List.of(
+                new Recipe.Field("Account",LogicalType.STRING,false),
+                new Recipe.Field("ISIN",LogicalType.STRING,false),
+                new Recipe.Field("Quantity",LogicalType.INT32,false),
+                new Recipe.Field("Price",LogicalType.DOUBLE,false),
+                new Recipe.Field("Currency",LogicalType.STRING,false)));
+        var output = new Recipe.Stage(Recipe.StageKind.OUTPUT,"Report",List.of("h"),
+                "select Account as portfolio, ISIN as isin, Quantity as units, Price as price, Currency as currency from h",
+                false,null,null);
+        var recipe = new Recipe("sqlite",List.of(input),List.of(output),Connector.of("JSON"));
+        return new Transfer(null,recipe,null,null,13,13,Map.of()).process(null,null,null,csv);
+    }
+
     public static final String LESSON = """
             account,units,price,rate
             "A, Fund",2,10,1
