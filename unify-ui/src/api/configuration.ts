@@ -124,7 +124,7 @@ const design = z.object({
 const draft = z.object({
   subject: z.string(), revision: z.number(), baseVersion: z.number(), dirty: z.boolean(), design,
 })
-const version = entry.extend({ recipe: recipe.nullish(), createdBy: z.string(), createdAt: z.string() })
+const version = entry.extend({ viewIndex: z.int().nonnegative().nullish(), recipe: recipe.nullish(), createdBy: z.string(), createdAt: z.string() })
 /** Record numbers count from 1 in the sample and leave out the header. */
 const sourceRecords = z.array(z.object({ alias: z.string(), records: z.array(z.int()) }))
 const previewIssue = z.object({ severity: z.enum(['ERROR', 'WARNING']), stage: text, message: z.string(), records: sourceRecords })
@@ -313,10 +313,12 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
         { recipe: value, stage, before, after }),
     outline: (s: Scope, value: Recipe, position: number, signal: AbortSignal) =>
       send(outline, root(s) + '/plans/outline', signal, 'POST', { recipe: value, position }),
-    bindView: (s: Scope, value: Recipe, viewId: string, version: number, signal: AbortSignal) =>
-      send(recipe, root(s) + '/plans/bind-view', signal, 'POST', { recipe: value, viewId, version }),
+    bindView: (s: Scope, value: Recipe, viewId: string, version: number, signal: AbortSignal, input?: string) =>
+      send(recipe, root(s) + '/plans/bind-view', signal, 'POST', { recipe: value, viewId, version, input }),
     compose: (s: Scope, input: Composition, signal: AbortSignal) =>
       send(composed, root(s) + '/plans/compose', signal, 'POST', input),
+    positions: (s: Scope, signal: AbortSignal, input?: { csv: string, alias: string, format: string }) =>
+      send(z.object({ csv: z.string(), preview: sample }), root(s) + '/lessons/positions', signal, 'POST', input ?? {}),
     lesson: (s: Scope, signal: AbortSignal, csv?: string) =>
       send(z.object({ csv: z.string(), preview: sample }), root(s) + '/lessons/holdings', signal, 'POST', { csv }),
     rename: (s: Scope, value: Recipe, before: string, after: string, signal: AbortSignal) =>
