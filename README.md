@@ -277,6 +277,22 @@ Use HTTPS at the deployment boundary. Open `/ui/` on that origin. The browser ke
 
 After an intentional API change, run `mvn -Prefresh-openapi -pl unify-server -am verify "-Dmaven.test.skip=true"`, review the [snapshot](unify-api/src/main/openapi/openapi.json) for compatibility, then run the full build. An ordinary build compares the snapshot with the generated and served schemas.
 
+### First pipeline course answer key
+
+Open **Holdings lesson** and choose **First pipeline course**. The [practice instructions](docs/USER_GUIDE.md#practise-a-first-pipeline) explain how to resume the simulated Publisher workspace. Only the checkpoint is saved in this browser tab. The server previews the course file through Java without live connections or writes.
+
+Keep this five-column course separate from the four-column USD exercise. Start with an empty training session. **Position files** holds a file location, **Files.Holdings** describes CSV, **h** binds the input and **Daily holdings** v1 prepares a new JSON file. There are 12 data rows and no rejected rows in the corrected file.
+
+| Input | Output | Type |
+| --- | --- | --- |
+| Account | portfolio | STRING |
+| ISIN | isin | STRING |
+| Quantity | units | INT32 |
+| Price | price | DOUBLE |
+| Currency | currency | STRING |
+
+The first CSV row is `" A, Fund ",US001,2,10.00,usd`. Keep the spaces and lowercase currency for the first mapping. Its first object is `{"portfolio":" A, Fund ","isin":"US001","units":2,"price":10.0,"currency":"usd"}`. In the second row the local value is 3 × 5 = 15 EUR. At 1.20 USD per EUR this is 18 USD. The USD rate is 1. For the planned follow-on exercises, the instrument lookup has no match for US011 or US012, so an inner join has 10 rows and a left join has 12. The deliberate failure examples use data row 2 for a non-numeric quantity, 3 for a missing ISIN, 4 for a negative quantity, 5 for an unsupported currency and 6 for a missing price.
+
 ### Practice with holdings
 
 Open **Holdings lesson** from the sidebar of the production Workbench. The exercise uses a fixed in-memory recipe and never opens a live reader, saves a draft or publishes to a destination. Choose **Watch** to run the example or **Get lesson files** to download `holdings.csv` and follow along. The service checks the uploaded sample against the lesson and uses the regular Java preview encoders. Download the JSON and reopen it for comparison. Closing the lesson leaves the open pipeline unchanged.
