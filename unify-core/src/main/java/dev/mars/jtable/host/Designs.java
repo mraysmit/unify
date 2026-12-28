@@ -210,6 +210,6 @@ public record Designs(Configuration service) {
                 body.path("connector").asText(""), reader == null ? null : reader.definition().value(),
                 reader == null ? null : reader.version(), version.createdBy(), version.createdAt().toString(),
                 dev.mars.jtable.pipeline.execution.Recipe.parse(body.path("recipe").asText(null)),
-                Connections.endpoint(body));
+                Connections.endpoint(body), body.hasNonNull("index") ? body.path("index").asInt() : null);
     }
 }
