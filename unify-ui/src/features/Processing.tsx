@@ -1,6 +1,6 @@
 import { Button } from 'antd'
 import { CopyOutlined, DeleteOutlined, InfoCircleOutlined } from './icons'
-import { csvEncodings, formats, recipe, type Design, type Draft, type Inspection, type Recipe } from '../api/configuration'
+import { csvEncodings, databases, formats, recipe, type Design, type Draft, type Inspection, type Recipe } from '../api/configuration'
 import { connectorFor, formatLabel } from './Connections'
 import { EditorPage } from './Controls'
 import type { EditorTools } from './StageEditor'
@@ -77,6 +77,39 @@ export function CsvEncoding({ name, value, change, busy }: {
   </label>
 }
 
+type Source = NonNullable<Recipe['bindings'][number]['source']>
+
+export function rangeIssue({ bindings }: Recipe) {
+  for (const { alias, source } of bindings) {
+    if (!source || !databases.some(db => db === source.format)) continue
+    const first = source.first ?? 1
+    if (first < 1 || first >= 2147483647) return alias + ' · First result row must be between 1 and 2147483646.'
+    if (source.last != null && (source.last < first || source.last >= 2147483647))
+      return alias + ' · Last result row must be at least the first row and at most 2147483646.'
+  }
+}
+
+export function SourceOptions({ name, value, busy, change }: {
+  name: string, value: Source, busy: boolean, change: (next: Source) => void
+}) {
+  if (value.format === 'CSV') return <>
+    <CsvEncoding name={name} busy={busy} value={value.encoding} change={encoding => change({ ...value, encoding })} />
+    <label><input type="checkbox" disabled={busy} checked={value.skipBlank ?? false}
+      onChange={e => change({ ...value, skipBlank: e.target.checked })} />Skip blank records</label>
+  </>
+  if (!databases.some(db => db === value.format)) return null
+  return <fieldset disabled={busy}><legend>Result rows</legend>
+    <div className="fields">{(['first', 'last'] as const).map(field =>
+      <label key={field}>{field === 'first' ? 'First result row' : 'Last result row'}
+        <input type="number" min={1} max={2147483646} step={1} placeholder={field === 'first' ? '1' : 'End'}
+          value={value[field] ?? ''} onChange={e => {
+            const raw = e.target.value
+            if (!raw || Number.isSafeInteger(Number(raw))) change({ ...value, [field]: raw ? Number(raw) : undefined })
+          }} /></label>)}</div>
+    <p className="hint">Both limits are inclusive. Count data rows from 1, excluding the sample header. Leave the last row blank to read to the end.</p>
+  </fieldset>
+}
+
 /** The output format of a typed pipeline. A connection is kept only while its type still suits the format. */
 export function OutputFormat({ recipe: valid, busy, update }: { recipe: Recipe, busy: boolean, update: (value: Recipe) => void }) {
   return <><label>Output format
@@ -88,6 +121,12 @@ export function OutputFormat({ recipe: valid, busy, update }: { recipe: Recipe, 
       {formats.filter(f => f !== 'HTTP_JSON').map(f => <option key={f} value={f}>{formatLabel(f)}</option>)}
     </select>
   </label>
+    {valid.output?.format === 'JSON' && <label>JSON formatting
+      <select disabled={busy} value={valid.output.indented ? 'Indented' : 'Compact'}
+        onChange={e => update({ ...valid, output: { ...valid.output, format: 'JSON', indented: e.target.value === 'Indented' } })}>
+        <option>Compact</option><option>Indented</option>
+      </select>
+    </label>}
     {(valid.output?.format ?? 'CSV') === 'CSV' && <CsvEncoding name="output" busy={busy} value={valid.output?.encoding}
       change={encoding => update({ ...valid, output: { ...valid.output, format: 'CSV', encoding } })} />}
   </>
