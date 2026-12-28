@@ -166,6 +166,7 @@ export function DefinitionsPage({ blocked, inspect, ...source }: Common) {
 }
 
 type PipelinesProps = Common & {
+  viewBundle: () => void
   context: Context, active?: string, drafts: Draft[]
   browse?: () => void, create?: () => void, open?: (subject: string, configure?: boolean) => void, resume?: (draft: Draft) => void
   execute?: (entry: Entry) => void, download?: (entry: Entry) => void
@@ -174,7 +175,7 @@ type PipelinesProps = Common & {
   exchange?: (close: () => void) => React.ReactNode
 }
 
-export function PipelinesPage({ context, active, drafts, blocked, inspect, browse, create, open, resume, execute, download, exchange, lastRun, ...source }: PipelinesProps) {
+export function PipelinesPage({ viewBundle, context, active, drafts, blocked, inspect, browse, create, open, resume, execute, download, exchange, lastRun, ...source }: PipelinesProps) {
   const entries = useEntries(source, 'pipelines', 'PIPELINE')
   const [importing, setImporting] = useState(false)
   const { data } = entries
@@ -182,6 +183,7 @@ export function PipelinesPage({ context, active, drafts, blocked, inspect, brows
   return <>
     <PageHeading title="Pipelines" about="pipelines" description={'Saved in namespace ' + context.namespace.name + '.' +
       (current ? ' ' + context.workspace.name + ' has “' + current.design.name + '” open in the Workbench.' : '')}>
+      <Button disabled={blocked} onClick={viewBundle}>View bundle</Button><HelpTip about="viewBundle" />
       {exchange && <Button icon={<UploadOutlined />} disabled={blocked} aria-expanded={importing} onClick={() => setImporting(!importing)}>Import bundle</Button>}{exchange && <HelpTip about="importing" />}
       {browse && <Button type="primary" icon={<PlusOutlined />} disabled={blocked || !create} onClick={create}>New pipeline</Button>}{browse && <HelpTip about="newPipeline" />}
     </PageHeading>
