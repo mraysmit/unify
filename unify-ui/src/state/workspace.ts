@@ -15,7 +15,7 @@ export interface Panels {
   browserTab?: 'catalogue' | 'data'
   sourceTab?: 'input' | 'fields'
   stageTab?: string
-  resultTab?: 'results' | 'sample' | 'schema' | 'issues' | 'lineage'
+  resultTab?: 'results' | 'sample' | 'schema' | 'issues' | 'lineage' | 'activity'
   search?: string
   filter?: string
   connector?: string
