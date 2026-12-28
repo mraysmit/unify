@@ -37,6 +37,22 @@ After signing in, press **Ctrl+K** to search the current namespace. Choose a pag
 5. **Ctrl+S** opens **Save version**, with an optional note. Choose **Save this version** or press **Enter** in the note field to confirm. Saving checks the sample again. **Versions** lists saved versions to inspect and compare. A Publisher can publish a saved SQL stage as a view there. Operators run a saved version from **Pipelines** and follow it in **Run history**.
 6. Run an isolated [holdings lesson](../README.md#practice-with-holdings) to practise downloading and checking preview files.
 
+### Practise a first pipeline
+
+In **Holdings lesson**, choose **First pipeline course**. This uses a separate five-column CSV. **Watch course** uses a bundled sample. To follow along, choose **Download course CSV** and **Start this lesson**. Create **Position files** with base directory `positions`, register the CSV reader **Holdings** in **Files**, then choose the downloaded file and bind it as `h`. Name the pipeline **Daily holdings** and select **JSON**. Preview and download the result. Reopen it with **Check course JSON** before you save and reopen the practice version.
+
+The course simulates a Publisher workspace. Saving records a practice checkpoint in this tab. It leaves your regular draft, files and history alone. **Pause lesson** and **Stop lesson** keep only the last completed checkpoint. Reattach your CSV when prompted. **Inspect starting configuration** shows what is available. **Build from scratch** resets the course after confirmation. Signing out clears progress.
+
+### Choose source and output settings
+
+For CSV, use **Skip blank records** to ignore empty records. Each header still needs a name. For a database, **First result row** and **Last result row** are inclusive and start at one, excluding the sample header. Leave the last row blank to continue to the end. For JSON output, choose **Compact** or **Indented** under **JSON formatting**. Preview again to inspect your changes.
+
+### Inspect and reuse settings
+
+**Visualize** shows the current pipeline's fields and stage dependencies. In **Pipelines**, **View bundle** opens a local export up to 2 MiB without uploading it. Check the root and version dependencies before deciding whether to import it.
+
+To copy fields, select the receiving source in the Workbench. To copy stage settings, select a stage with the same kind and inputs. In **Definition library**, choose the saved pipeline and inspect its version. Choose **Reuse fields** or **Reuse settings** for the source you want. The editor checks the plan and retains your names, reader versions and connections. Preview and save the edited pipeline when ready.
+
 ### Manage organisation structure
 
 Open **Organisation structure** and choose **Open** on the row for the workspace and namespace you want to use. Check the organisation in the same row. The current selection appears in the header.
@@ -54,7 +70,7 @@ Choose **Remove** and review the named item before confirming.
 ### Reuse a published SQL view
 
 1. As a Publisher, open **Pipelines**, choose **View** on the producer and inspect the saved version. Under the SQL stage, enter a new view name or select an existing view. The publish button shows the next version for an existing view. Publishing creates that version even when you use the same saved SQL again.
-2. Open the consuming pipeline with matching typed readers and earlier stages. In **Catalogue**, inspect the view, choose **Inspect v1** or another version, then choose **Use view** for that version. The next editable stage must have exactly one matching input. If the inputs are incompatible, the Workbench keeps the original pipeline.
+2. Open the consuming pipeline with matching typed readers and earlier stages. In **Catalogue**, inspect the view, choose **Inspect v1** or another version, then choose **Use view** for that version. When several inputs match, choose the alias to replace before selecting **Use view**. The other inputs stay in place. If the inputs are incompatible, the Workbench keeps the original pipeline.
 3. Preview the result and save when ready. To upgrade later, repeat the selection with a newer version. Existing saved versions keep their original pins.
 
 **Pipelines** shows the saved inputs, stage count including the source, output format and engine. **Last run** opens the latest retained preview or execution, which may refer to an earlier version. **Configure** opens the pipeline settings.
@@ -104,6 +120,7 @@ The limits apply to the open editor's stage and pipeline previews. They are sepa
 | **Schema** | Each field's type, whether it can be empty, and the source field or expression behind it. |
 | **Issues** | What needs attention, such as records without a match, a repeated key or a value that fails a rule. Each issue names its stage and source records. **Go to …** opens that stage. |
 | **Lineage** | The sources, how many of their records contributed, and how each join matched. |
+| **Activity** | Progress and record counts for the latest preview. A cancellation or failure appears here too. |
 
 Record numbers count from 1 and leave out the header. If a source has more records than the preview read, the page says **Source sample capped**. A missing match can then still exist in the full source, and totals can change.
 
