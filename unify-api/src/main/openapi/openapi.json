@@ -14,6 +14,9 @@
           "version" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "input" : {
+            "type" : "string"
           }
         }
       },
@@ -801,6 +804,20 @@
           },
           "lastRun" : {
             "$ref" : "#/components/schemas/LastRun"
+          }
+        }
+      },
+      "PositionsInput" : {
+        "type" : "object",
+        "properties" : {
+          "csv" : {
+            "type" : "string"
+          },
+          "alias" : {
+            "type" : "string"
+          },
+          "format" : {
+            "type" : "string"
           }
         }
       },
@@ -1733,6 +1750,10 @@
           },
           "endpoint" : {
             "$ref" : "#/components/schemas/Endpoint"
+          },
+          "viewIndex" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         }
       },
@@ -2860,6 +2881,66 @@
           "bearer" : [ ]
         } ],
         "summary" : "Lesson",
+        "tags" : [ "Run Resource" ]
+      }
+    },
+    "/api/v1/orgs/{org}/namespaces/{ns}/lessons/positions" : {
+      "parameters" : [ {
+        "name" : "ns",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      }, {
+        "name" : "org",
+        "in" : "path",
+        "required" : true,
+        "schema" : {
+          "$ref" : "#/components/schemas/UUID"
+        }
+      } ],
+      "post" : {
+        "operationId" : "positionsLesson",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PositionsInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "default" : {
+            "description" : "Authentication, scope, validation, conflict or service error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "Isolated first pipeline exercise with typed JSON preview",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Lesson"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "security" : [ {
+          "bearer" : [ ]
+        } ],
+        "summary" : "Positions Lesson",
         "tags" : [ "Run Resource" ]
       }
     },
