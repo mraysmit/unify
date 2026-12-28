@@ -198,12 +198,29 @@ function ProgressStrip({ progress: { phase, stage, completed, total, read }, can
     <Button size="small" type="text" icon={<StopOutlined />} aria-label="Cancel preview" onClick={cancel}>Cancel</Button></div>
 }
 
-const panels = { results: 'Results', sample: 'Sample data', schema: 'Schema', issues: 'Issues', lineage: 'Lineage' }
+const panels = { results: 'Results', sample: 'Sample data', schema: 'Schema', issues: 'Issues', lineage: 'Lineage', activity: 'Activity' }
 export type ResultTab = keyof typeof panels
 
+export type Activity = { events: Progress[], counts?: Sample['stageRows'], status: string }
+
+function PreviewActivity({ events, counts, status }: Activity) {
+  return <>
+    <p className="resultMessage">{status}</p>
+    {(events.length > 0 || counts) && <div className="tableWrap"><table aria-label="Preview activity">
+      <thead><tr><th>Stage</th><th>Phase</th><th>Read</th><th>Written</th></tr></thead>
+      <tbody>
+        {events.map(({ stage, phase, read, written }, i) =>
+          <tr key={i}><td>{stage || 'Pipeline'}</td><td>{phase}</td><td>{read}</td><td>{written}</td></tr>)}
+        {Object.entries(counts ?? {}).map(([name, rows]) =>
+          <tr key={name}><td>{name}</td><td>Result</td><td>—</td><td>{rows}</td></tr>)}
+      </tbody>
+    </table></div>}
+  </>
+}
+
 /** The last preview, its progress while it runs, and the sample records it reads. */
-export function Results({ outcome, progress, cancel, tab, show, records, locate }: {
-  outcome?: PreviewOutcome, progress?: Progress, cancel: () => void, tab: ResultTab, show: (tab: ResultTab) => void, records: React.ReactNode
+export function Results({ outcome, activity, progress, cancel, tab, show, records, locate }: {
+  outcome?: PreviewOutcome, activity: Activity, progress?: Progress, cancel: () => void, tab: ResultTab, show: (tab: ResultTab) => void, records: React.ReactNode
   /** Opens a source or stage by name, if the pipeline still has it. */
   locate: Locate
 }) {
@@ -213,6 +230,7 @@ export function Results({ outcome, progress, cancel, tab, show, records, locate 
   }
   const unmatched = sample?.joins.reduce((sum, join) => sum + join.reported, 0) ?? 0
   const body = () => {
+    if (tab === 'activity') return <PreviewActivity {...activity} />
     if (tab === 'sample') return <div className="cardBody">{records}</div>
     if (!outcome) {
       return <Empty icon={<PlayCircleOutlined />} title="No preview yet">
@@ -227,7 +245,7 @@ export function Results({ outcome, progress, cancel, tab, show, records, locate 
   }
   return <section className="card results" aria-label="Results">
     <div className="editorBar">
-      <Tabs label="Results" value={tab} change={show} items={(['results', 'sample', 'schema', 'issues', 'lineage'] as const).map(key =>
+      <Tabs label="Results" value={tab} change={show} items={(['results', 'sample', 'schema', 'issues', 'lineage', 'activity'] as const).map(key =>
         ({ key, label: panels[key], count: counts[key] }))} />
       {sample && <Download sample={sample} disabled={outcome.earlier || !!progress} />}
     </div>
