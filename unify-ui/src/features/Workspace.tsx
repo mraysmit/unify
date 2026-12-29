@@ -793,7 +793,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
       published={publisher ? info => { setRefresh(n => n + 1); setMessage(info) } : undefined}
       revise={publisher && !paged ? item => { inspect(undefined); read(item) } : undefined}
       connect={editable && !paged ? item => { inspect(undefined); connect({ connector: item.connector ?? 'FILE', usage: item.endpoint?.usage ?? 'READ' }, item) } : undefined}
-      download={granted.includes('INSPECT') ? download : undefined}
+      download={editable ? download : undefined}
       probe={granted.includes('TEST_CONNECTION') ? (item, mode) => run(async () => {
         const result = await client.connection(scope, item.id, item.version, mode, signal)
         if (result.successful) setMessage(result.detail)
@@ -925,7 +925,7 @@ function ScopedWorkspace({ workbench, context, contexts, reload, switched, setup
           go(configure ? 'workbench/settings' : 'workbench')
         }) : undefined}
         resume={editable ? draft => leave(() => { show(draft); go('workbench') }) : undefined}
-        execute={executable ? execute : undefined} download={granted.includes('INSPECT') ? download : undefined}
+        execute={executable ? execute : undefined} download={editable ? download : undefined}
         exchange={publisher ? close => <BundleExchange client={client} scope={scope} signal={signal} busy={blocked} run={run} close={close}
           imported={count => { setRefresh(n => n + 1); setMessage('Imported ' + count + ' versions.') }} /> : undefined} />}
       {page === 'connections' && <ConnectionsPage {...source} context={context} layout={panels?.connectionLayout ?? 'cards'}
