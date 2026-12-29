@@ -277,6 +277,19 @@ Use HTTPS at the deployment boundary. Open `/ui/` on that origin. The browser ke
 
 After an intentional API change, run `mvn -Prefresh-openapi -pl unify-server -am verify "-Dmaven.test.skip=true"`, review the [snapshot](unify-api/src/main/openapi/openapi.json) for compatibility, then run the full build. An ordinary build compares the snapshot with the generated and served schemas.
 
+### Package the server image
+
+Start with a verified six-module build. The [JVM image](unify-server/src/main/docker/Dockerfile.jvm) copies only the Quarkus application, including its matching Workbench assets. Build and check a local version from the repository root.
+
+```powershell
+docker build --build-arg VERSION=1.0-SNAPSHOT -t unify/server:1.0-snapshot-p07 -f unify-server/src/main/docker/Dockerfile.jvm unify-server/target/quarkus-app
+mvn -pl unify-server -am verify "-Dit.test=ServerImageCheck" "-Dunify.image=unify/server:1.0-snapshot-p07"
+```
+
+The image runs as UID and GID 10001 on port 8080. Configure the same database, issuer and namespace variables as for the JVM. Mount the namespace data root at `/data` with appropriate permissions for this user. For multiple workers, each instance needs access to the same destination storage. Keep credentials in deployment configuration. Terminate HTTPS at the deployment boundary.
+
+Use `/q/health/live` to check the process. Direct traffic only to instances passing `/q/health/ready`. Startup opens both engines before starting workers. Readiness checks PostgreSQL 18, the successful V1 migration and read access to the baseline tables. The [packaging check](unify-server/src/test/java/dev/mars/unify/server/ServerImageCheck.java) uses disposable PostgreSQL and identity fixtures and the specified local tag.
+
 ### First pipeline course answer key
 
 Open **Holdings lesson** and choose **First pipeline course**. The [practice instructions](docs/USER_GUIDE.md#practise-a-first-pipeline) explain how to resume the simulated Publisher workspace. Only the checkpoint is saved in this browser tab. The server previews the course file through Java without live connections or writes.
