@@ -24,7 +24,7 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 | History | Filter by pipeline, status and submission time. Verify the recorded name, ordering, cursor boundaries, stage counts and join counts. | Reject malformed ranges and foreign cursors. Inspect responses for sample, credential and record leakage. |
 | Repeat | Repeat a terminal execution with fresh values. Verify a new ID, original pipeline version, repeat link, replay of the same key and unchanged original. | Refuse previews, unfinished jobs, missing runs, denied roles and key reuse for a different operation. |
 | Retention | Set different age and count policies for previews and executions. Purge directly and on completion. Verify the retained run, another namespace and the original file. | Leave live jobs and namespaces without a policy alone. |
-| Recovery | Cancel work and simulate lease expiry before and during publication. Check the recorded destination outcome. | No automatic replay or duplicate publication. Multi-instance and production proxy checks remain P07 deployment tests. |
+| Recovery | Cancel work and simulate lease expiry before and during publication. Check the recorded destination outcome. | No automatic replay or duplicate publication. See [multi-instance recovery](#multi-instance-recovery-and-readiness) for the two-process checks. |
 
 ## Coverage boundaries
 
@@ -33,7 +33,7 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 - `sampleLifetimeSmoke` checks both preview routes after idle expiry and after a service restart with a live handle. Compare the restored draft with the original and search history and logs for a unique sample value.
 - `bindingSampleSmoke` uses two offline SQLite connections and one older provider version. Mix aliases and source parameters to check isolation. Change the SQL stage parameter, reload one binding and verify both preview routes, the untouched binding and the absence of database files. Check that a failed replacement preserves the previous handle.
 - `remoteJdbcSmoke` checks that Oracle and SQL Server require credential references, accept pinned query and output connections and save offline with no live database. Both packaged JDBC drivers must send a handshake to a local listener and report its failure. The [live tests](../README.md#oracle-and-microsoft-sql-server) require dedicated test databases.
-- `sampleFormatSmoke` exercises CSV, JSON, XML, HTTP JSON and offline H2 and SQLite sample contracts. The desktop `previewsExplainTheirResultsAndCanBeCancelled` check loads both files separately, rejects an invalid replacement and checks the original aggregate. Qualify session affinity, proxy cancellation and cross-instance recovery in P07.
+- `sampleFormatSmoke` exercises CSV, JSON, XML, HTTP JSON and offline H2 and SQLite sample contracts. The desktop `previewsExplainTheirResultsAndCanBeCancelled` check loads both files separately, rejects an invalid replacement and checks the original aggregate. Test session affinity and cancellation through the production proxy during release qualification.
 
 - `sensitiveEditorSmoke` checks that the Editor must re-enter a masked value when saving after a preview. Preview downloads are unavailable. Check that the saved declaration has no default.
 - `sensitiveParametersSmoke` checks declaration-only storage, required inputs, ordinary and streamed previews, save, execute, idempotent retries and fresh repeats. Pause claims in PostgreSQL, inspect the queued row, cancel one job, restart with another pending and verify that missing values fail before any destination writes. Check history, events, the exported bundle, responses and both service logs for a unique test value. The Operator must re-enter the value for a new run.
@@ -105,7 +105,27 @@ Run these with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#c
 
 Run together with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#previewLimitSmoke+encodedCsvSmoke+browserChecksEachSampleFormat"`.
 
+### Multi-instance recovery and readiness
+
+Run `mvn -pl unify-server -am verify "-Dit.test=ClusterIT"` with JDK 25 and Docker. [ClusterIT](../unify-server/src/test/java/dev/mars/unify/server/ClusterIT.java) uses a fresh PostgreSQL 18.6 container per case and starts separate JVMs with one worker each for cross-instance checks.
+
+- Queue more jobs than workers. Observe progress and cancel through the peer. Kill a busy worker and wait for lease expiry. Verify `ABANDONED` with `NOT_STARTED` and check that only an explicit repeat creates another file.
+- Hold the completion update after the destination file appears. Kill the writer, verify `ABANDONED` with `UNKNOWN` and retry the same key. Restore a custom-format dump into a new database, then read the original pipeline and the newly saved provider. Verify the original run ID, destination and absence of another source request.
+- Present a sample cookie and handle to both instances. Check the peer rejects it while the owner accepts it. Verify queued sensitive work cannot transfer, a remote retry conflicts, cancellation works and losing the owner fails pending sensitive work without storing the supplied value.
+- Revoke a grant and verify immediate denial on the peer. Race workspace edits with the same revision. Exactly one succeeds and the stale request receives HTTP 412.
+- Check issuer key retrieval and both engine versions at first readiness. Mark V1 unsuccessful, then separately hide a required table. Expect readiness to return 503. During the table outage check liveness remains 200, the generated client receives 503 and normal requests recover after repair.
+
+For an upgrade and rollback rehearsal, retain the complete earlier Quarkus application directory. Use an absolute path to its runner and a compatible V1 schema.
+
+```powershell
+mvn -pl unify-server -am verify "-Dit.test=ClusterIT#publicationLossAndRestoreNeverReplay" "-Dunify.previous.runner=C:\releases\previous\quarkus-app\quarkus-run.jar"
+```
+
+The earlier package starts the run. The current package recovers it and saves a new provider. The earlier package reads both definitions from the restored database. This checks application rollback on the same schema. Test transfers from older migrations separately. See the [container check](../README.md#package-the-server-image) for image qualification. Use the deployment proxy for the remaining affinity, progress streaming and cancellation checks.
+
 ## Release evidence
+
+On 29 December 2026 the clean six-module JDK 25 build passed 834 Java tests and 55 Workbench tests with no failures. The 74 packaged tests included 68 Workbench checks (26 API smoke scenarios) and six cluster checks on PostgreSQL 18.6. The generated and live OpenAPI documents matched the published snapshot. The optional live MySQL, Oracle and SQL Server tests were skipped because their fixtures were not configured. The image and P06 rollback checks passed separately.
 
 On 28 December 2026 the clean six-module JDK 25 build passed 826 Java tests and 55 Workbench tests. All 66 packaged checks passed, including 26 API smoke scenarios. Two additional Java Playwright checks passed against the same package in a separate JUnit run, bringing the total to 828 Java passes and 68 packaged checks. They verified the two-consumer rename and the empty-namespace course rehearsal. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
 
@@ -115,4 +135,4 @@ The packaged smoke scenarios check authoring, connection pins and driver handsha
 
 Run the smoke tests after each server contract change. Run the full clean verification before merging. Record the JDK, database, test totals, failures and skipped cases. Compare HTTP output with PostgreSQL history and committed files where relevant. Check both generated clients against the same published document. A passing schema comparison alone cannot establish the runtime behaviour.
 
-The single-instance tests expire the stopped service's lease in PostgreSQL to verify recovery deterministically. P07 still needs two active service instances to qualify owner routing, remote cancellation and failover. The [P04 profile](ENGINE_QUALIFICATION.md) applies to Java hosts on the measured platform. The packaged service pins the engine.
+The single-instance tests expire the stopped service's lease in PostgreSQL to verify recovery deterministically. The two-instance tests wait for actual lease expiry. The [P04 profile](ENGINE_QUALIFICATION.md) applies to Java hosts on the measured platform. The packaged service pins the engine.
