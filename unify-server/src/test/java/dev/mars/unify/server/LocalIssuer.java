@@ -23,6 +23,7 @@ final class LocalIssuer implements AutoCloseable {
     private final KeyPair keys;
     private final Map<String, String> challenges = new ConcurrentHashMap<>();
     final String issuer;
+    volatile boolean keysRequested;
     volatile String callback;
     volatile List<String> browserGroups = List.of("administrators");
 
@@ -34,8 +35,11 @@ final class LocalIssuer implements AutoCloseable {
         server.createContext("/.well-known/openid-configuration", e -> json(e, Map.of(
                 "issuer", issuer, "jwks_uri", issuer + "/keys", "authorization_endpoint", issuer + "/authorize",
                 "token_endpoint", issuer + "/token", "code_challenge_methods_supported", List.of("S256"))));
-        server.createContext("/keys", e -> json(e, Map.of("keys", List.of(Map.of("kty", "RSA", "alg", "RS256",
-                "use", "sig", "kid", "test", "n", unsigned(rsa.getModulus()), "e", unsigned(rsa.getPublicExponent()))))));
+        server.createContext("/keys", e -> {
+            keysRequested = true;
+            json(e, Map.of("keys", List.of(Map.of("kty", "RSA", "alg", "RS256",
+                "use", "sig", "kid", "test", "n", unsigned(rsa.getModulus()), "e", unsigned(rsa.getPublicExponent())))));
+        });
         server.createContext("/authorize", this::authorize);
         server.createContext("/token", this::exchange);
         server.start();
