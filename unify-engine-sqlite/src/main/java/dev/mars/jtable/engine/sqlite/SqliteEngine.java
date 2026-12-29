@@ -207,6 +207,13 @@ public final class SqliteEngine extends JdbcEngine {
 
     private static void applyMemoryCap(Connection connection, long memoryCap) throws SQLException {
         try (Statement statement = connection.createStatement()) {
+            // A page cap on the main database does not control sort and temporary tables.
+            statement.execute("PRAGMA temp_store = MEMORY");
+            try (var mode = statement.executeQuery("PRAGMA temp_store")) {
+                if (!mode.next() || mode.getInt(1) != 2) {
+                    throw new SQLException("SQLite did not accept in-memory temporary storage");
+                }
+            }
             long pageSize;
             try (ResultSet result = statement.executeQuery("PRAGMA page_size")) {
                 result.next();
