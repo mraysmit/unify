@@ -674,6 +674,8 @@ No row returned means another session revised it first. The caller gets `Conflic
 
 **Migrations.** The packaged server enables Flyway validation and migration at startup. [V1__configuration.sql](../unify-server/src/main/resources/db/migration/V1__configuration.sql) checks the PostgreSQL major version before creating the complete schema, including the execution queue and run history. The server also checks the major version when opening an existing store. The Java library does not run migrations itself.
 
+The [offline store transfer](STORE_TRANSFER.md) accepts the historical Flyway V1 through V5 chain, including earlier prefixes. It checks the version and checksum sequence and table layout before creating a new baseline in a dedicated PostgreSQL 18 database. It streams a read-only snapshot in dependency order and verifies row counts and ordered data digests before committing. The audit trigger is suspended only inside the transfer transaction to preserve existing events. Both sequences advance beyond their previous allocations. Active jobs, extra tables and unknown histories prevent transfer. The service never rewrites the older Flyway history.
+
 **Testing.** Store tests run against real PostgreSQL 18, using Testcontainers or a provided instance. In-memory or substitute databases are not acceptable (FR025, AC33).
 
 ## Ownership, design workspaces and drafts
