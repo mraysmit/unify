@@ -20,7 +20,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class LocalIssuer implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final HttpServer server;
-    private final KeyPair keys;
+    private record SigningKey(String id, KeyPair pair) {}
+    private volatile SigningKey current;
+
+    void rotate(String id) throws GeneralSecurityException {
+        current = new SigningKey(id, KeyPairGenerator.getInstance("RSA").generateKeyPair());
+    }
     private final Map<String, String> challenges = new ConcurrentHashMap<>();
     final String issuer;
     volatile boolean keysRequested;
@@ -28,17 +33,18 @@ final class LocalIssuer implements AutoCloseable {
     volatile List<String> browserGroups = List.of("administrators");
 
     LocalIssuer() throws Exception {
-        keys = KeyPairGenerator.getInstance("RSA").generateKeyPair();
-        var rsa = (RSAPublicKey) keys.getPublic();
+        rotate("test");
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         issuer = "http://127.0.0.1:" + server.getAddress().getPort();
         server.createContext("/.well-known/openid-configuration", e -> json(e, Map.of(
                 "issuer", issuer, "jwks_uri", issuer + "/keys", "authorization_endpoint", issuer + "/authorize",
                 "token_endpoint", issuer + "/token", "code_challenge_methods_supported", List.of("S256"))));
         server.createContext("/keys", e -> {
+            var key = current;
+            var rsa = (RSAPublicKey) key.pair().getPublic();
             keysRequested = true;
             json(e, Map.of("keys", List.of(Map.of("kty", "RSA", "alg", "RS256",
-                "use", "sig", "kid", "test", "n", unsigned(rsa.getModulus()), "e", unsigned(rsa.getPublicExponent())))));
+                "use", "sig", "kid", key.id(), "n", unsigned(rsa.getModulus()), "e", unsigned(rsa.getPublicExponent())))));
         });
         server.createContext("/authorize", this::authorize);
         server.createContext("/token", this::exchange);
@@ -80,13 +86,20 @@ final class LocalIssuer implements AutoCloseable {
     }
 
     String jwt(String audience, List<String> groups, int seconds, String issuingAuthority) throws GeneralSecurityException {
+        return jwt(audience,groups,seconds,issuingAuthority,"u1",0);
+    }
+
+    String jwt(String audience, List<String> groups, int seconds, String issuingAuthority,
+               String subject, long notBefore) throws GeneralSecurityException {
         var now = Instant.now().getEpochSecond();
-        var header = Map.of("alg", "RS256", "typ", "JWT", "kid", "test");
-        var claims = Map.of("sub", "u1", "name", "Alex", "iss", issuingAuthority, "aud", audience,
-                "iat", now - 300, "exp", now + seconds, "groups", groups);
+        var key = current;
+        var header = Map.of("alg", "RS256", "typ", "JWT", "kid", key.id());
+        var claims = new HashMap<String,Object>(Map.of("sub", subject, "name", "Alex", "iss", issuingAuthority, "aud", audience,
+                "iat", now - 300, "exp", now + seconds, "groups", groups));
+        if (notBefore > 0) claims.put("nbf",notBefore);
         var content = encode(JSON.writeValueAsBytes(header)) + "." + encode(JSON.writeValueAsBytes(claims));
         var signer = Signature.getInstance("SHA256withRSA");
-        signer.initSign(keys.getPrivate());
+        signer.initSign(key.pair().getPrivate());
         signer.update(content.getBytes(UTF_8));
         return content + "." + encode(signer.sign());
     }
