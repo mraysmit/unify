@@ -109,6 +109,15 @@ class SqliteEngineTest {
     }
 
     @Test
+    void cappedEnginesKeepTemporaryWorkOffDisk() throws IOException {
+        var schema = TableSchema.of(required("temp_store", LogicalType.INT32));
+        try (var engine = SqliteEngine.inMemory(64L * 1024 * 1024);
+             var setting = engine.query("PRAGMA temp_store", schema, 1)) {
+            assertEquals(2, setting.nextBatch().value(0, 0), "SQLite temp_store must be MEMORY");
+        }
+    }
+
+    @Test
     void inMemoryEnginesAreCappedByDefault() throws IOException {
         try (SqliteEngine engine = SqliteEngine.inMemory()) {
             assertEquals(SqliteEngine.DEFAULT_MEMORY_CAP, engine.memoryCap());
