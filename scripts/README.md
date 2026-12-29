@@ -2,6 +2,33 @@
 
 ## Scripts
 
+### `check-run-alerts.sh`
+
+Run this [read-only check](check-run-alerts.sh) once per shared PostgreSQL 18 store from a POSIX host with `psql`. Configure the connection with a libpq service and a password file or equivalent deployment secret. Grant the monitoring role database connection, schema usage and only the following table access.
+
+```sql
+GRANT SELECT (mode, status, submitted_at, lease_until, issue, destination, ended_at)
+ON run_record TO run_monitor;
+```
+
+```sh
+PGSERVICE=unify_monitor UNIFY_QUEUE_SECONDS=60 sh scripts/check-run-alerts.sh
+```
+
+Schedule the check every minute. The default queue threshold is 60 seconds. Set a positive whole number of seconds appropriate for the deployment. The check has five-second connection and statement timeouts. It prints counts only and sends no notifications itself. Route exit codes through the deployment's monitoring service.
+
+| Exit | Meaning | Response |
+|---|---|---|
+| 0 | OK | No matching execution in the current window. |
+| 2 | CRITICAL | Investigate the nonzero counts below. |
+| 3 | UNKNOWN | Check configuration, connectivity and permissions. Treat missing samples as a monitoring failure. |
+
+- **queue** counts executions waiting at least the configured duration. Check worker availability and the rate at which jobs finish.
+- **expired** includes overdue worker and queued owner leases plus runs that ended with `worker-lease-expired` or `sensitive-parameters-unavailable` in the last 15 minutes. Check the affected instance and use fresh sensitive inputs when a repeat is appropriate.
+- **unknown** counts executions ending with destination `UNKNOWN` in the last 15 minutes. Reconcile the destination with history before requesting a repeat. One run may count in both expired and unknown.
+
+The window uses retained execution history. Ensure retention covers the polling interval. A cleared count does not confirm that an uncertain write was reconciled. Keep the incident open until reviewed. For the load measurements and live queue check, see [server qualification](../docs/SERVER_QUALIFICATION.md).
+
 ### `test-production-stack.ps1`
 
 Run from the Unify repository root with sibling checkouts named `unify-query-studio` and `annper`. Use `-ProjectsRoot` to specify another parent directory. This read-only check compares the shared section of all three [production plans](../docs/IMPLEMENTATION_PLAN.md#adoption-across-the-three-projects). A missing plan or different baseline fails either command.
