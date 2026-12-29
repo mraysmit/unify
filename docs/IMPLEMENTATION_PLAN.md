@@ -4,7 +4,7 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.11 · Delivery plan · Updated 29 December 2026**
+**Version 1.12 · Delivery plan · Updated 29 December 2026**
 
 **Current status · P07 release qualification in progress.** P04 and P05 are verified. P06 automated desktop checks passed. See [P07 deployment evidence](#p07-deployment-evidence) for multi-instance tests, recovery and package rollback. P06 now covers [catalogue connector filtering](API_SMOKE_TESTS.md#catalogue-discovery) and [workspace search and shortcuts](API_SMOKE_TESTS.md#workspace-search-and-shortcuts) across all five roles (AC80). The P04/P05 build included live Oracle, SQL Server, MySQL and PostgreSQL tests. See [database verification](#database-verification) and the [24 December handover](../HANDOVER-2026-12-24-171143.md) for the results. Structure administration (AC57) and sensitive JDBC source checks (FR032) passed. [First pipeline setup and preference restoration](API_SMOKE_TESTS.md#first-pipeline-and-workspace-preferences) passed (AC81). [Desktop connector settings, integer division and multi-input views](API_SMOKE_TESTS.md#desktop-connectors-views-and-reuse) now have packaged coverage. First-time learner observations are scheduled for the final phase of P07 release qualification.
 
@@ -343,7 +343,7 @@ Use this register for status and sequencing. The [archived handover](archive/202
 | P04 | Verified on Windows 11, JDK 25 | Both engines passed the [processing corpus](#p04-processing-evidence). The [measured profile](ENGINE_QUALIFICATION.md) records eligible engines and unsupported budgets. |
 | P05 | Verified | [Connector and exchange tests](#p05-connector-and-exchange-evidence) cover AC65–69, AC75–76 and AC82. See [database verification](#database-verification) for live transports. |
 | P06 | Automated acceptance passed | [Desktop checks](#p06-desktop-workbench-evidence) cover FR047 and AC77–83, five roles, keyboard, axe, 200% zoom, concurrent editing and recovery. The packaged suite includes 26 API smoke scenarios. See [training verification](#training-verification) for the independent TR004 walkthrough. |
-| P07 | In progress | [Multi-instance recovery, image and rollback checks](#p07-deployment-evidence) passed locally. HAProxy passed locally. Complete target-network, resource and release checks in section 6. Include TR009 and the first-time learner sessions in UX01 during the final pilot. |
+| P07 | In progress | [Multi-instance recovery, image and rollback checks](#p07-deployment-evidence) passed locally. HAProxy passed locally. Local [resource and monitoring checks](SERVER_QUALIFICATION.md) passed. Complete target-network and release checks in sections 6 and 7. Include TR009 and the first-time learner sessions in UX01 during the final pilot. |
 | DOC01 | Review | P01. Recheck the user guide against the installed prototype. Record screen or command changes in the applicable section. |
 | DOC02 | Reviewed | Recorded the published driver POM license names and exact versions in [NOTICE](../NOTICE) and [NOTICE.md](../NOTICE.md). Neither integration driver is packaged with the P01 service. Recheck the distribution when adapters are selected. |
 | DOC03 | Verified | Before consolidation, a Java 25 JPMS consumer ran the example with the core JAR alone. A separate Java 25 client ran the same example with the merged core and its module-path dependencies, without the server or either engine. The connector links point to runnable tests. |
@@ -363,7 +363,9 @@ Worker loss before publication recorded `ABANDONED / NOT_STARTED`. Loss after th
 
 The two opt-in image checks passed separately from the clean build. The [HTTPS scenario](API_SMOKE_TESTS.md#https-proxy-and-owner-loss) used HAProxy 2.8.22, two Java 25 containers and PostgreSQL 18.6. Tests verified session affinity, live preview and execution cancellation, draft recovery, sample replacement, a submission retry with one history record, and removal and readmission of an unready backend. The test used a temporary certificate on the local Docker network.
 
-**Remaining release work.** Repeat the proxy checks on the target network. Qualify resource budgets and monitoring under load. Verify transfers from older stores, review AC71–74 and NFR001–007 against release evidence and conduct the final pilot. Repeat engine measurements if the target hardware or engine versions change.
+The [server load report](SERVER_QUALIFICATION.md) records three calibration trials and an independent monitored burst with 256 previews and 48 executions. Both engines rejected oversized inputs and recovered. All seven provisional limits passed. A seventh cluster scenario now verifies [PostgreSQL alerts](../scripts/README.md#check-run-alertssh) for stale work and uncertain writes. These results are separate from the earlier clean build.
+
+**Remaining release work.** Repeat proxy and sustained load checks on the target network with representative data. Confirm the deployment thresholds, polling and notification delivery. Verify transfers from older stores, review AC71–74 and NFR001–007 against release evidence and conduct the final pilot. Repeat engine measurements if the target hardware or engine versions change.
 
 ### Database verification
 
