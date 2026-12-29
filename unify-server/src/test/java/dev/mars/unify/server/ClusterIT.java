@@ -2,14 +2,9 @@ package dev.mars.unify.server;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
-import org.openapitools.client.ApiClient;
 import org.openapitools.client.ApiException;
 import org.openapitools.client.api.*;
 import org.openapitools.client.model.*;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 import java.net.*;
 import java.net.http.*;
@@ -17,102 +12,12 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Independent JVMs, one PostgreSQL store, a shared destination and a real HTTP source. */
 @Timeout(value = 3, unit = TimeUnit.MINUTES)
-class ClusterIT {
-    private final UUID org = UUID.randomUUID(), ns = UUID.randomUUID();
-    private final ObjectMapper json = new ObjectMapper();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final PostgreSQLContainer database = new PostgreSQLContainer("postgres:18.6-alpine");
-    private LocalIssuer issuer;
-    private String token;
-    @TempDir Path root;
-
-    @BeforeEach void start() throws Exception {
-        database.start();
-        issuer = new LocalIssuer();
-        token = issuer.jwt("unify",true,300);
-    }
-
-    @AfterEach void stop() {
-        try {
-            http.close();
-            if (issuer != null) issuer.close();
-        } finally { database.close(); }
-    }
-
-    private final class Node implements AutoCloseable {
-        final Process process;
-        final URI address;
-        final ApiClient client;
-        final RunResourceApi runs;
-
-        Node(String name, String jdbc) throws Exception {
-            this(name,jdbc,"target/quarkus-app/quarkus-run.jar");
-        }
-
-        Node(String name, String jdbc, String runner) throws Exception {
-            var log = root.resolve(name+".log");
-            var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
-                    "-Dquarkus.http.host=127.0.0.1","-Dquarkus.http.port=0","-jar",runner);
-            builder.environment().putAll(Map.of("UNIFY_ISSUER",issuer.issuer,"UNIFY_BROWSER_CLIENT","browser",
-                    "UNIFY_AUDIENCE","unify","UNIFY_ORGANISATION",org.toString(),"UNIFY_NAMESPACE",ns.toString(),
-                    "UNIFY_ADMIN_GROUP","administrators","UNIFY_CSV_ROOT",root.toString(),"UNIFY_WORKERS","1",
-                    "UNIFY_DB_URL",jdbc,"UNIFY_DB_USER",database.getUsername()));
-            builder.environment().put("UNIFY_DB_PASSWORD",database.getPassword());
-            process = builder.redirectErrorStream(true).redirectOutput(log.toFile()).start();
-            try {
-                address = listening(log);
-                client = authenticated(token);
-                runs = new RunResourceApi(client);
-            } catch (Throwable failure) {
-                close();
-                throw failure;
-            }
-        }
-
-        ApiClient authenticated(String bearer) {
-            return new ApiClient().setScheme("http").setHost("127.0.0.1").setPort(address.getPort())
-                    .setBasePath("").setRequestInterceptor(r -> r.header("Authorization","Bearer "+bearer)
-                            .timeout(Duration.ofSeconds(10)));
-        }
-
-        private URI listening(Path log) throws Exception {
-            var pattern = Pattern.compile("Listening on: (http://127[.]0[.]0[.]1:[0-9]+)");
-            for (int i = 0; i < 450 && process.isAlive(); i++) {
-                var match = pattern.matcher(Files.readString(log));
-                if (match.find()) return URI.create(match.group(1));
-                Thread.sleep(100);
-            }
-            return fail("No listener from packaged server. See "+log);
-        }
-
-        JsonNode health(String check, int status) throws Exception {
-            var response = http.send(HttpRequest.newBuilder(address.resolve("/q/health/"+check))
-                    .timeout(Duration.ofSeconds(10)).build(),HttpResponse.BodyHandlers.ofString());
-            assertEquals(status,response.statusCode(),response.body());
-            var body = json.readTree(response.body());
-            assertEquals(status == 200 ? "UP" : "DOWN",body.required("status").asText());
-            return body;
-        }
-
-        void crash() throws Exception {
-            process.destroyForcibly();
-            assertTrue(process.waitFor(10,TimeUnit.SECONDS));
-        }
-
-        @Override public void close() throws Exception {
-            if (process.isAlive()) {
-                process.destroy();
-                if (!process.waitFor(10,TimeUnit.SECONDS)) crash();
-            }
-        }
-    }
-
+class ClusterIT extends PackagedNodes {
     private static final String RECORDS = "[{\"id\":\"001\",\"name\":\"North\"}]";
 
     /** Each GET waits for its own release so claims are observable regardless of machine speed. */
@@ -149,9 +54,6 @@ class ClusterIT {
             threads.shutdownNow();
         }
     }
-
-    private Path folder() { return root.resolve(org.toString()).resolve(ns.toString()); }
-    private Path output(UUID id) { return folder().resolve(id+".csv"); }
 
     private ExecutionInput pipeline(Node node, Source source) throws Exception {
         Files.createDirectories(folder());
@@ -443,6 +345,46 @@ class ClusterIT {
                 assertEquals(winner,peer.contexts().getFirst().getWorkspace());
             }
         }
+    }
+
+    @Test void operationsAlertOnStaleWorkAndUnknownDelivery() throws Exception {
+        UUID id;
+        try (var feed = new Source(); var node = new Node("monitor",database.getJdbcUrl())) {
+            var input = pipeline(node,feed);
+            id = node.runs.submitExecution(ns,org,input).getId();
+            feed.next().countDown();
+            await(node,id,"COMPLETED");
+        }
+        // Freeze the worker, then vary the same real execution without racing the queue reaper.
+        installMonitor();
+        assertEquals("UNKNOWN run monitor unavailable",monitor(0,3));
+        try (var db = database.createConnection(""); var sql = db.createStatement()) {
+            checkAlert(0,"OK queue=0 expired=0 unknown=0");
+            assertEquals(1,sql.executeUpdate("update run_record set status='QUEUED', ended_at=null, "
+                    +"submitted_at=now()-interval '20 seconds',destination='NOT_STARTED' where id='"+id+"'"));
+            checkAlert(0,"OK queue=0 expired=0 unknown=0");
+            String job = " where id='"+id+"'";
+            sql.executeUpdate("update run_record set submitted_at=now()-interval '2 minutes'"+job);
+            checkAlert(2,"CRITICAL queue=1 expired=0 unknown=0");
+            sql.executeUpdate("update run_record set status='RUNNING',lease_until=now()-interval '1 second'"+job);
+            checkAlert(2,"CRITICAL queue=0 expired=1 unknown=0");
+            sql.executeUpdate("update run_record set status='ABANDONED',lease_until=null,ended_at=now(),"
+                    +"issue='worker-lease-expired',destination='UNKNOWN'"+job);
+            checkAlert(2,"CRITICAL queue=0 expired=1 unknown=1");
+            sql.executeUpdate("update run_record set status='FAILED',issue='sensitive-parameters-unavailable',"
+                    +"destination='NOT_STARTED'"+job);
+            checkAlert(2,"CRITICAL queue=0 expired=1 unknown=0");
+            sql.executeUpdate("update run_record set issue=null,destination='UNKNOWN'"+job);
+            checkAlert(2,"CRITICAL queue=0 expired=0 unknown=1");
+            sql.executeUpdate("update run_record set ended_at=now()-interval '20 minutes'"+job);
+            checkAlert(0,"OK queue=0 expired=0 unknown=0");
+            sql.executeUpdate("alter table run_record rename to unavailable_run");
+            checkAlert(3,"UNKNOWN run monitor unavailable");
+        }
+    }
+
+    private void checkAlert(int exit, String expected) throws Exception {
+        assertEquals(expected,monitor(60,exit));
     }
 
     @Test void readinessRequiresTheDefinitionStore() throws Exception {
