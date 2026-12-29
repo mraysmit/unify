@@ -140,6 +140,12 @@ mvn -pl unify-server -am verify "-Dit.test=ServerImageCheck" "-Dunify.image=unif
 
 Before release, repeat the user workflows through the actual ingress with a test namespace. Check certificate trust, session routing, progress delivery and cancellation. Use deployment health controls to drain an instance. Never modify migration history on a deployed store.
 
+### Load and operational alerts
+
+Run the [server qualification](SERVER_QUALIFICATION.md) separately from time-insensitive acceptance tests. Four concurrent callers preview 100 CSV records each per request while two workers process 48 saved jobs through the generated client. Check every result, the queue alert and its recovery, then submit 250,001 rows per engine. Expect `FAILED`, `row-limit-failed` and `NOT_STARTED` with no new file. Require a successful preview after each failure.
+
+`ClusterIT#operationsAlertOnStaleWorkAndUnknownDelivery` tests the [monitor](../scripts/README.md#check-run-alertssh) with a restricted PostgreSQL login. It stops the test worker before varying timestamps and outcomes in the isolated store. It checks fresh and prolonged waits, overdue and reaped leases, sensitive owner loss, unknown delivery, expiry of the lookback window, invalid configuration and an unavailable table.
+
 ## Release evidence
 
 On 29 December 2026 the clean six-module JDK 25 build passed 834 Java tests and 55 Workbench tests with no failures. The 74 packaged tests included 68 Workbench checks (26 API smoke scenarios) and six cluster checks on PostgreSQL 18.6. The generated and live OpenAPI documents matched the published snapshot. The optional live MySQL, Oracle and SQL Server tests were skipped because their fixtures were not configured. The image and P06 rollback checks passed separately.
