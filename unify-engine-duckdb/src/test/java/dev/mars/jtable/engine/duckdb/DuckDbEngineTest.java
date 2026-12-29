@@ -55,6 +55,23 @@ class DuckDbEngineTest {
     }
 
     @Test
+    void restrictedEnginesRefuseSpillAndRemainUsable() throws IOException {
+        var schema = TableSchema.of(required("n", LogicalType.INT32));
+        try (var engine = DuckDbEngine.restricted(16)) {
+            try (var setting = engine.query(
+                    "SELECT CAST(split_part(current_setting('max_temp_directory_size'), ' ', 1) AS INTEGER) AS n",
+                    schema, 1)) {
+                assertEquals(0, setting.nextBatch().value(0, 0));
+            }
+            var failure = assertThrows(IOException.class, () -> engine.materialize("oversize", schema,
+                    "SELECT i::INTEGER AS c1, i AS o FROM range(500000) t(i) ORDER BY repeat(md5(i::VARCHAR),4)",
+                    List.of(), 500000));
+            assertTrue(failure.getMessage().toLowerCase(java.util.Locale.ROOT).contains("memory"), failure.getMessage());
+            assertEquals(1, engine.materialize("after", schema, "SELECT 1 AS c1,1 AS o", List.of(), 1).rowCount());
+        }
+    }
+
+    @Test
     void loadsAndScansRecordsInOrder() throws IOException {
         TableSchema schema = TableSchema.of(required("id", LogicalType.INT32), nullable("day", LogicalType.DATE));
         RecordBatch input = RecordBatch.builder(schema, 2)
