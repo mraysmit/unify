@@ -108,11 +108,14 @@ public class RunResource {
     }
 
     @DELETE @Path("workspaces/{ws}/samples")
+    @Produces({"application/json", Problem.MEDIA})
     @Operation(operationId = "clearSamples")
     @APIResponse(responseCode = "204", description = "Discard this caller's samples in this workspace session")
     public Response clearSamples(@PathParam("ws") UUID workspace) {
         var scope = new Scope(org, ns, workspace);
         var service = caller.get();
+        var access = service.runs().previewAccess(scope);
+        if (!access.isOk()) return Responses.send(access);
         samples.clear(scope, service.actor().id(), session());
         return Response.noContent().build();
     }
@@ -220,7 +223,11 @@ public class RunResource {
     @Operation(operationId = "cancelPreview")
     @APIResponse(responseCode = "204", description = "The preview stops at its next check")
     public Response cancelPreview(@PathParam("ws") UUID workspace, @PathParam("id") UUID id) {
-        return previews.cancel(new RunningPreviews.Key(new Scope(org, ns, workspace), caller.get().actor().id(), id)) ? Response.noContent().build()
+        var scope = new Scope(org, ns, workspace);
+        var service = caller.get();
+        var access = service.runs().previewAccess(scope);
+        if (!access.isOk()) return Responses.send(access);
+        return previews.cancel(new RunningPreviews.Key(scope, service.actor().id(), id)) ? Response.noContent().build()
                 : Problem.response(404, "not-found", "This preview is not running here");
     }
 
