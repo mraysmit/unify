@@ -1,0 +1,50 @@
+{
+  "platform": "Windows 11 amd64, Intel Core Ultra 9 185H, JDK 25, PostgreSQL 18.6",
+  "date": "2026-12-29",
+  "workload": {
+    "workers": 2,
+    "clients": 4,
+    "previewsPerClient": 64,
+    "previewRows": 100,
+    "executions": 48,
+    "rowsPerExecution": 25000
+  },
+  "limits": {
+    "previewP95Ms": 180,
+    "queueP95Ms": 10200,
+    "jobsPerSecond": 4,
+    "heapMiB": 128,
+    "nativeMiB": 400,
+    "rssMiB": 528,
+    "tempMiB": 1
+  },
+  "calibration": [
+    {
+      "heapMiB": 96.5015,
+      "jobsPerSecond": 5.5817,
+      "nativeMiB": 318.8074,
+      "previewP95Ms": 93.1351,
+      "queueP95Ms": 6769.95,
+      "rssMiB": 415.2813,
+      "tempMiB": 0.7683
+    },
+    {
+      "heapMiB": 96.4205,
+      "jobsPerSecond": 5.4619,
+      "nativeMiB": 301.5659,
+      "previewP95Ms": 104.233,
+      "queueP95Ms": 6744.955,
+      "rssMiB": 411.2227,
+      "tempMiB": 0.7683
+    },
+    {
+      "heapMiB": 95.7262,
+      "jobsPerSecond": 5.3658,
+      "nativeMiB": 299.7133,
+      "previewP95Ms": 114.9203,
+      "queueP95Ms": 6795.109,
+      "rssMiB": 413.0898,
+      "tempMiB": 0.7683
+    }
+  ]
+}
