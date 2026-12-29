@@ -4,7 +4,7 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.13 · Delivery plan · Updated 29 December 2026**
+**Version 1.14 · Delivery plan · Updated 29 December 2026**
 
 **Current status · P07 release qualification in progress.** P04 and P05 are verified. P06 automated desktop checks passed. See [P07 deployment evidence](#p07-deployment-evidence) for multi-instance tests, recovery and package rollback. P06 now covers [catalogue connector filtering](API_SMOKE_TESTS.md#catalogue-discovery) and [workspace search and shortcuts](API_SMOKE_TESTS.md#workspace-search-and-shortcuts) across all five roles (AC80). The P04/P05 build included live Oracle, SQL Server, MySQL and PostgreSQL tests. See [database verification](#database-verification) and the [24 December handover](../HANDOVER-2026-12-24-171143.md) for the results. Structure administration (AC57) and sensitive JDBC source checks (FR032) passed. [First pipeline setup and preference restoration](API_SMOKE_TESTS.md#first-pipeline-and-workspace-preferences) passed (AC81). [Desktop connector settings, integer division and multi-input views](API_SMOKE_TESTS.md#desktop-connectors-views-and-reuse) now have packaged coverage. First-time learner observations are scheduled for the final phase of P07 release qualification.
 
@@ -218,7 +218,7 @@ The [deployment settings](../README.md#production-workbench) now include a dedic
 - **Operations.** The generated Java client exercises grant administration, isolated scopes, conflict recovery and restart. The Workbench manages namespace grants and uses the existing revision-checked API to [edit and remove structure](USER_GUIDE.md#manage-organisation-structure).
 - **Compatibility.** The Quarkus 4.0.1 BOM supplies Flyway 13.12.2 and pgJDBC 42.7.14. Both PostgreSQL suites use `postgres:18.6-alpine` and check the server major version through JDBC. The baseline checks the server version before creating the tables. The [store startup check](../unify-server/src/main/java/dev/mars/unify/postgres/PostgresConfiguration.java) also runs when the schema is current. On 24 December the packaged service rejected an unsupported major version both before creating the organisation table and with a restored, up-to-date V1 schema. Retest before release and on dependency upgrades.
 
-This evidence covers the configuration portions of AC55–58, AC63 and AC71–73. Execution settings, full stage payloads, business record processing, job permissions, run history and bundle import require further acceptance as those operations ship. The live [OpenAPI snapshot](../unify-api/src/main/openapi/openapi.json) defines the available operations.
+This evidence covers the configuration portions of AC55–58, AC63 and AC71–73. The [P07 review](RELEASE_ACCEPTANCE.md) connects the later execution, processing, permission, history and bundle checks to the release criteria. The live [OpenAPI snapshot](../unify-api/src/main/openapi/openapi.json) defines the available operations.
 
 ### P03 qualification record
 
@@ -357,7 +357,11 @@ Use this register for status and sequencing. The [archived handover](archive/202
 
 ### P07 deployment evidence
 
-The 29 December 2026 clean build passed 834 Java and 55 Workbench tests. See [release evidence](API_SMOKE_TESTS.md#release-evidence) for the three optional database skips and separate package checks. The six [packaged cluster tests](API_SMOKE_TESTS.md#multi-instance-recovery-and-readiness) on PostgreSQL 18.6 cover a queue larger than the combined worker pool, remote progress and cancellation, owner loss, explicit repeat, session isolation, grant revocation and concurrent workspace edits. Readiness detects a failed migration and a missing table. Startup verifies both engines and retrieves identity keys.
+The [release review](RELEASE_ACCEPTANCE.md) covers AC71–74 and NFR001–007. The latest clean build passed 843 Java and 55 Workbench tests. It verified grant and group changes, signature checks, signing-key rotation, author attribution and log filtering. The Workbench and host enforce the same export permissions. Both engines passed cumulative preview limit checks. Capped SQLite uses in-memory temporary storage and restricted DuckDB recovers after refusing an oversized sort.
+
+The [final package check](API_SMOKE_TESTS.md#release-evidence) passed 35 selected tests, including the real Keycloak service account flow and missing bundle version responses. Valid credentials with a missing grant receive 403. Invalid credentials receive 401. A missing version returns 404.
+
+An earlier 29 December 2026 clean build passed 834 Java and 55 Workbench tests. See [release evidence](API_SMOKE_TESTS.md#release-evidence) for the three optional database skips and separate package checks. The six [packaged cluster tests](API_SMOKE_TESTS.md#multi-instance-recovery-and-readiness) on PostgreSQL 18.6 cover a queue larger than the combined worker pool, remote progress and cancellation, owner loss, explicit repeat, session isolation, grant revocation and concurrent workspace edits. Readiness detects a failed migration and a missing table. Startup verifies both engines and retrieves identity keys.
 
 Worker loss before publication recorded `ABANDONED / NOT_STARTED`. Loss after the file appeared but before completion was acknowledged recorded `ABANDONED / UNKNOWN`. The restored database preserved the submission key without replay. The P06 package at `6aac3f3` read definitions saved by the current build after restoring the backup. This rehearsal used the same V1 schema throughout. The separate [image test](../README.md#package-the-server-image) verified the non-root runtime, Workbench, published contract and authenticated capabilities.
 
@@ -367,7 +371,7 @@ The [server load report](SERVER_QUALIFICATION.md) records three calibration tria
 
 The [historical migration rehearsal](API_SMOKE_TESTS.md#historical-store-transfer) verified each version of the pre-consolidation schema in Git. The archived V1 required PostgreSQL 19 on the source. The current application and all new destinations use PostgreSQL 18.6. A five-script source created through the old API preserved pins, audit records, sequence positions, drafts, preferences and terminal history. A failed late insert rolled back all copied data. Unsupported histories require separate assessment.
 
-**Remaining release work.** Repeat proxy and sustained load checks on the target network with representative data. Confirm deployment thresholds, polling and notification delivery. Rehearse the transfer on an installation backup before cutover. Review AC71–74 and NFR001–007 against release evidence and conduct the final pilot. Repeat engine measurements if the target hardware or engine versions change.
+**Remaining release work.** Repeat proxy and sustained load checks on the target network with representative data. Confirm deployment thresholds, polling and notification delivery. Rehearse the transfer on an installation backup before cutover. Use the [AC71–74 and NFR001–007 review](RELEASE_ACCEPTANCE.md) to verify the deployment identity provider, log handling and resource bounds. Conduct the final pilot. Repeat engine measurements if the target hardware or engine versions change.
 
 ### Database verification
 
