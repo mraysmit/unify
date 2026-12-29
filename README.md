@@ -301,6 +301,16 @@ The [HAProxy configuration](unify-server/src/main/docker/haproxy.cfg) serves HTT
 
 The image check above also exercises this configuration with HAProxy 2.8, a temporary certificate and two local server containers. See the [proxy smoke test](docs/API_SMOKE_TESTS.md#https-proxy-and-owner-loss) for the checks to repeat on the deployment network.
 
+### Check load and monitor the execution queue
+
+The [packaged server workload](docs/SERVER_QUALIFICATION.md) exercises concurrent requests, verifies committed output on SQLite and DuckDB, checks refusal above 250,000 rows and compares seven measurements to a local Windows 11 and JDK 25 profile. Recalibrate for different deployment hardware.
+
+```powershell
+mvn -pl unify-server -am verify "-Dit.test=ServerLoadCheck,ClusterIT"
+```
+
+Use [the PostgreSQL monitoring check](scripts/README.md#check-run-alertssh) once per shared store. It reports prolonged queues, expired leases and uncertain destinations. Configure the deployment monitor to act on nonzero exit codes. An unknown destination requires reconciliation before a repeat.
+
 ### First pipeline course answer key
 
 Open **Holdings lesson** and choose **First pipeline course**. The [practice instructions](docs/USER_GUIDE.md#practise-a-first-pipeline) explain how to resume the simulated Publisher workspace. Only the checkpoint is saved in this browser tab. The server previews the course file through Java without live connections or writes.
