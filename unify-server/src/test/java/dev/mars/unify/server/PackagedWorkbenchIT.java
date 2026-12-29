@@ -1977,6 +1977,12 @@ class PackagedWorkbenchIT {
                 viewer.keyboard().press("Control+s");
                 assertEquals(0,viewer.getByLabel("Version note").count());
                 assertEquals(0,viewer.locator(".editor").count());
+                visit(viewer,"Pipelines");
+                control(viewer,"View Two editors").waitFor();
+                assertEquals(0,control(viewer,"Export bundle for Two editors").count());
+                control(viewer,"View Two editors").click();
+                viewer.locator("dialog[open] h2").getByText("Two editors").waitFor();
+                assertEquals(0,control(viewer,"Export bundle").count());
                 viewer.close();
                 var first = login(browser,"publishers");
                 var second = login(browser,"publishers");
