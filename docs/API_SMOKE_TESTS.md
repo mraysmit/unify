@@ -105,6 +105,19 @@ Run these with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#c
 
 Run together with `mvn -pl unify-server -am verify "-Dit.test=PackagedWorkbenchIT#previewLimitSmoke+encodedCsvSmoke+browserChecksEachSampleFormat"`.
 
+### Service identities and grants
+
+[RoleAccessIT](../unify-server/src/test/java/dev/mars/unify/server/RoleAccessIT.java) runs in the standard build. It starts a packaged server against disposable PostgreSQL 18.6 for each scenario. [KeycloakCheck](../unify-server/src/test/java/dev/mars/unify/server/KeycloakCheck.java) is an additional opt-in service identity check. Run both with the associated browser and bundle tests from the repository root.
+
+```powershell
+mvn -pl unify-server -am verify "-Dit.test=RoleAccessIT,KeycloakCheck,PackagedWorkbenchIT#browserCompletesPkceWithKeyboard+browserConcurrentEditorsAndViewerShortcuts+bundleJsonReaderAndXmlPublication+browserInspectsBundlesAndActivity"
+```
+
+- Use Docker with `quay.io/keycloak/keycloak:26.8.2`. The test imports two temporary realms and creates service accounts with a random secret. It verifies a valid client credentials token, then checks HTTP 401 for an absent token, an expired token, the wrong audience and the other realm. It searches the packaged log for those credentials.
+- The loopback issuer tests use a separate subject and display name, rotate signing keys and send malformed JSON with each credential. Expect 401 before JSON validation and 400 for the same body with a valid token. Check each stored author and run actor against the subject. Search all public tables and the packaged log for token values. The packaged logging filter replaces the provider's signature verification detail with a generic warning.
+- Compare generated-client and host results for every role at organisation and namespace scope and for a caller without grants. Revoke an Editor grant and retry the same session. A new read-only token and a revoked grant must both return 403 for sample deletion and preview cancellation. Restoring the grant must recover the untouched sample. An authorised deletion must return 204.
+- In the Workbench, open **Pipelines** as a Viewer. Check both the row and details for the absence of **Export bundle**. An Editor can export. A missing version returns 404 for both lookup and export. An invalid version number returns 422.
+
 ### Multi-instance recovery and readiness
 
 Run `mvn -pl unify-server -am verify "-Dit.test=ClusterIT"` with JDK 25 and Docker. [ClusterIT](../unify-server/src/test/java/dev/mars/unify/server/ClusterIT.java) uses a fresh PostgreSQL 18.6 container per case and starts separate JVMs with one worker each for cross-instance checks.
@@ -166,7 +179,11 @@ Run the [server qualification](SERVER_QUALIFICATION.md) separately from time-ins
 
 ## Release evidence
 
-On 29 December 2026 the clean six-module JDK 25 build passed 834 Java tests and 55 Workbench tests with no failures. The 74 packaged tests included 68 Workbench checks (26 API smoke scenarios) and six cluster checks on PostgreSQL 18.6. The generated and live OpenAPI documents matched the published snapshot. The optional live MySQL, Oracle and SQL Server tests were skipped because their fixtures were not configured. The image and P06 rollback checks passed separately.
+The P07 access review on 29 December 2026 passed 843 Java tests and 55 Workbench tests in a clean JDK 25 build. The 79 packaged tests comprised seven cluster checks, 68 Workbench checks including 26 API smoke scenarios, and four identity and permission checks. The optional MySQL, Oracle and SQL Server tests skipped because their fixtures were absent. The generated and live OpenAPI documents matched the published snapshot.
+
+A subsequent package rebuild included the missing bundle version fix and expanded host comparisons. All 35 selected checks passed on PostgreSQL 18.6. They comprised the same 26 API smoke scenarios, three bundle and browser regressions, five RoleAccessIT scenarios and one Keycloak 26.8.2 service identity check. These results overlap the clean build.
+
+Earlier on 29 December 2026 the clean six-module JDK 25 build passed 834 Java tests and 55 Workbench tests with no failures. The 74 packaged tests included 68 Workbench checks (26 API smoke scenarios) and six cluster checks on PostgreSQL 18.6. The generated and live OpenAPI documents matched the published snapshot. The optional live MySQL, Oracle and SQL Server tests were skipped because their fixtures were not configured. The image and P06 rollback checks passed separately.
 
 On 28 December 2026 the clean six-module JDK 25 build passed 826 Java tests and 55 Workbench tests. All 66 packaged checks passed, including 26 API smoke scenarios. Two additional Java Playwright checks passed against the same package in a separate JUnit run, bringing the total to 828 Java passes and 68 packaged checks. They verified the two-consumer rename and the empty-namespace course rehearsal. PostgreSQL 18.6 ran in both suites. The live and generated OpenAPI documents matched the published snapshot. The optional live Oracle, SQL Server and MySQL tests were skipped because those fixtures were absent.
 
