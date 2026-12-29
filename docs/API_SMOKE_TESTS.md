@@ -33,7 +33,7 @@ The suite creates its own PostgreSQL 18.6 container, issuer, namespace fixtures 
 - `sampleLifetimeSmoke` checks both preview routes after idle expiry and after a service restart with a live handle. Compare the restored draft with the original and search history and logs for a unique sample value.
 - `bindingSampleSmoke` uses two offline SQLite connections and one older provider version. Mix aliases and source parameters to check isolation. Change the SQL stage parameter, reload one binding and verify both preview routes, the untouched binding and the absence of database files. Check that a failed replacement preserves the previous handle.
 - `remoteJdbcSmoke` checks that Oracle and SQL Server require credential references, accept pinned query and output connections and save offline with no live database. Both packaged JDBC drivers must send a handshake to a local listener and report its failure. The [live tests](../README.md#oracle-and-microsoft-sql-server) require dedicated test databases.
-- `sampleFormatSmoke` exercises CSV, JSON, XML, HTTP JSON and offline H2 and SQLite sample contracts. The desktop `previewsExplainTheirResultsAndCanBeCancelled` check loads both files separately, rejects an invalid replacement and checks the original aggregate. Test session affinity and cancellation through the production proxy during release qualification.
+- `sampleFormatSmoke` exercises CSV, JSON, XML, HTTP JSON and offline H2 and SQLite sample contracts. The desktop `previewsExplainTheirResultsAndCanBeCancelled` check loads both files separately, rejects an invalid replacement and checks the original aggregate. See [HTTPS proxy and owner loss](#https-proxy-and-owner-loss) for affinity and cancellation.
 
 - `sensitiveEditorSmoke` checks that the Editor must re-enter a masked value when saving after a preview. Preview downloads are unavailable. Check that the saved declaration has no default.
 - `sensitiveParametersSmoke` checks declaration-only storage, required inputs, ordinary and streamed previews, save, execute, idempotent retries and fresh repeats. Pause claims in PostgreSQL, inspect the queued row, cancel one job, restart with another pending and verify that missing values fail before any destination writes. Check history, events, the exported bundle, responses and both service logs for a unique test value. The Operator must re-enter the value for a new run.
@@ -121,7 +121,24 @@ For an upgrade and rollback rehearsal, retain the complete earlier Quarkus appli
 mvn -pl unify-server -am verify "-Dit.test=ClusterIT#publicationLossAndRestoreNeverReplay" "-Dunify.previous.runner=C:\releases\previous\quarkus-app\quarkus-run.jar"
 ```
 
-The earlier package starts the run. The current package recovers it and saves a new provider. The earlier package reads both definitions from the restored database. This checks application rollback on the same schema. Test transfers from older migrations separately. See the [container check](../README.md#package-the-server-image) for image qualification. Use the deployment proxy for the remaining affinity, progress streaming and cancellation checks.
+The earlier package starts the run. The current package recovers it and saves a new provider. The earlier package reads both definitions from the restored database. This checks application rollback on the same schema. Test transfers from older migrations separately. See the [container check](../README.md#package-the-server-image) for image qualification. Repeat the following proxy checks on the target network.
+
+### HTTPS proxy and owner loss
+
+Build the [local server image](../README.md#package-the-server-image) first. Run the image checks from the repository root with JDK 25 and Docker.
+
+```powershell
+mvn -pl unify-server -am verify "-Dit.test=ServerImageCheck" "-Dunify.image=unify/server:1.0-snapshot-p07"
+```
+
+[ServerImageCheck](../unify-server/src/test/java/dev/mars/unify/server/ServerImageCheck.java) runs two opt-in tests. The second uses [ProxyScenario](../unify-server/src/test/java/dev/mars/unify/server/ProxyScenario.java), two containers from the same image, PostgreSQL 18.6, a local issuer and the [HAProxy configuration](../unify-server/src/main/docker/haproxy.cfg). It generates a temporary certificate for loopback and trusts it only in the test client.
+
+1. Keep the two Secure, HttpOnly cookies across requests. Supply a DuckDB preview sample. Wait for the first event, then cancel on another connection and observe `preview-cancelled` on the original stream.
+2. Stop the owning container. Wait for the other route to return the same draft and revision. Check the previous sample handle returns 404. Supply a new sample and verify the result.
+3. Save the pipeline. Discard the first execution response body after HTTP 202, then retry with the original submission key. Cancel while the event stream reports `RUNNING`. Check `CANCELLED`, destination `NOT_STARTED`, a single history entry for the pipeline and no output file.
+4. In the disposable database only, mark the V1 migration unsuccessful. Wait for the proxy to return 503 for the Workbench even though the process is still live. Restore the migration flag and verify HTTP 200 returns.
+
+Before release, repeat the user workflows through the actual ingress with a test namespace. Check certificate trust, session routing, progress delivery and cancellation. Use deployment health controls to drain an instance. Never modify migration history on a deployed store.
 
 ## Release evidence
 
