@@ -290,6 +290,17 @@ The image runs as UID and GID 10001 on port 8080. Configure the same database, i
 
 Use `/q/health/live` to check the process. Direct traffic only to instances passing `/q/health/ready`. Startup opens both engines before starting workers. Readiness checks PostgreSQL 18, the successful V1 migration and read access to the baseline tables. The [packaging check](unify-server/src/test/java/dev/mars/unify/server/ServerImageCheck.java) uses disposable PostgreSQL and identity fixtures and the specified local tag.
 
+### Run two instances behind HAProxy
+
+The [HAProxy configuration](unify-server/src/main/docker/haproxy.cfg) serves HTTPS on port 8443. It uses the same origin for the Workbench and API. To use the reference deployment, follow these steps.
+
+1. Start two instances with the same PostgreSQL database, identity configuration and shared destination storage. Give them stable private names `unify-a` and `unify-b` on port 8080. Keep those HTTP ports private. Check readiness on each before starting the proxy.
+2. Mount the configuration read-only at `/usr/local/etc/haproxy/haproxy.cfg`. Mount the certificate chain and private key as a single PEM secret at `/usr/local/etc/haproxy/tls.pem`, readable by the HAProxy user. Use a certificate for the public hostname. Keep the key out of the image and repository.
+3. Start HAProxy on the same private network. Register the external HTTPS address ending in `/ui/` as the browser client's redirect URI. Reload the proxy after replacing a backend with a different IP address or rotating the certificate.
+4. Retain **both** cookies on API calls. HAProxy uses `UnifyRoute` to select the instance. Unify uses `UnifyDesign` to find in-memory samples. After owner loss, reopen the saved draft and supply the sample again. Retry an uncertain execution submission with its original key and unchanged inputs.
+
+The image check above also exercises this configuration with HAProxy 2.8, a temporary certificate and two local server containers. See the [proxy smoke test](docs/API_SMOKE_TESTS.md#https-proxy-and-owner-loss) for the checks to repeat on the deployment network.
+
 ### First pipeline course answer key
 
 Open **Holdings lesson** and choose **First pipeline course**. The [practice instructions](docs/USER_GUIDE.md#practise-a-first-pipeline) explain how to resume the simulated Publisher workspace. Only the checkpoint is saved in this browser tab. The server previews the course file through Java without live connections or writes.
