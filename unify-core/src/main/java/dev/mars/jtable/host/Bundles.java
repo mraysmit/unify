@@ -2,6 +2,7 @@ package dev.mars.jtable.host;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import dev.mars.jtable.definitions.*;
+import dev.mars.jtable.definitions.DefinitionStore.StoredVersion;
 import dev.mars.jtable.host.Configuration.*;
 import dev.mars.jtable.host.ConfigurationStore.Session;
 import dev.mars.jtable.host.Connections.ConnectionSettings;
@@ -33,26 +34,31 @@ public record Bundles(Configuration service) {
     public record Report(Pin root, int versions, List<UUID> conflicts, Map<String,UUID> imported) {}
 
     public Result<Bundle> export(Scope scope, UUID id, int version) {
-        return service.check(scope, INSPECT, READ, (tx,policy) -> {
+        return service.check(scope, SAVE, READ, (tx,policy) -> {
             if (id == null || version < 1) return invalid("version");
             Pin pin = new Pin(id, version);
-            var graph = new LinkedHashMap<Pin,Resource>();
-            try {
-                collect(tx,new NamespaceId(scope.ns()),pin,graph,0);
-                return Result.ok(new Bundle(1,pin,List.copyOf(graph.values())));
-            } catch (IllegalArgumentException bad) { return invalid("dependency"); }
+            var ns = new NamespaceId(scope.ns());
+            return tx.load(ns,pin.ref()).then(root -> {
+                var graph = new LinkedHashMap<Pin,Resource>();
+                try {
+                    collect(tx,ns,pin,root,graph,0);
+                    return Result.ok(new Bundle(1,pin,List.copyOf(graph.values())));
+                } catch (IllegalArgumentException bad) { return invalid("dependency"); }
+            });
         });
     }
 
-    private static void collect(Session tx, NamespaceId ns, Pin pin, Map<Pin,Resource> graph, int depth) {
-        if (graph.containsKey(pin)) return;
+    private static void collect(Session tx, NamespaceId ns, Pin pin, StoredVersion stored,
+                                Map<Pin,Resource> graph, int depth) {
         if (depth > 48 || graph.size() >= 256) throw new IllegalArgumentException();
-        var result = tx.load(ns,pin.ref());
-        if (!result.isOk()) throw new IllegalArgumentException();
-        var stored = result.orElseThrow();
         var version = Designs.describe(stored);
         var deps = stored.dependencies().stream().map(Pin::of).toList();
-        for (var child : deps) collect(tx,ns,child,graph,depth + 1);
+        for (var child : deps) {
+            if (graph.containsKey(child)) continue;
+            var result = tx.load(ns,child.ref());
+            if (!result.isOk()) throw new IllegalArgumentException();
+            collect(tx,ns,child,result.orElseThrow(),graph,depth + 1);
+        }
         var index = stored.envelope().body().get("index");
         graph.put(pin,new Resource(pin,version.kind(),version.name(),version.description(),version.category(),
                 version.connector(),version.recipe(),index == null ? null : index.intValue(),deps,
