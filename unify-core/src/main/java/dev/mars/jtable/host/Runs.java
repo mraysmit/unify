@@ -59,6 +59,12 @@ public record Runs(Configuration service) {
         });
     }
 
+    /** Check current draft permissions before acting on transient preview state. */
+    public Result<Boolean> previewAccess(Scope scope) {
+        return service.check(scope, SAVE, READ, (tx, policy) ->
+                scope.ws() == null ? invalid("workspace") : Result.ok(true));
+    }
+
     public Result<Draft> validateSample(Scope scope, String subject, long revision, String sample) {
         return preparePreview(scope, subject, revision, null, null, null).then(plan -> plan.validate(sample, null));
     }
