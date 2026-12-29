@@ -15,6 +15,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.health.Readiness;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 
@@ -32,15 +33,18 @@ public class Workbench {
     @ConfigProperty(name = "unify.csv-root") String csvRoot;
     @ConfigProperty(name = "unify.worker-count") int workerCount;
     @Inject DataSource database;
+    @Inject @Readiness EngineHealth engines;
     private CsvPipeline pipeline;
     private ExecutionWorkers workers;
     private PostgresConfiguration store;
 
     @Startup
-    void initialize() {
+    void initialize() throws java.io.IOException {
         store = new PostgresConfiguration(database);
         store.initialize(organisation, namespace, adminGroup);
-        pipeline = new CsvPipeline(new ServerCsv(java.nio.file.Path.of(csvRoot)));
+        var ports = new ServerCsv(java.nio.file.Path.of(csvRoot));
+        engines.verify(ports);
+        pipeline = new CsvPipeline(ports);
         workers = new ExecutionWorkers(store, pipeline, workerCount);
     }
 
