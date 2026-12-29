@@ -4,7 +4,7 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.12 · Delivery plan · Updated 29 December 2026**
+**Version 1.13 · Delivery plan · Updated 29 December 2026**
 
 **Current status · P07 release qualification in progress.** P04 and P05 are verified. P06 automated desktop checks passed. See [P07 deployment evidence](#p07-deployment-evidence) for multi-instance tests, recovery and package rollback. P06 now covers [catalogue connector filtering](API_SMOKE_TESTS.md#catalogue-discovery) and [workspace search and shortcuts](API_SMOKE_TESTS.md#workspace-search-and-shortcuts) across all five roles (AC80). The P04/P05 build included live Oracle, SQL Server, MySQL and PostgreSQL tests. See [database verification](#database-verification) and the [24 December handover](../HANDOVER-2026-12-24-171143.md) for the results. Structure administration (AC57) and sensitive JDBC source checks (FR032) passed. [First pipeline setup and preference restoration](API_SMOKE_TESTS.md#first-pipeline-and-workspace-preferences) passed (AC81). [Desktop connector settings, integer division and multi-input views](API_SMOKE_TESTS.md#desktop-connectors-views-and-reuse) now have packaged coverage. First-time learner observations are scheduled for the final phase of P07 release qualification.
 
@@ -32,7 +32,7 @@ The [six-module build](../pom.xml) delivers the first demonstration above. The p
 | Area | Implemented | Remaining work |
 | --- | --- | --- |
 | Core and engines | `unify-core` validates typed stages, expected SQL schemas and declaration-based runtime inputs. SQLite and DuckDB execute pinned plans. | Use the [measured Windows profile](ENGINE_QUALIFICATION.md) with the Java selector. Requalify changes of platform, workload or engine version. The service keeps explicit engine selection. |
-| Server and storage | PostgreSQL 18 stores versions, jobs, history, counts and opt-in retention. Flyway uses one V1 baseline. | Verify transfers from older stores and preserve detailed, sanitised diagnostics. See [two-instance recovery](#p07-deployment-evidence). |
+| Server and storage | PostgreSQL 18 stores versions, jobs, history, counts and opt-in retention. Flyway uses one V1 baseline. | The [offline transfer](STORE_TRANSFER.md) passed locally for all five recorded legacy versions. Preserve detailed, sanitised diagnostics. See [two-instance recovery](#p07-deployment-evidence). |
 | HTTP API | View binding, pipeline summaries, binding and whole-draft samples, typed preview parameters, preview limits, filtered history, stage and join counts and repeat submission are available in the [published contract](../unify-api/src/main/openapi/openapi.json). | Repeat the [HTTPS proxy checks](API_SMOKE_TESTS.md#https-proxy-and-owner-loss) on the target network. |
 | Desktop Workbench | Authors edit named connections, bindings, SQL contracts and preview limits. History shows names and counts and supports filtering. Operators can review and repeat pinned executions. Each sensitive field requires fresh masked input. | Complete the independent [manual walkthrough](#training-verification) under TR004. |
 
@@ -365,7 +365,9 @@ The two opt-in image checks passed separately from the clean build. The [HTTPS s
 
 The [server load report](SERVER_QUALIFICATION.md) records three calibration trials and an independent monitored burst with 256 previews and 48 executions. Both engines rejected oversized inputs and recovered. All seven provisional limits passed. A seventh cluster scenario now verifies [PostgreSQL alerts](../scripts/README.md#check-run-alertssh) for stale work and uncertain writes. These results are separate from the earlier clean build.
 
-**Remaining release work.** Repeat proxy and sustained load checks on the target network with representative data. Confirm the deployment thresholds, polling and notification delivery. Verify transfers from older stores, review AC71–74 and NFR001–007 against release evidence and conduct the final pilot. Repeat engine measurements if the target hardware or engine versions change.
+The [historical migration rehearsal](API_SMOKE_TESTS.md#historical-store-transfer) verified each version of the pre-consolidation schema in Git. The archived V1 required PostgreSQL 19 on the source. The current application and all new destinations use PostgreSQL 18.6. A five-script source created through the old API preserved pins, audit records, sequence positions, drafts, preferences and terminal history. A failed late insert rolled back all copied data. Unsupported histories require separate assessment.
+
+**Remaining release work.** Repeat proxy and sustained load checks on the target network with representative data. Confirm deployment thresholds, polling and notification delivery. Rehearse the transfer on an installation backup before cutover. Review AC71–74 and NFR001–007 against release evidence and conduct the final pilot. Repeat engine measurements if the target hardware or engine versions change.
 
 ### Database verification
 
@@ -379,7 +381,7 @@ The P04/P05 clean six-module JDK 25 build finished at 19:09:04 UTC+08:00 on 27 D
 | --- | --- |
 | Combined results | 806 Java passes and 48 Workbench passes. No tests skipped. |
 | Packaged service | All 43 tests passed, including the 22 [API smoke scenarios](API_SMOKE_TESTS.md). The live and generated schemas matched the published OpenAPI. |
-| PostgreSQL | Both suites passed on 18.6. The service applied the single [V1 baseline](../unify-server/src/main/resources/db/migration/V1__configuration.sql). For prior migrations or a changed checksum, follow the [fresh-schema transfer guidance](../README.md#production-workbench). |
+| PostgreSQL | Both suites passed on 18.6. The service applied the single [V1 baseline](../unify-server/src/main/resources/db/migration/V1__configuration.sql). The [transfer guide](STORE_TRANSFER.md) lists the five accepted histories. Unknown checksums are refused. |
 | Coverage | Workbench API branches 88.31%, state branches 100%. JaCoCo measured 84.13% lines and 71.69% branches. It could not match the transformed RunResource, ConnectionResource and DesignResource classes. |
 | Oracle and SQL Server | Oracle AI Database 26ai Free 23.26.4.0.0 over loopback TCPS and SQL Server 2022 Developer CU10 (16.0.4095.4) over TLS. See the [driver versions and test scope](../README.md#oracle-and-microsoft-sql-server). The Oracle test asserted TCPS from the live session. |
 | MySQL 8.4.13 | CSV write, read-back of all 25 values, duplicate-key rollback and cleanup passed. |
