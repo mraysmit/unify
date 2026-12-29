@@ -121,7 +121,25 @@ For an upgrade and rollback rehearsal, retain the complete earlier Quarkus appli
 mvn -pl unify-server -am verify "-Dit.test=ClusterIT#publicationLossAndRestoreNeverReplay" "-Dunify.previous.runner=C:\releases\previous\quarkus-app\quarkus-run.jar"
 ```
 
-The earlier package starts the run. The current package recovers it and saves a new provider. The earlier package reads both definitions from the restored database. This checks application rollback on the same schema. Test transfers from older migrations separately. See the [container check](../README.md#package-the-server-image) for image qualification. Repeat the following proxy checks on the target network.
+The earlier package starts the run. The current package recovers it and saves a new provider. The earlier package reads both definitions from the restored database. This checks application rollback on the same schema. For earlier schemas use the [historical store transfer](#historical-store-transfer) rehearsal. See the [container check](../README.md#package-the-server-image) for image qualification. Repeat the following proxy checks on the target network.
+
+### Historical store transfer
+
+The [opt-in transfer tests](../unify-server/src/test/java/dev/mars/unify/server/StoreTransferCheck.java) require a historical application package. Use the five scripts from revision `357f350` in their original package. The old V1 explicitly requires PostgreSQL 19. Only the disposable source uses this older application environment. The current application, its single Flyway migration and the transfer target remain on PostgreSQL 18.6.
+
+Build the fixture in a fresh directory under the ignored root `target`. Run the current test from the repository root with JDK 25 and Docker. Keep the entire historical Quarkus package together.
+
+```powershell
+$fixture = Join-Path $PWD ("target/legacy-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $fixture | Out-Null
+git archive --format=zip -o "$fixture/source.zip" 357f350a7fed3e0606b29238215039c27168041d -- pom.xml unify-core unify-api unify-engine-duckdb unify-engine-sqlite unify-server
+Expand-Archive -LiteralPath "$fixture/source.zip" -DestinationPath "$fixture/source"
+mvn -f "$fixture/source/pom.xml" "-P!workbench" -pl unify-server -am package "-Dmaven.test.skip=true"
+$runner = "$fixture/source/unify-server/target/quarkus-app/quarkus-run.jar"
+mvn -pl unify-server -am verify "-Dit.test=StoreTransferCheck" "-Dunify.legacy.runner=$runner" "-Dunify.legacy.postgres=postgres:19-alpine"
+```
+
+Test each migration prefix against a new target. On the full five-script store use the historical API to publish a pipeline, leave a draft open and complete an execution. Use a read-only exporter. Verify the plan leaves the target empty. Test active jobs, incorrect target version, occupied targets, checksum changes, failed migrations and unexpected columns. A deliberately invalid engine in the disposable fixture must roll back the copy and restore auditing. Start the current service against the transferred store. Check grants, history, both sequences, submission retry and a separate new execution. Never inject faults into a deployed database. Follow the [operator guide](STORE_TRANSFER.md) for real transfers.
 
 ### HTTPS proxy and owner loss
 
