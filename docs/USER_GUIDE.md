@@ -49,6 +49,8 @@ For CSV, use **Skip blank records** to ignore empty records. Each header still n
 
 ### Inspect and reuse settings
 
+Editors, Publishers and Administrators can choose **Export bundle**. Viewers and Operators can inspect the saved definition. Import requires Publisher or Administrator access.
+
 **Visualize** shows the current pipeline's fields and stage dependencies. In **Pipelines**, **View bundle** opens a local export up to 2 MiB without uploading it. Check the root and version dependencies before deciding whether to import it.
 
 To copy fields, select the receiving source in the Workbench. To copy stage settings, select a stage with the same kind and inputs. In **Definition library**, choose the saved pipeline and inspect its version. Choose **Reuse fields** or **Reuse settings** for the source you want. The editor checks the plan and retains your names, reader versions and connections. Preview and save the edited pipeline when ready.
