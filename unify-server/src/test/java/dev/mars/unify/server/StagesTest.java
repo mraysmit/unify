@@ -76,6 +76,28 @@ class StagesTest {
     }
 
     @ParameterizedTest @ValueSource(strings={"sqlite","duckdb"})
+    void previewCountsAllIntermediateRowsEvenWithOneResultRequested(String engine) {
+        var pipeline = new CsvPipeline(new ServerCsv(root));
+        var source = new Binding("Orders", UUID.randomUUID(), 1, List.of(new Field("units", LogicalType.INT32, false)));
+        var stages = new ArrayList<Stage>();
+        String previous = "Orders";
+        for (int i = 1; i <= 10; i++) {
+            String name = "Step" + i;
+            stages.add(stage(StageKind.TRANSFORMATION, name, "select units from " + previous, previous));
+            previous = name;
+        }
+        stages.add(stage(StageKind.OUTPUT, "Report", "select units from Step10 limit 1", "Step10"));
+        var recipe = new Recipe(engine, List.of(source), stages);
+        var over = pipeline.preview("units\n" + "1\n".repeat(1000), recipe, null, null, 1000, 1);
+        assertEquals("stage-Report-failed", over.issue());
+        assertEquals("NOT_STARTED", over.destination());
+        assertNull(over.preview());
+        assertEquals(1000L, over.stageRows().get("Step10"));
+        var within = pipeline.preview("units\n" + "1\n".repeat(999), recipe, null, null, 1000, 1);
+        assertEquals(List.of(List.of("1")), within.preview().rows());
+    }
+
+    @ParameterizedTest @ValueSource(strings={"sqlite","duckdb"})
     void validationCancellationAndPlanScope(String engine) throws Exception {
         var pipeline = new CsvPipeline(new ServerCsv(root));
         var org = UUID.randomUUID();
