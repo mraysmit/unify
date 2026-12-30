@@ -110,17 +110,71 @@
           </systemPropertyVariables>
         </configuration>
       </plugin>
-      <!-- This is the last Java project in the reactor. Include its own classes as well. -->
+      <!-- The packaged tests execute Quarkus-transformed REST resources. Match the
+           agent's class IDs without modifying the API classes used by the reactor. -->
       <plugin>
-        <groupId>org.jacoco</groupId>
-        <artifactId>jacoco-maven-plugin</artifactId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.2.0</version>
+        <dependencies>
+          <dependency>
+            <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.ant</artifactId>
+            <version>${jacoco.version}</version>
+          </dependency>
+        </dependencies>
         <executions>
           <execution>
             <id>report-aggregate</id>
             <phase>verify</phase>
-            <goals><goal>report-aggregate</goal></goals>
+            <goals><goal>run</goal></goals>
             <configuration>
-              <includeCurrentProject>true</includeCurrentProject>
+              <skip>${jacoco.skip}</skip>
+              <target xmlns:jacoco="antlib:org.jacoco.ant">
+                <taskdef uri="antlib:org.jacoco.ant" resource="org/jacoco/ant/antlib.xml"
+                         classpathref="maven.plugin.classpath"/>
+                <property name="api" location="target/coverage-api"/>
+                <property name="reports" location="target/site/jacoco-aggregate"/>
+                <sync todir="${api}" overwrite="true">
+                  <fileset dir="../unify-api/target/classes" includes="**/*.class"/>
+                </sync>
+                <unzip src="target/quarkus-app/quarkus/transformed-bytecode.jar" dest="${api}">
+                  <patternset includes="dev/mars/unify/api/**/*.class"/>
+                </unzip>
+                <jacoco:report>
+                  <executiondata>
+                    <fileset dir="../unify-server/target" includes="*.exec"/>
+                    <fileset dir="../unify-api/target" includes="*.exec"/>
+                    <fileset dir="../unify-core/target" includes="*.exec"/>
+                    <fileset dir="../unify-engine-duckdb/target" includes="*.exec"/>
+                    <fileset dir="../unify-engine-sqlite/target" includes="*.exec"/>
+                  </executiondata>
+                  <structure name="unify-server">
+                    <group name="unify-server">
+                      <classfiles><fileset dir="../unify-server/target/classes" includes="**/*.class"/></classfiles>
+                      <sourcefiles encoding="UTF-8"><fileset dir="../unify-server/src/main/java"/></sourcefiles>
+                    </group>
+                    <group name="unify-api">
+                      <classfiles><fileset dir="${api}" includes="**/*.class"/></classfiles>
+                      <sourcefiles encoding="UTF-8"><fileset dir="../unify-api/src/main/java"/></sourcefiles>
+                    </group>
+                    <group name="unify-core">
+                      <classfiles><fileset dir="../unify-core/target/classes" includes="**/*.class"/></classfiles>
+                      <sourcefiles encoding="UTF-8"><fileset dir="../unify-core/src/main/java"/></sourcefiles>
+                    </group>
+                    <group name="unify-engine-duckdb">
+                      <classfiles><fileset dir="../unify-engine-duckdb/target/classes" includes="**/*.class"/></classfiles>
+                      <sourcefiles encoding="UTF-8"><fileset dir="../unify-engine-duckdb/src/main/java"/></sourcefiles>
+                    </group>
+                    <group name="unify-engine-sqlite">
+                      <classfiles><fileset dir="../unify-engine-sqlite/target/classes" includes="**/*.class"/></classfiles>
+                      <sourcefiles encoding="UTF-8"><fileset dir="../unify-engine-sqlite/src/main/java"/></sourcefiles>
+                    </group>
+                  </structure>
+                  <html destdir="${reports}"/>
+                  <xml destfile="${reports}/jacoco.xml"/>
+                  <csv destfile="${reports}/jacoco.csv"/>
+                </jacoco:report>
+              </target>
             </configuration>
           </execution>
         </executions>
