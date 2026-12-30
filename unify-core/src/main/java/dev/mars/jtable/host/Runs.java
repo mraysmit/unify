@@ -124,8 +124,9 @@ public record Runs(Configuration service) {
         if (target != null && (recipe == null || recipe.bindings().stream().noneMatch(b -> b.alias().equals(target))
                 && recipe.stages().stream().noneMatch(s -> s.name().equals(target)))) return invalid("stage");
         var outcome = service.pipeline().preview(sample, recipe, progress, target, limit, resultLimit);
-        // Recheck access and the exact revision after processing. Only metadata enters the transaction.
-        Result<Run> recorded = service.check(scope, SAVE, DESIGN, (tx, policy) -> {
+        // A shared design lock protects the revision and grants through commit. Each preview
+        // inserts its own history row, so independent previews need not exclude other readers.
+        Result<Run> recorded = service.check(scope, SAVE, READ, (tx, policy) -> {
             var current = tx.draft(scope, subject);
             if (current == null) return missing();
             if (current.revision() != revision) return stale(current.revision());
