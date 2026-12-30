@@ -15,8 +15,8 @@ import java.util.*;
 
 abstract class RunQueries extends Versions implements RunStore {
     private final PendingInputs inputs;
-    private UUID reserved;
-    private UUID cancelled;
+    private final Set<UUID> reserved = new HashSet<>();
+    private final Set<UUID> releaseOnCommit = new HashSet<>();
 
     RunQueries(Connection connection, PendingInputs inputs) {
         super(connection);
@@ -24,11 +24,12 @@ abstract class RunQueries extends Versions implements RunStore {
     }
 
     void completed(boolean committed) {
-        if (reserved != null) {
-            if (committed) inputs.committed(reserved);
-            else inputs.discard(reserved);
+        if (committed) {
+            reserved.forEach(inputs::committed);
+            releaseOnCommit.forEach(inputs::discard);
+        } else {
+            reserved.forEach(inputs::discard);
         }
-        if (committed && cancelled != null) inputs.discard(cancelled);
     }
 
     private static String instant(ResultSet r, String field) throws SQLException {
@@ -88,7 +89,7 @@ abstract class RunQueries extends Versions implements RunStore {
         boolean sensitive = version.recipe() != null && version.recipe().requiresSensitiveInputs();
         if (sensitive) {
             if (!inputs.reserve(id, parameters)) return null;
-            reserved = id;
+            reserved.add(id);
         }
         var body = sensitive ? inputs.owner : JSON.writeValueAsString(parameters);
         var verifier = inputs.verifier(key, JSON.writeValueAsBytes(parameters), sensitive);
@@ -135,7 +136,7 @@ abstract class RunQueries extends Versions implements RunStore {
                 where ns=? and id=? and mode='EXECUTION' and status in ('QUEUED','RUNNING','CANCELLED')
                       and not publishing returning *
                 """, RunQueries::map, ns, id);
-        if (run != null) cancelled = id;
+        if (run != null) releaseOnCommit.add(id);
         return run;
     }
 
@@ -161,7 +162,11 @@ abstract class RunQueries extends Versions implements RunStore {
     }
 
     private List<RunParameter> parameters(UUID id, String body) {
-        if (inputs.owner.equals(body)) return inputs.take(id);
+        if (inputs.owner.equals(body)) {
+            // The row lock excludes other claimants. A failed commit puts this job back in the queue.
+            releaseOnCommit.add(id);
+            return inputs.forClaim(id);
+        }
         return body == null ? List.of() : List.of(JSON.readValue(body, RunParameter[].class));
     }
 
@@ -193,7 +198,7 @@ abstract class RunQueries extends Versions implements RunStore {
                     where status='QUEUED' and queued_parameters=? and lease_until>clock_timestamp() returning id
                     """, r -> r.getObject("id", UUID.class), inputs.owner);
             // Includes cancellations made through another instance. Ignore concurrent, uncommitted submissions.
-            for (UUID id : pending) if (!active.contains(id)) inputs.discard(id);
+            for (UUID id : pending) if (!active.contains(id)) releaseOnCommit.add(id);
         }
         update("""
                 update run_record set status='FAILED',ended_at=clock_timestamp(),lease_until=null,
