@@ -2046,6 +2046,8 @@ class PackagedWorkbenchIT {
         rejected(403, () -> new ConnectionResourceApi(api("viewers")).createConnection(nid,oid,connection("Feed","READ","feeds")));
         for (var bad : List.of(connection("Feed","READ","../feeds"),connection("Feed","READ","C:/feeds"),connection("Feed","READ",""),
                 connection("Feed","HTTP_JSON","READ","https://user:secret@example.com"),
+                connection("Feed","HTTP_JSON","READ","http://127.0.0.1:65536"),
+                connection("Feed","HTTP_JSON","READ","https://example.org:0"),
                 connection("Feed","H2","READ","jdbc:h2:file:ledger;PASSWORD=secret"))) {
             var failure = assertThrows(ApiException.class, () ->
                     connections.createConnection(nid,oid,bad));
