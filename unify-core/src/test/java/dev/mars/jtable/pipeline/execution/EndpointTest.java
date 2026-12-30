@@ -97,6 +97,13 @@ class EndpointTest {
         assertFalse(problem.message().contains("secret"));
     }
 
+    @Test void explicitHttpPortsMustBeUsableByTheClient() {
+        for (String port : List.of("0","65536","99999"))
+            assertEquals("location",field(at("HTTP_JSON","https://example.org:"+port+"/feeds")));
+        for (String port : List.of("1","443","65535"))
+            assertNull(at("HTTP_JSON","https://example.org:"+port+"/feeds").problem());
+    }
+
     @Test void checksUseCredentialAndTimeouts() {
         assertEquals("connector", field(at("CSV", ".")));
         assertEquals("connector", field(at(null, ".")));
