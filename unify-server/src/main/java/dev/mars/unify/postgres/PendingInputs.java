@@ -38,12 +38,12 @@ final class PendingInputs {
 
     synchronized Set<UUID> committedIds() { return Set.copyOf(committed); }
 
-    synchronized List<RunParameter> take(UUID run) {
-        committed.remove(run);
-        return entries.remove(run);
-    }
+    synchronized List<RunParameter> forClaim(UUID run) { return entries.get(run); }
 
-    void discard(UUID run) { take(run); }
+    synchronized void discard(UUID run) {
+        committed.remove(run);
+        entries.remove(run);
+    }
 
     synchronized void clear() {
         entries.clear();
