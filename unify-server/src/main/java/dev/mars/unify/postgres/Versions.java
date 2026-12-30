@@ -16,9 +16,13 @@ abstract class Versions extends Sql implements DefinitionStore {
 
     public Page list(UUID ns, boolean catalogue, String search, String kind, String category, Set<String> connectors,
                      CatalogueQuery.Cursor after, int limit) {
+        // Immediately after import the planner can estimate one row for the new namespace.
+        // Keep each latest-version lookup tied to the full primary key, even before ANALYZE.
         String tables = """
-                from definition d join definition_version v
-                     on (d.ns,d.id,d.latest)=(v.ns,v.definition_id,v.version)
+                from definition d cross join lateral (
+                    select envelope from definition_version
+                    where (ns,definition_id,version)=(d.ns,d.id,d.latest) limit 1
+                ) v
                 """;
         String filter = """
                 where d.ns=? and d.retired_at is null
