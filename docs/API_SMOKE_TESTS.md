@@ -122,6 +122,8 @@ mvn -pl unify-server -am verify "-Dit.test=RoleAccessIT,KeycloakCheck,PackagedWo
 
 Run `mvn -pl unify-server -am verify "-Dit.test=ClusterIT"` with JDK 25 and Docker. [ClusterIT](../unify-server/src/test/java/dev/mars/unify/server/ClusterIT.java) uses a fresh PostgreSQL 18.6 container per case and starts separate JVMs with one worker each for cross-instance checks.
 
+- Keep a separate reader's shared PostgreSQL namespace lock open. Preview a draft through the generated client, compare the returned CSV and fetch the committed history entry before releasing the reader.
+- Block an active source and queue a second job. Refuse connections to the application database, terminate the pool sessions and verify monitor exit 3, readiness 503 and liveness 200. Kill the owner. Reopen the database, retry the queued key on a replacement and verify the original ID, one output and an expired lease alert for the interrupted job.
 - Queue more jobs than workers. Observe progress and cancel through the peer. Kill a busy worker and wait for lease expiry. Verify `ABANDONED` with `NOT_STARTED` and check that only an explicit repeat creates another file.
 - Hold the completion update after the destination file appears. Kill the writer, verify `ABANDONED` with `UNKNOWN` and retry the same key. Restore a custom-format dump into a new database, then read the original pipeline and the newly saved provider. Verify the original run ID, destination and absence of another source request.
 - Present a sample cookie and handle to both instances. Check the peer rejects it while the owner accepts it. Verify queued sensitive work cannot transfer, a remote retry conflicts, cancellation works and losing the owner fails pending sensitive work without storing the supplied value.
@@ -173,7 +175,7 @@ Before release, repeat the user workflows through the actual ingress with a test
 
 ### Load and operational alerts
 
-Run the [server qualification](SERVER_QUALIFICATION.md) separately from time-insensitive acceptance tests. Four concurrent callers preview 100 CSV records each per request while two workers process 48 saved jobs through the generated client. Check every result, the queue alert and its recovery, then submit 250,001 rows per engine. Expect `FAILED`, `row-limit-failed` and `NOT_STARTED` with no new file. Require a successful preview after each failure.
+Run the [server qualification](SERVER_QUALIFICATION.md) separately from time-insensitive acceptance tests. Four concurrent callers preview 100 CSV records each per request while two workers process 48 saved jobs through the generated client. Use `-Dunify.load.waves=5` for five consecutive waves on one server. Check every result, the queue alert and its recovery, then submit 250,001 rows per engine. Expect `FAILED`, `row-limit-failed` and `NOT_STARTED` with no new file. Require a successful preview after each failure.
 
 `ClusterIT#operationsAlertOnStaleWorkAndUnknownDelivery` tests the [monitor](../scripts/README.md#check-run-alertssh) with a restricted PostgreSQL login. It stops the test worker before varying timestamps and outcomes in the isolated store. It checks fresh and prolonged waits, overdue and reaped leases, sensitive owner loss, unknown delivery, expiry of the lookback window, invalid configuration and an unavailable table.
 
