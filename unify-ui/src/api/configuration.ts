@@ -223,6 +223,8 @@ export function configuration(authorize: () => string, lostAccess: (status: numb
       signal, redirect: 'error', cache: 'no-store',
     })
     if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => undefined)
+      signal.throwIfAborted()
       if (response.status === 401 || response.status === 403) lostAccess(response.status)
       throw new RequestFailure(response.status, 'Progress stream unavailable')
     }
