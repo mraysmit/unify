@@ -387,6 +387,78 @@ class ClusterIT extends PackagedNodes {
         assertEquals(expected,monitor(60,exit));
     }
 
+    @Test void previewHistoryDoesNotBlockOnAnotherDesignReader() throws Exception {
+        try (var node = new Node("preview",database.getJdbcUrl());
+             var db = database.createConnection("")) {
+            var ws = new AdministrationResourceApi(node.client).contexts().getFirst().getWorkspace().getId();
+            var api = new DesignResourceApi(node.client);
+            var reader = api.registerProvider(ns,org,new ProviderInput().kind("READER_PROVIDER").name("CSV input")
+                    .description("").category("Files").connector("CSV")).getId();
+            var design = new Design().name("Concurrent preview").description("").readerId(reader).readerVersion(1);
+            var draft = api.applyDraft("new:"+UUID.randomUUID(),ws,ns,org,
+                    new DraftInput().baseVersion(0).design(design),"\"0\"");
+            var input = new PreviewInput().subject(draft.getSubject()).revision(draft.getRevision()).sample("id,name\n001,North\n");
+            db.setAutoCommit(false);
+            try (var lock = db.prepareStatement("select pg_advisory_xact_lock_shared(1903,hashtext(?))")) {
+                lock.setString(1,ns.toString());
+                lock.execute();
+                // The client has a bounded timeout. Keep the other reader open through the metadata commit.
+                var preview = node.runs.previewCsv(ws,ns,org,input);
+                assertEquals(input.getSample(),preview.getSample().getCsv());
+                assertEquals("PREVIEW",node.runs.getRun(preview.getId(),ns,org).getMode());
+            } finally {
+                db.rollback();
+            }
+        }
+    }
+
+    @Test void queuedWorkSurvivesDatabaseDisconnectAndOwnerLoss() throws Exception {
+        try (var feed = new Source(); var owner = new Node("owner",database.getJdbcUrl());
+             var db = java.sql.DriverManager.getConnection(database.getJdbcUrl().replace("/"+database.getDatabaseName(),"/postgres"),
+                     database.getUsername(),database.getPassword()); var sql = db.createStatement()) {
+            installMonitor();
+            var input = pipeline(owner,feed);
+            var running = owner.runs.submitExecution(ns,org,input).getId();
+            var blocked = feed.next();
+            input.submissionKey(UUID.randomUUID());
+            var queued = owner.runs.submitExecution(ns,org,input).getId();
+            await(owner,queued,"QUEUED");
+
+            // Control the outage from the maintenance database, outside the application pool.
+            var name = sql.enquoteIdentifier(database.getDatabaseName(),true);
+            sql.execute("alter database "+name+" allow_connections false");
+            try {
+                try (var rows = sql.executeQuery("select pg_terminate_backend(pid,5000) from pg_stat_activity "
+                        +"where datname="+sql.enquoteLiteral(database.getDatabaseName())+" and backend_type='client backend'")) {
+                    assertTrue(rows.next(),"Expected an active server connection");
+                    do { assertTrue(rows.getBoolean(1)); } while (rows.next());
+                }
+                checkAlert(3,"UNKNOWN run monitor unavailable");
+                owner.health("ready",503);
+                owner.health("live",200);
+                owner.crash();
+            } finally {
+                sql.execute("alter database "+name+" allow_connections true");
+                blocked.countDown();
+            }
+            assertFalse(Files.exists(output(running)));
+            assertFalse(Files.exists(output(queued)));
+            try (var peer = new Node("replacement",database.getJdbcUrl())) {
+                peer.health("ready",200);
+                assertEquals(queued,peer.runs.submitExecution(ns,org,input).getId());
+                var release = feed.next();
+                await(peer,queued,"RUNNING");
+                release.countDown();
+                assertEquals("COMMITTED",await(peer,queued,"COMPLETED").getDestination());
+                assertEquals("id,name\n001,North\n",Files.readString(output(queued)));
+                assertEquals("worker-lease-expired",await(peer,running,"ABANDONED").getIssue());
+                assertFalse(Files.exists(output(running)));
+                assertTrue(feed.requests.isEmpty());
+                checkAlert(2,"CRITICAL queue=0 expired=1 unknown=0");
+            }
+        }
+    }
+
     @Test void readinessRequiresTheDefinitionStore() throws Exception {
         try (var primary = new Node("primary",database.getJdbcUrl());
              var db = database.createConnection(""); var sql = db.createStatement()) {
