@@ -24,11 +24,7 @@ record HttpInput(URI uri, Map<String,String> headers, Authorization authorizatio
     interface Authorization { String header() throws IOException; }
     HttpInput {
         headers = Map.copyOf(headers);
-        String host = uri.getHost();
-        boolean local = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host);
-        if (host == null || uri.getUserInfo() != null || uri.getFragment() != null || connect < 1 || limit < 1
-                || !("https".equals(uri.getScheme()) || local && "http".equals(uri.getScheme()))
-                || Endpoint.secret(uri.getQuery()))
+        if (!Endpoint.validHttpOrigin(uri) || connect < 1 || limit < 1 || Endpoint.secret(uri.getQuery()))
             throw new IllegalArgumentException("Invalid endpoint");
         var probe = HttpRequest.newBuilder(uri);
         for (var entry : headers.entrySet()) {
