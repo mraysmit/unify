@@ -38,6 +38,26 @@ Run with JDK 25, Maven and Docker from the repository root. Keep the host free o
 mvn -pl unify-server -am verify "-Dit.test=ServerLoadCheck,ClusterIT"
 ```
 
+To exercise a sustained workload, set `-Dunify.load.waves=5`. The test accepts one to ten waves and defaults to one. Every wave uses the same JVM, database, drafts and pipelines. Each wave checks response bodies, published files, queue alarms and recovery. Each engine's preview p95 is printed separately for diagnosis. The seven limits still apply to the slowest combined p95 values, lowest throughput and peak resource use across the run. Oversized inputs are checked after the last wave.
+
+```powershell
+mvn -pl unify-server -am verify "-Dit.test=ServerLoadCheck" "-Dunify.load.waves=5"
+```
+
+## 30 December stabilisation run
+
+A repeat of the single-wave check exceeded the 180 ms preview limit at 196.15 ms. A separate lock test reproduced the timeout with a single concurrent design reader. The fix allows independent preview history inserts while preserving the shared lock on the design through commit. The five-wave run used the original limits.
+
+| Wave | SQLite preview p95 (ms) | DuckDB preview p95 (ms) | Combined p95 (ms) | Queue p95 (ms) | Jobs/s |
+|---|---:|---:|---:|---:|---:|
+| 1 | 113.72 | 162.01 | 134.17 | 8,028 | 4.62 |
+| 2 | 57.86 | 86.84 | 80.99 | 7,911 | 5.07 |
+| 3 | 58.84 | 96.39 | 81.70 | 7,874 | 5.05 |
+| 4 | 49.27 | 79.90 | 71.52 | 7,838 | 5.15 |
+| 5 | 43.83 | 73.48 | 67.15 | 7,910 | 5.14 |
+
+Across 1,280 previews and 240 executions, the measured peaks were 100.64 MiB heap, 311.70 MiB native, 440.75 MiB resident and 0.77 MiB temporary storage. All 6 million published rows matched the input files. Both oversized jobs failed before publication and the subsequent previews succeeded. These measurements cover five local bursts. Deployment traffic and long-running memory behaviour still need separate verification.
+
 ## Operational alerts
 
 The [monitor](../scripts/README.md#check-run-alertssh) reads seven columns through a restricted role in the test database. The live check uses a one-second diagnostic threshold to detect the burst and confirms it clears after completion. A separate cluster scenario exercises expired claims, sensitive owner loss, uncertain delivery, aged events and a missing store. Configure polling and notification routing on the deployment network before the pilot.
