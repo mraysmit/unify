@@ -18,7 +18,10 @@ const problem = z.object({
 
 export async function settings() {
   const response = await fetch(new URL('/ui/config.json', location.origin), { cache: 'no-store', redirect: 'error' })
-  if (!response.ok) throw Error('Configuration unavailable')
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined)
+    throw Error('Configuration unavailable')
+  }
   return settingsSchema.parse(await response.json())
 }
 
