@@ -10,11 +10,15 @@ Feature development is paused. The review starts from `a100ea2` on `master`. The
 | Cancellation and recovery | After cancellation and a sweep in a transaction that rolled back, the queued row had lost its inputs. | The sweep schedules removal for commit. Rollback keeps the inputs. |
 | Queue capacity | A transaction reserving 64 slots and rolling back released only its last reservation. Committing a batch of cancellations also failed to release every slot. Both tests could reserve only one slot afterwards. | Completion accounts for every affected ID. All 64 slots can be reused after either outcome. |
 | HTTP configuration | Named endpoints and deployment properties accepted port zero and ports above 65535. The generated client saved an unusable connection. | The host and server share origin validation. Omitted ports use the scheme default. Explicit ports range from 1 to 65535. An invalid location returns 422 before persistence or network access. |
+| Concurrent preview history | With another reader holding a shared namespace lock, the generated client timed out after 10 seconds in `previewCsv`. Recording a preview requested an exclusive design lock. | The server holds a shared lock through the permission check, revision check and independent history insert. Another reader can stay open while the API returns the sample and the client reads back the committed preview. |
+| Packaged coverage | The aggregate reported zero of 190 lines across three REST resources. Quarkus adds parameter converters and injection code after compilation. | The aggregate uses a reporting copy of the API classes with the packaged transformations. The same execution data covered 178 of 190 lines. The set of 362 measured classes stayed identical and the other 359 line counts were unchanged. |
 | Workbench ownership | A loopback server sent a 503 header and part of a response without ending it. Configuration loading and run progress both rejected the request but left the response open. | Both paths cancel the unread body. The server observes a disconnect while the caller receives the original error. |
 
 [QueueTransactionIT](../unify-server/src/test/java/dev/mars/unify/postgres/QueueTransactionIT.java) uses the real V1 migration, JDBC transactions, a deferred trigger, a second claimant and capacity checks. [RunQueries](../unify-server/src/main/java/dev/mars/unify/postgres/RunQueries.java) records both reservations and releases for the current transaction. [PendingInputs](../unify-server/src/main/java/dev/mars/unify/postgres/PendingInputs.java) holds immutable values in the owning process. The PostgreSQL row and its submission key are the durable queue. The process-local values never become a durable message payload. An owner that disappears cannot supply those values again. A lease expiry fails that job without replay.
 
 [EndpointTest](../unify-core/src/test/java/dev/mars/jtable/pipeline/execution/EndpointTest.java), [ConnectorsTest](../unify-server/src/test/java/dev/mars/unify/server/ConnectorsTest.java) and [PackagedWorkbenchIT](../unify-server/src/test/java/dev/mars/unify/server/PackagedWorkbenchIT.java) cover the same port rules. The [transport fixture](../unify-ui/tests/transport.test.ts) observes the server end of an unfinished response. Its cleanup runs after the disconnect assertion.
+
+[ClusterIT](../unify-server/src/test/java/dev/mars/unify/server/ClusterIT.java) holds an independent PostgreSQL reader open through preview history retrieval. A separate scenario blocks a live HTTP source, queues a second submission, disables new connections to the disposable database and terminates the server's database sessions. It checks monitor exit 3, readiness 503 and liveness 200, then kills the worker. After reconnecting, a replacement process completes the queued submission once with the original ID. The interrupted job expires without an output or replay and the monitor reports one expired lease with exit 2.
 
 ## Review scope
 
@@ -29,9 +33,9 @@ Feature development is paused. The review starts from `a100ea2` on `master`. The
 
 ## Local verification
 
-The clean six-module build passed 856 Java tests and 57 Workbench tests without failures or skips. The 86 packaged tests included 68 Workbench scenarios with 26 API smoke checks, seven cluster checks, five queue transaction tests, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot.
+The clean six-module build passed 858 Java tests and 57 Workbench tests without failures or skips. The 88 packaged tests included 68 Workbench scenarios with 26 API smoke checks, nine cluster checks, five queue transaction tests, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot.
 
-JaCoCo reported 83.22% lines and 71.35% branches. The transformed RunResource, ConnectionResource and DesignResource classes did not match. Use the packaged HTTP checks as evidence of their behaviour. Vitest reported 91.57% branch coverage across the API and state directories. Strict TypeScript, ESLint and the production boundary check passed.
+JaCoCo reported 85.15% lines and 72.41% branches across 362 classes. The [packaged coverage regression](../scripts/check-packaged-coverage.ps1) confirmed 5 of 5 lines for ConnectionResource, 40 of 40 for DesignResource and 133 of 145 for RunResource. The clean build emitted no class mismatch warnings. Vitest reported 91.57% branch coverage across the API and state directories. Strict TypeScript, ESLint and the production boundary check passed.
 
 The PostgreSQL 18.6 queue run passed five tests. The two claim rollback cases and both capacity cases failed against the original implementation. A concurrent control confirmed that a second session could not consume a locked job. Both port checks and the packaged API case first failed by accepting unusable ports. The two Workbench tests first failed because their server connections remained open.
 
@@ -41,11 +45,11 @@ The following checks ran separately from the Maven regression suite.
 
 - Both transfer checks passed. All five historical scripts matched revision `357f350`. An invalid engine in the source fixture forced a late rollback. The target remained empty and auditing recovered. The successful run then verified the transferred versions, grants, sequences and history.
 - Both local image checks passed. The Java 25 container served the Workbench and contract as a non-root user. HAProxy exercised backend withdrawal and recovery, preview cancellation, owner loss, draft recovery and the retry of a submission whose accepted response was discarded. The retry produced only one history entry.
-- The independent [load and recovery check](SERVER_QUALIFICATION.md) passed all seven existing limits over 256 previews and 48 executions. Preview p95 was 176.76 ms against 180 ms, queue p95 was 7.38 s against 10.2 s and throughput was 4.52 jobs per second against a minimum of four. Heap, native, resident and temporary usage were 95.65, 288.91, 400.01 and 0.77 MiB respectively. Both engines rejected the oversized source and recovered.
+- The initial [load and recovery check](SERVER_QUALIFICATION.md) reached 176.76 ms preview p95. A repeat failed at 196.15 ms against 180 ms. After the preview locking fix, five waves on one server passed all seven unchanged limits across 1,280 previews and 240 executions. Worst preview p95 was 134.17 ms, worst queue p95 was 8.03 s and lowest throughput was 4.62 jobs per second. Peak heap, native, resident and temporary usage were 100.64, 311.70, 440.75 and 0.77 MiB respectively. Both engines rejected the oversized source and recovered.
 
 ## Remaining work
 
-Keep feature work paused. The preview p95 margin was 3.24 ms in this run. Verify sustained latency and memory use against representative deployment traffic before accepting the local thresholds. Repeat identity, TLS, routing and alert delivery checks on the deployment network. Rehearse transfer from an installation backup. Track the JaCoCo class mismatch separately from behavioural test results. TR004 remains incomplete. TR009 and the first-time learner portion of UX01 stay deferred to the final pilot.
+Keep feature work paused. The local workload used synthetic data over loopback. Verify latency and memory with representative deployment traffic and the installation's resource limits. Repeat identity, TLS, routing and alert delivery checks on the deployment network. Rehearse transfer from an installation backup. TR004 remains incomplete. TR009 and the first-time learner portion of UX01 stay deferred to the final pilot.
 
 ## Reproduction
 
@@ -53,6 +57,8 @@ Use the [database fixture settings](../README.md#oracle-and-microsoft-sql-server
 
 ```powershell
 mvn -B -ntp -T 1C -pl unify-core,unify-engine-sqlite,unify-engine-duckdb,unify-api,unify-ui,unify-server clean verify "-Dtest.mysql.enabled=true" "-Dit.test=*IT,KeycloakCheck"
+if ($LASTEXITCODE) { throw "Regression suite failed" }
+./scripts/check-packaged-coverage.ps1
 ```
 
 Use [the migration exercise](API_SMOKE_TESTS.md#historical-store-transfer) and [proxy failure sequence](API_SMOKE_TESTS.md#https-proxy-and-owner-loss) only on disposable installations. Historical PostgreSQL 19 applies to the archived source alone.
