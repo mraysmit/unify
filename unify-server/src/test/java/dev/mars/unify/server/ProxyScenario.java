@@ -55,8 +55,10 @@ record ProxyScenario(Path temp, String token, UUID org, UUID ns) {
                 var workspace = admin.contexts().getFirst().getWorkspace().getId();
                 String owner = route(cookies);
                 var draft = slowDraft(designs,workspace);
+                // Validate only the input here. The deliberately slow query belongs to the
+                // live preview below, where the client can cancel after the first event.
                 var sample = new SampleInput().subject(draft.getSubject()).revision(draft.getRevision())
-                        .sample(PreviewDiagnosticsTest.notes("duckdb"));
+                        .binding("Notes").sample(PreviewDiagnosticsTest.notes("duckdb"));
                 var handle = runs.supplySample(workspace,ns,org,sample).getId();
                 var design = cookies.getCookieStore().getCookies().stream()
                         .filter(c -> c.getName().equals("UnifyDesign")).findFirst().orElseThrow();
@@ -68,12 +70,13 @@ record ProxyScenario(Path temp, String token, UUID org, UUID ns) {
                 (owner.equals("a") ? first : second).stop();
                 awaitPeer(designs,workspace,draft);
                 assertNotEquals(owner,route(cookies));
-                var preview = new PreviewInput().subject(draft.getSubject()).revision(draft.getRevision()).sampleId(handle);
+                var preview = new PreviewInput().subject(draft.getSubject()).revision(draft.getRevision())
+                        .sampleIds(Map.of("Notes",handle));
                 var missing = assertThrows(ApiException.class,() -> runs.previewCsv(workspace,ns,org,preview));
                 assertEquals(404,missing.getCode());
                 var replacement = runs.supplySample(workspace,ns,org,sample.sample("account,isin,units\nx,X,1\n"));
                 // The fixture compares upper-case text with lower-case 'x'. No branch matches.
-                assertEquals(List.of("0"),runs.previewCsv(workspace,ns,org,preview.sampleId(replacement.getId()))
+                assertEquals(List.of("0"),runs.previewCsv(workspace,ns,org,preview.sampleIds(Map.of("Notes",replacement.getId())))
                         .getSample().getRows().getFirst());
                 cancelRun(http,base,designs,runs,workspace,draft,owner.equals("a") ? second : first);
                 verifyReadiness(http,base,database);
@@ -128,7 +131,7 @@ record ProxyScenario(Path temp, String token, UUID org, UUID ns) {
     private void cancelLive(HttpClient http, URI base, RunResourceApi runs, UUID ws, Draft draft, UUID handle) throws Exception {
         var id = UUID.randomUUID();
         var body = JSON.writeValueAsString(Map.of("id",id,"subject",draft.getSubject(),
-                "revision",draft.getRevision(),"sampleId",handle));
+                "revision",draft.getRevision(),"sampleIds",Map.of("Notes",handle)));
         var request = HttpRequest.newBuilder(base.resolve("/api/v1/orgs/"+org+"/namespaces/"+ns
                         +"/workspaces/"+ws+"/preview-events"))
                 .header("Authorization","Bearer "+token).header("Content-Type","application/json")
