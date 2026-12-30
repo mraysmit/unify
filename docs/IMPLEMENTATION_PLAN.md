@@ -4,7 +4,7 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.15 · Delivery plan · Updated 30 December 2026**
+**Version 1.16 · Delivery plan · Updated 30 December 2026**
 
 **Feature development paused · 30 December 2026.** The [stabilisation review](STABILISATION_REVIEW.md) covers settings, transaction integrity, durable delivery, resource ownership, recovery, API behaviour and test effectiveness. Reproduce each confirmed defect in a regression test before changing production code. Keep TR004 and new course modules on hold. First-time learner observations remain scheduled for the final pilot.
 
@@ -359,9 +359,9 @@ Use this register for status and sequencing. The [archived handover](archive/202
 
 ### P07 deployment evidence
 
-**30 December 2026 · Stabilisation.** The clean six-module build passed 856 Java tests and 57 Workbench tests without failures or skips. The 86 packaged tests included 68 Workbench scenarios with 26 API smoke checks, seven cluster checks, five queue transaction tests, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot. The [findings](STABILISATION_REVIEW.md) cover transaction-aware input cleanup, HTTP port checks, response cancellation and inaccurate test reporting. Oracle Free, SQL Server Developer, MySQL 8.4 and PostgreSQL 18.6 ran locally. The separate migration and proxy checks also passed.
+**30 December 2026 · Stabilisation.** The clean six-module build passed 858 Java tests and 57 Workbench tests without failures or skips. The 88 packaged tests included 68 Workbench scenarios with 26 API smoke checks, nine cluster checks, five queue transaction tests, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot. The [findings](STABILISATION_REVIEW.md) cover transaction-aware input cleanup, HTTP port checks, response cancellation and inaccurate test reporting. Oracle Free, SQL Server Developer, MySQL 8.4 and PostgreSQL 18.6 ran locally. Both migration and both proxy checks passed separately. The [five-wave load check](SERVER_QUALIFICATION.md#30-december-stabilisation-run) completed 1,280 previews and 240 jobs. The highest preview p95 fell within the unchanged 180 ms limit at 134.17 ms. Two new cluster tests cover concurrent preview history and recovery after a database disconnect and worker loss. The corrected aggregate measured 85.15% lines and 72.41% branches across all 362 classes. Installation checks remain open for identity, TLS, routing, alert delivery, backup restoration and representative load.
 
-The [release review](RELEASE_ACCEPTANCE.md) covers AC71–74 and NFR001–007. The latest clean build passed 843 Java and 55 Workbench tests. It verified grant and group changes, signature checks, signing-key rotation, author attribution and log filtering. The Workbench and host enforce the same export permissions. Both engines passed cumulative preview limit checks. Capped SQLite uses in-memory temporary storage and restricted DuckDB recovers after refusing an oversized sort.
+The [release review](RELEASE_ACCEPTANCE.md) covers AC71–74 and NFR001–007. The 29 December clean build passed 843 Java and 55 Workbench tests. It verified grant and group changes, signature checks, signing-key rotation, author attribution and log filtering. The Workbench and host enforce the same export permissions. Both engines passed cumulative preview limit checks. Capped SQLite uses in-memory temporary storage and restricted DuckDB recovers after refusing an oversized sort.
 
 The [final package check](API_SMOKE_TESTS.md#release-evidence) passed 35 selected tests, including the real Keycloak service account flow and missing bundle version responses. Valid credentials with a missing grant receive 403. Invalid credentials receive 401. A missing version returns 404.
 
