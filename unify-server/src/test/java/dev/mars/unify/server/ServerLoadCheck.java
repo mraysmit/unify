@@ -18,7 +18,7 @@ class ServerLoadCheck extends PackagedNodes {
     private static final int ROWS = 25_000, JOBS = 48, READERS = 4, PREVIEWS = 64;
     private static final String SAMPLE = csv(100);
 
-    @Test @Timeout(180)
+    @Test @Timeout(600)
     void concurrentPreviewsAndExecutions() throws Exception {
         var input = csv(ROWS);
         Files.createDirectories(folder());
@@ -30,12 +30,21 @@ class ServerLoadCheck extends PackagedNodes {
             var plans = List.of(setup(node,workspace,"sqlite"),setup(node,workspace,"duckdb"));
             for (var plan : plans) preview(node,workspace,plan);
             node.health("ready",200);
+            int waves = Integer.parseInt(System.getProperty("unify.load.waves","1"));
+            assertTrue(waves>=1 && waves<=10,"Choose 1 to 10 load waves");
             resources.begin();
-            var result = exercise(node,workspace,plans);
+            var result = new TreeMap<String,Double>();
+            for (int wave=1; wave<=waves; wave++) {
+                var metrics = exercise(node,workspace,plans,wave);
+                System.out.println("Wave "+wave+" "+json.writeValueAsString(metrics));
+                // A fast wave cannot offset a slow one.
+                metrics.forEach((key,value) -> result.merge(key,value,
+                        key.equals("jobsPerSecond") ? Math::min : Math::max));
+                assertEquals("OK queue=0 expired=0 unknown=0",monitor(1,0));
+                node.health("ready",200);
+            }
             resources.finish(node.process,result);
-            assertEquals("OK queue=0 expired=0 unknown=0",monitor(1,0));
-            node.health("ready",200);
-            overLimit(node,plans,workspace);
+            overLimit(node,plans,workspace,waves*JOBS);
             System.out.println("P07 "+json.writeValueAsString(result));
             for (String key : List.of("previewP95Ms","queueP95Ms","jobsPerSecond","heapMiB","nativeMiB","rssMiB","tempMiB"))
                 assertTrue(result.getOrDefault(key,0.0)>0,"Missing measurement: "+key);
@@ -54,7 +63,7 @@ class ServerLoadCheck extends PackagedNodes {
         }
     }
 
-    private void overLimit(Node node, List<Plan> plans, UUID workspace) throws Exception {
+    private void overLimit(Node node, List<Plan> plans, UUID workspace, int completed) throws Exception {
         // Exclude deliberate failures from the normal load measurements.
         Files.writeString(folder().resolve("input.csv"),csv(250_001));
         for (var plan : plans) {
@@ -67,7 +76,7 @@ class ServerLoadCheck extends PackagedNodes {
             assertFalse(Files.exists(output(id)));
             preview(node,workspace,plan);
         }
-        try (var files = Files.list(folder())) { assertEquals(JOBS+1,files.count()); }
+        try (var files = Files.list(folder())) { assertEquals(completed+1,files.count()); }
         node.health("ready",200);
     }
 
@@ -118,7 +127,7 @@ class ServerLoadCheck extends PackagedNodes {
         return millis;
     }
 
-    private Map<String,Double> exercise(Node node, UUID workspace, List<Plan> plans) throws Exception {
+    private Map<String,Double> exercise(Node node, UUID workspace, List<Plan> plans, int wave) throws Exception {
         List<Double> previews = new ArrayList<>(), waits = new ArrayList<>();
         var jobs = new LinkedHashMap<UUID,Plan>();
         var gate = new CyclicBarrier(READERS+1);
@@ -126,7 +135,7 @@ class ServerLoadCheck extends PackagedNodes {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var readers = new ArrayList<Future<List<Double>>>();
             for (int i=0;i<READERS;i++) {
-                var plan = plans.get(i%2);
+                var plan = plans.get(i%plans.size());
                 readers.add(pool.submit(() -> {
                     gate.await(10,TimeUnit.SECONDS);
                     var times = new ArrayList<Double>();
@@ -137,7 +146,7 @@ class ServerLoadCheck extends PackagedNodes {
             gate.await(10,TimeUnit.SECONDS);
             long start = System.nanoTime();
             for (int i=0;i<JOBS;i++) {
-                var plan = plans.get(i%2);
+                var plan = plans.get(i%plans.size());
                 var request = new ExecutionInput().pipelineId(plan.pipeline).version(1).submissionKey(UUID.randomUUID());
                 assertNull(jobs.put(node.runs.submitExecution(ns,org,request).getId(),plan));
             }
@@ -157,10 +166,15 @@ class ServerLoadCheck extends PackagedNodes {
                 waits.add(Duration.between(Instant.parse(run.getSubmittedAt()),Instant.parse(run.getStartedAt())).toNanos()/1e6);
             }
             elapsed = (System.nanoTime()-start)/1e9;
-            for (var reader : readers) previews.addAll(reader.get(30,TimeUnit.SECONDS));
+            for (int i=0;i<plans.size();i++) {
+                var times = new ArrayList<Double>();
+                for (int j=i;j<readers.size();j+=plans.size()) times.addAll(readers.get(j).get(30,TimeUnit.SECONDS));
+                System.out.println(plans.get(i).engine+" preview p95 ms "+p95(times));
+                previews.addAll(times);
+            }
         }
         for (var id : jobs.keySet()) assertEquals(-1L,Files.mismatch(folder().resolve("input.csv"),output(id)));
-        try (var files = Files.list(folder())) { assertEquals(JOBS+1,files.count()); }
+        try (var files = Files.list(folder())) { assertEquals(wave*JOBS+1,files.count()); }
         var result = new TreeMap<String,Double>();
         result.put("previewP95Ms",p95(previews));
         result.put("queueP95Ms",p95(waits));
