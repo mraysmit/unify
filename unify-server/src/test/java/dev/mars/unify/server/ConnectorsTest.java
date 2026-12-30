@@ -309,10 +309,17 @@ class ConnectorsTest {
         assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at("FILE","READ","input.csv"),false));
         assertEquals(CsvPipeline.Reach.UNREACHABLE,assertThrows(CsvPipeline.Refused.class, () ->
                 pipeline.probe(org,UUID.randomUUID(),read,false)).outcome());
+    }
+
+    @Test void linkedDirectoriesCannotEscapeTheNamespace() throws Exception {
+        var root = at("FILE","BOTH",".");
+        var read = at("FILE","READ",".");
         var outside = Files.createDirectory(root().resolve("outside"));
         Files.writeString(outside.resolve("a.csv"),CSV);
         try { Files.createSymbolicLink(dir.resolve("link"),outside); }
-        catch (IOException | UnsupportedOperationException unavailable) { return; }
+        catch (UnsupportedOperationException | FileSystemException unavailable) {
+            Assumptions.abort("Creating a symbolic link requires filesystem support and permission: " + unavailable);
+        }
         assertEquals(CsvPipeline.Reach.UNREACHABLE,refused(at("FILE","READ","link"),false));
         assertEquals("FAILED",execute(UUID.randomUUID(),connected(null,"link/a.csv",null,null),read,root).status());
     }
@@ -697,6 +704,16 @@ class ConnectorsTest {
             assertEquals("CANCELLED",pipeline.execute(org,ns,id,control,plan,listener).status());
             assertFalse(Files.exists(dir.resolve(id + ".csv")));
         }
+    }
+
+    @Test void deploymentHttpPortsMatchNamedConnections() {
+        var props = new Properties();
+        for (String port : List.of("0","65536","99999")) {
+            props.setProperty("url","http://127.0.0.1:"+port+"/feed");
+            assertThrows(IllegalArgumentException.class,() -> HttpInput.settings(props));
+        }
+        props.setProperty("url","http://127.0.0.1:65535/feed");
+        assertEquals(65535,HttpInput.settings(props).uri().getPort());
     }
 
     @Test void localSettingsRequireNoLiveConnection() {
