@@ -132,13 +132,20 @@ public record Endpoint(String connector, String usage, String location, String c
                 || connector.equals("SQLITE") && !names.getLast().matches("(?i).+\\.(db|sqlite|sqlite3)") ? null : names;
     }
 
+    /** Shared transport rules for named HTTP endpoints and deployment-supplied URLs. */
+    public static boolean validHttpOrigin(URI uri) {
+        String host = uri.getHost();
+        boolean local = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host);
+        int port = uri.getPort();
+        return host != null && uri.getUserInfo() == null && uri.getRawFragment() == null
+                && (port == -1 || port > 0 && port <= 65535)
+                && ("https".equals(uri.getScheme()) || local && "http".equals(uri.getScheme()));
+    }
+
     private URI base() {
         try {
             var uri = new URI(location);
-            String host = uri.getHost();
-            boolean local = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host);
-            return host == null || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
-                    || !("https".equals(uri.getScheme()) || local && "http".equals(uri.getScheme())) || climbs(uri) ? null : uri;
+            return !validHttpOrigin(uri) || uri.getRawQuery() != null || climbs(uri) ? null : uri;
         } catch (java.net.URISyntaxException e) { return null; }
     }
 
