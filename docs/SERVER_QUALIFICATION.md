@@ -58,6 +58,20 @@ A repeat of the single-wave check exceeded the 180 ms preview limit at 196.15 ms
 
 Across 1,280 previews and 240 executions, the measured peaks were 100.64 MiB heap, 311.70 MiB native, 440.75 MiB resident and 0.77 MiB temporary storage. All 6 million published rows matched the input files. Both oversized jobs failed before publication and the subsequent previews succeeded. These measurements cover five local bursts. Deployment traffic and long-running memory behaviour still need separate verification.
 
+### Repeat after the queue and catalogue fixes
+
+A fresh five-wave run on the final package used the same thresholds and inputs. All seven limits passed.
+
+| Wave | SQLite preview p95 (ms) | DuckDB preview p95 (ms) | Combined p95 (ms) | Queue p95 (ms) | Jobs/s |
+|---|---:|---:|---:|---:|---:|
+| 1 | 80.45 | 116.29 | 109.84 | 7,776 | 4.83 |
+| 2 | 48.55 | 81.72 | 76.37 | 8,105 | 4.98 |
+| 3 | 67.43 | 121.95 | 102.89 | 8,408 | 4.67 |
+| 4 | 91.73 | 191.44 | 169.44 | 9,013 | 4.32 |
+| 5 | 100.59 | 192.56 | 146.32 | 8,633 | 4.43 |
+
+The 180 ms limit applies to combined preview latency. DuckDB exceeded that value in the last two waves. Retain the per-engine measurements when assessing representative deployment traffic. Peak heap, native, resident and temporary usage were 100.32, 348.49, 454.07 and 0.77 MiB. The two oversized jobs failed before publication and both engines recovered.
+
 ## Operational alerts
 
 The [monitor](../scripts/README.md#check-run-alertssh) reads seven columns through a restricted role in the test database. The live check uses a one-second diagnostic threshold to detect the burst and confirms it clears after completion. A separate cluster scenario exercises expired claims, sensitive owner loss, uncertain delivery, aged events and a missing store. Configure polling and notification routing on the deployment network before the pilot.
