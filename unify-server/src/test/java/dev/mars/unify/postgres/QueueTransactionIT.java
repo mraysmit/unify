@@ -14,6 +14,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -111,18 +114,99 @@ class QueueTransactionIT {
 
     @Test void aConcurrentWorkerCannotConsumeTheUncommittedClaim() throws Exception {
         var id = enqueue();
-        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var first = store.transaction(actor,Lock.WORKER,null,tx -> {
                 var claim = tx.claim();
                 assertEquals(id,claim.run().id());
                 var peer = pool.submit(() -> store.transaction(actor,Lock.WORKER,null,
                         other -> Result.ok(other.claim())).orElseThrow());
-                assertNull(assertDoesNotThrow(() -> peer.get(5,java.util.concurrent.TimeUnit.SECONDS)));
+                assertNull(assertDoesNotThrow(() -> peer.get(5,TimeUnit.SECONDS)));
                 return Result.ok(claim);
             }).orElseThrow();
             assertEquals(parameters,first.parameters());
             assertNull(store.transaction(actor,Lock.WORKER,null,tx -> Result.ok(tx.claim())).orElseThrow());
         }
+    }
+
+    // Hold an unchanged row across expiry. An UPDATE can evaluate its predicate before
+    // waiting, so changing the row here would mask the race by forcing a recheck.
+    private <T> T acrossExpiry(UUID id, Callable<T> operation) throws Exception {
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor();
+             var db = database.createConnection(""); var sql = db.createStatement()) {
+            try (var shorten = db.prepareStatement(
+                    "update run_record set lease_until=clock_timestamp()+interval '3 seconds' where id=?")) {
+                shorten.setObject(1,id);
+                assertEquals(1,shorten.executeUpdate());
+            }
+            db.setAutoCommit(false);
+            try (var lock = db.prepareStatement("select id from run_record where id=? for update")) {
+                lock.setObject(1,id);
+                try (var rows = lock.executeQuery()) { assertTrue(rows.next()); }
+            }
+            var task = pool.submit(operation);
+            try {
+                boolean blocked = false;
+                long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
+                while (true) {
+                    assertTrue(System.nanoTime()<deadline,"Database lease did not expire");
+                    try (var rows = sql.executeQuery("""
+                            select lease_until<=clock_timestamp(),
+                                   exists(select 1 from pg_locks where not granted
+                                          and pg_backend_pid()=any(pg_blocking_pids(pid)))
+                            from run_record
+                            """)) {
+                        assertTrue(rows.next());
+                        if (rows.getBoolean(1)) break;
+                        blocked |= rows.getBoolean(2);
+                    }
+                    Thread.sleep(30);
+                }
+                assertTrue(blocked,"Operation must reach the row lock before expiry");
+            } finally {
+                db.rollback();
+            }
+            return task.get(5,TimeUnit.SECONDS);
+        }
+    }
+
+    @Test void waitingHeartbeatCannotStartPublicationAfterExpiry() throws Exception {
+        var id = enqueue();
+        var claim = store.transaction(actor,Lock.WORKER,null,tx -> Result.ok(tx.claim())).orElseThrow();
+        boolean accepted = acrossExpiry(id,() -> store.transaction(actor,Lock.WORKER,null,
+                tx -> Result.ok(tx.heartbeat(claim,1,0,true,"publishing"))).orElseThrow());
+        assertFalse(accepted,"An expired worker must not acquire publication rights");
+        var run = reapAndRead(id);
+        assertEquals("ABANDONED",run.status());
+        assertEquals("NOT_STARTED",run.destination());
+    }
+
+    @Test void waitingCompletionCannotAcknowledgeAfterExpiry() throws Exception {
+        var id = enqueue();
+        var claim = store.transaction(actor,Lock.WORKER,null,tx -> Result.ok(tx.claim())).orElseThrow();
+        assertTrue(store.transaction(actor,Lock.WORKER,null,
+                tx -> Result.ok(tx.heartbeat(claim,1,0,true,"publishing"))).orElseThrow());
+        var metrics = new RunStore.Metrics("COMPLETED","COMMITTED",1,1,0,null,null,0,Map.of(),List.of());
+        boolean accepted = acrossExpiry(id,() -> store.transaction(actor,Lock.WORKER,null,
+                tx -> Result.ok(tx.finish(claim,metrics))).orElseThrow());
+        assertFalse(accepted,"An expired worker must not acknowledge delivery");
+        var run = reapAndRead(id);
+        assertEquals("ABANDONED",run.status());
+        assertEquals("UNKNOWN",run.destination());
+    }
+
+    @Test void waitingSweepCannotRenewAnExpiredSensitiveJob() throws Exception {
+        var id = enqueue();
+        var run = acrossExpiry(id,() -> reapAndRead(id));
+        assertEquals("FAILED",run.status());
+        assertEquals("sensitive-parameters-unavailable",run.issue());
+        verifyCapacity();
+    }
+
+    private Runs.Run reapAndRead(UUID id) {
+        return store.transaction(actor,Lock.WORKER,null,tx -> {
+            tx.reap();
+            return Result.ok(tx.run(ns,id));
+        }).orElseThrow();
     }
 
     @Test void aCommittedBatchCancellationFreesEverySlot() {
