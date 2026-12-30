@@ -170,32 +170,44 @@ abstract class RunQueries extends Versions implements RunStore {
         return body == null ? List.of() : List.of(JSON.readValue(body, RunParameter[].class));
     }
 
+    // An UPDATE can evaluate its WHERE clause before waiting on an unchanged row.
+    // Acquire the row first so the deadline is checked after any lock wait.
+    private static final String LOCK_CLAIM = """
+            with owned as materialized (
+                select id,lease_until from run_record where id=? and claim=? and status='RUNNING' for update
+            )
+            """;
+
     @Override public boolean heartbeat(Claim job, int read, int written, boolean publish, String phase) {
-        return update("""
+        return update(LOCK_CLAIM + """
                 update run_record set records_read=?,records_written=?,publishing=?,phase=?,
                     lease_until=clock_timestamp()+interval '15 seconds'
-                where id=? and claim=? and status='RUNNING' and lease_until>clock_timestamp()
+                where id=(select id from owned where lease_until>clock_timestamp())
                     and not cancel_requested and not publishing
-                """, read, written, publish, phase, job.run().id(), job.token()) == 1;
+                """, job.run().id(), job.token(), read, written, publish, phase) == 1;
     }
 
     @Override public boolean finish(Claim job, Metrics result) {
-        return update("""
+        return update(LOCK_CLAIM + """
                 update run_record set status=?,destination=?,records_read=?,records_written=?,rejected=?,
                     issue=?,engine_version=?,skipped=?,stage_rows=?::jsonb,join_counts=?::jsonb,
                     phase=null,ended_at=clock_timestamp(),claim=null,lease_until=null,actor_groups='{}'
-                where id=? and claim=? and status='RUNNING' and lease_until>clock_timestamp()
-                """, result.status(), result.destination(), result.read(), result.written(), result.rejected(),
+                where id=(select id from owned where lease_until>clock_timestamp())
+                """, job.run().id(), job.token(), result.status(), result.destination(), result.read(), result.written(), result.rejected(),
                 result.issue(), result.engineVersion(), result.skipped(), JSON.writeValueAsString(result.stageRows()),
-                JSON.writeValueAsString(result.joins()), job.run().id(), job.token()) == 1;
+                JSON.writeValueAsString(result.joins())) == 1;
     }
 
     @Override public void reap() {
         var pending = inputs.committedIds();
         if (!pending.isEmpty()) {
             var active = query("""
+                    with pending as materialized (
+                        select id,lease_until from run_record where status='QUEUED' and queued_parameters=?
+                        order by id for update
+                    )
                     update run_record set lease_until=clock_timestamp()+interval '15 seconds'
-                    where status='QUEUED' and queued_parameters=? and lease_until>clock_timestamp() returning id
+                    where id in (select id from pending where lease_until>clock_timestamp()) returning id
                     """, r -> r.getObject("id", UUID.class), inputs.owner);
             // Includes cancellations made through another instance. Ignore concurrent, uncommitted submissions.
             for (UUID id : pending) if (!active.contains(id)) releaseOnCommit.add(id);
