@@ -172,6 +172,35 @@ beforeAll(async () => {
 })
 afterAll(() => { server.close(); server.closeAllConnections() })
 
+test.each(['settings', 'progress'])('releases an unfinished %s error response', async route => {
+  let disconnected = false
+  const stalled = createServer((_req, res) => {
+    res.once('close', () => { disconnected = true })
+    res.writeHead(503, { 'Content-Type': 'application/problem+json' })
+    res.write('{"status":503,')
+  })
+  const original = location.href
+  try {
+    stalled.listen(0, '127.0.0.1')
+    await once(stalled, 'listening')
+    const address = stalled.address()
+    if (!address || typeof address === 'string') throw Error('No fixture port')
+    jsdom.reconfigure({ url: 'http://127.0.0.1:' + address.port + '/ui/' })
+    if (route === 'settings') {
+      await expect(settings()).rejects.toThrow('Configuration unavailable')
+    } else {
+      const client = configuration(() => 'grant', () => { throw Error('Unexpected sign-out') })
+      await expect(client.events({ org, ns }, record.id, new AbortController().signal,
+        () => { throw Error('Unexpected event') })).rejects.toMatchObject({ status: 503 })
+    }
+    await expect.poll(() => disconnected, { timeout: 2500 }).toBe(true)
+  } finally {
+    jsdom.reconfigure({ url: original })
+    stalled.close()
+    stalled.closeAllConnections()
+  }
+})
+
 test('binding sends the chosen view version and returns a new pinned recipe without changing the original', async () => {
   const client = configuration(() => 'grant', () => {})
   const result = await client.bindView({ org, ns }, output, ws, 3, new AbortController().signal)
