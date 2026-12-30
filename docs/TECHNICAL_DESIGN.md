@@ -601,7 +601,7 @@ SELECT id FROM run_record WHERE status = 'QUEUED' ORDER BY submitted_at
 
 The claim sets `status = 'RUNNING'`, the claiming instance and a lease expiry, in the same transaction, so a job runs on exactly one instance.
 
-- **Leases.** While running, the worker renews its lease and records the current phase, at most once every few seconds. On start-up, and periodically, any instance marks runs whose lease has expired as `ABANDONED`. The destination outcome comes from the last recorded phase: `NOT_STARTED` if publication had not begun, otherwise `UNKNOWN`. Abandoned jobs are never restarted automatically; a user may repeat them.
+- **Leases.** Heartbeats, publication authorisation, completion and sensitive queue renewal lock the matching row before comparing the lease deadline with the PostgreSQL clock. A request that waited past expiry cannot renew the lease, authorise publication or acknowledge delivery. While running, the worker renews its lease and records the current phase, at most once every few seconds. On start-up, and periodically, any instance marks runs whose lease has expired as `ABANDONED`. The destination outcome comes from the last recorded phase: `NOT_STARTED` if publication had not begun, otherwise `UNKNOWN`. Abandoned jobs are never restarted automatically; a user may repeat them.
 - **Cancellation.** A cancel request sets a flag on the run record. The worker sees it at its next lease renewal or cancellation check and signals the operation's cancellation token.
 - **Previews** run within their HTTP request on the receiving instance, bounded by the preview limits and a configured deadline.
 
@@ -709,6 +709,8 @@ It returns, for each category, the number of matching entries and one page of th
 **Inspection.** `inspect` returns one exact version's full contract and, for views, its dependency graph from `definition_dependency`. It calls `decide(INSPECT)` first. Neither discovery nor inspection opens a connector or engine; neither reads a business record.
 
 **HTTP contract.** `GET /catalogue` accepts one optional `connector` alongside `kind`, `category`, `q`, `limit` and `cursor`. An empty connector includes all entries. `JDBC` matches H2, SQLite, Oracle and SQL Server. An exact provider format selects only that format. An unknown value returns 422 after the scope check. PostgreSQL filters the latest version metadata before counting and keyset paging. `total` and `categoryTotals` cover all matches before the cursor. The Workbench reuses the first response where possible and requests individual category pages with the same filters. Each workspace and namespace has its own in-session cursor history per category.
+
+**V1 query implementation.** The current [PostgreSQL listing](../unify-server/src/main/java/dev/mars/unify/postgres/Versions.java) reads category and connector from the latest version envelope. Both counts and entries use a lateral lookup on the complete `(ns, definition_id, version)` key. This bounds the lookup to one version per definition even before statistics reflect a bulk import. The separate category columns and trigram indexes described in the search design remain outside V1.
 
 **Scale.** Designed for tens of thousands of entries per namespace. The mockup exercises 1,200, and the acceptance scenario uses thousands (AC58).
 
