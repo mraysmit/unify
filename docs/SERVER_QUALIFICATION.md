@@ -88,6 +88,10 @@ Across both retests the highest measured heap, native, resident and temporary us
 
 A separate local JDBC comparison timed opening, configuring and closing an empty database, with five warm-ups and 120 measured iterations per setting. It rotated the order of three variants. The old setup had p95 of 18.37 ms, setting only the thread count at creation took 17.16 ms and setting all five limits at creation took 15.88 ms. SQLite latency also varied between server runs. The full API difference cannot be attributed solely to DuckDB startup. Repeat these checks with representative deployment traffic.
 
+### 31 December readiness regression
+
+The clean package with the expanded PostgreSQL readiness probe passed five waves on one server using the unchanged profile. All 1,280 previews and 240 executions completed. The worst combined preview p95 was 126.30 ms, compared with the 180 ms limit. Per-engine peaks were 95.05 ms for SQLite and 145.45 ms for DuckDB. Queue p95 peaked at 8.35 seconds and the lowest throughput was 4.64 jobs/s. Peaks for heap, native, resident and temporary storage were 100.00, 318.88, 437.04 and 0.77 MiB. Both oversized jobs failed before publication and both engines recovered.
+
 ## Operational alerts
 
 The [monitor](../scripts/README.md#check-run-alertssh) reads seven columns through a restricted role in the test database. The live check uses a one-second diagnostic threshold to detect the burst and confirms it clears after completion. A separate cluster scenario exercises expired claims, sensitive owner loss, uncertain delivery, aged events and a missing store. Configure polling and notification routing on the deployment network before the pilot.
