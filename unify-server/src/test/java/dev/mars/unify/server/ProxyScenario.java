@@ -96,6 +96,15 @@ record ProxyScenario(Path temp, String token, UUID org, UUID ns) {
                 sql.executeUpdate("update flyway_schema_history set success=true where version='1'");
             }
             awaitStatus(http,ui,200);
+            // A successful migration and readable tables still cannot serve draft writes
+            // when the revision sequence is missing. Verify withdrawal through HAProxy.
+            sql.execute("alter sequence draft_revision rename to unavailable_revision");
+            try {
+                awaitStatus(http,ui,503);
+            } finally {
+                sql.execute("alter sequence unavailable_revision rename to draft_revision");
+            }
+            awaitStatus(http,ui,200);
         }
     }
 
