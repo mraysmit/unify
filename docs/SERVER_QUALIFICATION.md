@@ -72,6 +72,22 @@ A fresh five-wave run on the final package used the same thresholds and inputs. 
 
 The 180 ms limit applies to combined preview latency. DuckDB exceeded that value in the last two waves. Retain the per-engine measurements when assessing representative deployment traffic. Peak heap, native, resident and temporary usage were 100.32, 348.49, 454.07 and 0.77 MiB. The two oversized jobs failed before publication and both engines recovered.
 
+## 31 December DuckDB startup
+
+The first wave on the previous package breached the 180 ms combined limit. The [driver regression](../unify-engine-duckdb/src/test/java/dev/mars/jtable/engine/duckdb/DuckDbEngineTest.java) queried DuckDB settings immediately after the native connection opened. It showed that the server applied restrictions only after opening with the host defaults. The [restricted engine](../unify-engine-duckdb/src/main/java/dev/mars/jtable/engine/duckdb/DuckDbEngine.java) now supplies all five restrictions at creation. Each preview still opens a fresh database.
+
+Each row below represents a fresh server and PostgreSQL database, five waves, 1,280 previews, 240 jobs and both oversize recovery checks. Latencies are the worst wave p95 per column. Throughput is the lowest wave rate.
+
+| Package | SQLite (ms) | DuckDB (ms) | Combined (ms) | Queue (ms) | Jobs/s | Result |
+|---|---:|---:|---:|---:|---:|---|
+| Previous | 170.27 | 294.91 | 240.55 | 8,539 | 4.31 | Preview limit exceeded |
+| Startup fix | 74.67 | 101.35 | 100.12 | 7,866 | 5.13 | All seven passed |
+| Clean rebuild | 66.48 | 92.59 | 88.59 | 7,382 | 5.40 | All seven passed |
+
+Across both retests the highest measured heap, native, resident and temporary usage were 100.55, 371.26, 456.02 and 0.77 MiB respectively. No profile limits changed. The per-engine figures remain diagnostic.
+
+A separate local JDBC comparison timed opening, configuring and closing an empty database, with five warm-ups and 120 measured iterations per setting. It rotated the order of three variants. The old setup had p95 of 18.37 ms, setting only the thread count at creation took 17.16 ms and setting all five limits at creation took 15.88 ms. SQLite latency also varied between server runs. The full API difference cannot be attributed solely to DuckDB startup. Repeat these checks with representative deployment traffic.
+
 ## Operational alerts
 
 The [monitor](../scripts/README.md#check-run-alertssh) reads seven columns through a restricted role in the test database. The live check uses a one-second diagnostic threshold to detect the burst and confirms it clears after completion. A separate cluster scenario exercises expired claims, sensitive owner loss, uncertain delivery, aged events and a missing store. Configure polling and notification routing on the deployment network before the pilot.
