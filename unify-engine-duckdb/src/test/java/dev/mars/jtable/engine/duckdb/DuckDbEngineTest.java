@@ -20,12 +20,18 @@ import dev.mars.jtable.core.schema.RecordBatch;
 import dev.mars.jtable.core.schema.TableSchema;
 import dev.mars.jtable.io.common.engine.DatasetHandle;
 import dev.mars.jtable.io.common.stream.RecordSource;
+import org.duckdb.DuckDBDriver;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Properties;
 import java.util.concurrent.*;
 
 import static dev.mars.jtable.core.schema.ColumnDefinition.nullable;
@@ -33,7 +39,45 @@ import static dev.mars.jtable.core.schema.ColumnDefinition.required;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** The DuckDB engine works from its own module; the full contract suite runs in unify-server. */
+@Isolated("Observes the DuckDB JDBC driver at connection creation")
 class DuckDbEngineTest {
+
+    @Test
+    void restrictedLimitsApplyBeforeTheFirstStatement() throws Exception {
+        // Observe the real database before the engine can change settings with SET.
+        var original = DriverManager.getDriver("jdbc:duckdb:");
+        var observer = new DuckDBDriver() {
+            String settings;
+
+            @Override public Connection connect(String url, Properties properties) throws SQLException {
+                var db = super.connect(url, properties);
+                if (db == null) return null;
+                try (var sql = db.createStatement(); var result = sql.executeQuery("""
+                        select concat_ws('/',current_setting('threads'),current_setting('memory_limit'),
+                            current_setting('max_temp_directory_size'),current_setting('enable_external_access'),
+                            current_setting('lock_configuration'))
+                        """)) {
+                    result.next();
+                    settings = result.getString(1);
+                    return db;
+                } catch (SQLException failure) {
+                    db.close();
+                    throw failure;
+                }
+            }
+        };
+        DriverManager.registerDriver(observer);
+        try {
+            DriverManager.deregisterDriver(original);
+            try (var engine = DuckDbEngine.restricted(64)) {
+                assertEquals("1/64.0 MiB/0 bytes/false/true", observer.settings);
+            } finally {
+                DriverManager.registerDriver(original);
+            }
+        } finally {
+            DriverManager.deregisterDriver(observer);
+        }
+    }
 
     /** The query has no end, so the work can only finish because it was interrupted. */
     @Test
