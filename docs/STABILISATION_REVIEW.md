@@ -1,4 +1,4 @@
-# Stabilisation review · 30 December 2026
+# Stabilisation review · 31 December 2026
 
 Feature development is paused. The review starts from `a100ea2` on `master`. The release criteria remain in [P07 acceptance](RELEASE_ACCEPTANCE.md). All fault injection uses isolated fixtures. No production database, broker or delivery endpoint is involved.
 
@@ -6,6 +6,7 @@ Feature development is paused. The review starts from `a100ea2` on `master`. The
 
 | Area | Reproduction before the change | Expected behaviour after the change |
 | --- | --- | --- |
+| Restricted DuckDB startup | The [driver test](../unify-engine-duckdb/src/test/java/dev/mars/jtable/engine/duckdb/DuckDbEngineTest.java) observed 22 threads, a 75 GiB memory limit, default spill space, external access enabled and unlocked settings before the engine ran its setup statements. The first load wave exceeded the combined preview limit at 240.55 ms. | The restricted factory passes all five settings to the native driver at connection creation. The first statement observes one thread, the requested 64 MiB test budget, zero spill space, disabled external access and locked settings. The server requests 128 MiB. File-backed and ordinary in-memory callers retain their existing defaults. |
 | Claim durability | A deferred PostgreSQL trigger rejected a claim at commit. The row was still queued but the next claim returned no job because the first attempt had consumed its private inputs. | The row lock selects one worker. SQL commit releases the inputs from the owner. Rollback leaves the same ID and values available to a retry. |
 | Cancellation and recovery | After cancellation and a sweep in a transaction that rolled back, the queued row had lost its inputs. | The sweep schedules removal for commit. Rollback keeps the inputs. |
 | Queue capacity | A transaction reserving 64 slots and rolling back released only its last reservation. Committing a batch of cancellations also failed to release every slot. Both tests could reserve only one slot afterwards. | Completion accounts for every affected ID. All 64 slots can be reused after either outcome. |
@@ -40,9 +41,9 @@ The expiry tests use separate PostgreSQL sessions. One holds `FOR UPDATE` withou
 
 ## Local verification
 
-The clean six-module build passed 862 Java tests and 57 Workbench tests without failures or skips. The 92 packaged tests included 68 Workbench scenarios with 26 API smoke checks, nine cluster checks, eight queue transaction tests, one catalogue query test, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot.
+The clean six-module build passed 863 Java tests and 57 Workbench tests without failures or skips. The 92 packaged tests included 68 Workbench scenarios with 26 API smoke checks, nine cluster checks, eight queue transaction tests, one catalogue query test, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot.
 
-JaCoCo reported 85.17% lines and 72.44% branches across 362 classes. The [packaged coverage regression](../scripts/check-packaged-coverage.ps1) confirmed 5 of 5 lines for ConnectionResource, 40 of 40 for DesignResource and 133 of 145 for RunResource. The clean build emitted no class mismatch warnings. Vitest reported 91.57% branch coverage across the API and state directories. Strict TypeScript, ESLint and the production boundary check passed.
+JaCoCo reported 85.19% lines and 72.44% branches across 362 classes. The [packaged coverage regression](../scripts/check-packaged-coverage.ps1) confirmed 5 of 5 lines for ConnectionResource, 40 of 40 for DesignResource and 133 of 145 for RunResource. The clean build emitted no class mismatch warnings. Vitest reported 91.57% branch coverage across the API and state directories. Strict TypeScript, ESLint and the production boundary check passed.
 
 The PostgreSQL 18.6 queue run passed eight tests. The three expiry cases first reproduced late publication authorisation, late delivery acknowledgement and renewal of an expired sensitive job. The same cases passed after the row lock change. The two claim rollback cases and both capacity cases failed against the original implementation. A concurrent control confirmed that a second session could not consume a locked job. Both port checks and the packaged API case first failed by accepting unusable ports. The two Workbench tests first failed because their server connections remained open.
 
@@ -53,7 +54,8 @@ The following checks ran separately from the Maven regression suite.
 - Both transfer checks passed. All five historical scripts matched revision `357f350`. An invalid engine in the source fixture forced a late rollback. The target remained empty and auditing recovered. The successful run then verified the transferred versions, grants, sequences and history.
 - Both local image checks passed. The Java 25 container served the Workbench and contract as a non-root user. HAProxy exercised backend withdrawal and recovery, preview cancellation, owner loss, draft recovery and the retry of a submission whose accepted response was discarded. The retry produced only one history entry.
 - The initial [load and recovery check](SERVER_QUALIFICATION.md) reached 176.76 ms preview p95. A repeat failed at 196.15 ms against 180 ms. After the preview locking fix, five waves on one server passed all seven unchanged limits across 1,280 previews and 240 executions. Worst preview p95 was 134.17 ms, worst queue p95 was 8.03 s and lowest throughput was 4.62 jobs per second. Peak heap, native, resident and temporary usage were 100.64, 311.70, 440.75 and 0.77 MiB respectively. Both engines rejected the oversized source and recovered.
-- The [repeat on the final package](SERVER_QUALIFICATION.md#repeat-after-the-queue-and-catalogue-fixes) passed all seven unchanged limits. Worst combined preview p95 was 169.44 ms, worst queue p95 was 9.01 s and minimum throughput was 4.32 jobs per second. DuckDB preview p95 reached 191.44 and 192.56 ms in waves four and five. The profile sets a combined latency limit only.
+- The [30 December repeat](SERVER_QUALIFICATION.md#repeat-after-the-queue-and-catalogue-fixes) passed all seven unchanged limits. Worst combined preview p95 was 169.44 ms, worst queue p95 was 9.01 s and minimum throughput was 4.32 jobs per second. DuckDB preview p95 reached 191.44 and 192.56 ms in waves four and five. The profile sets a combined latency limit only.
+- The [31 December DuckDB check](SERVER_QUALIFICATION.md#31-december-duckdb-startup) reproduced the combined p95 failure at 240.55 ms. Starting the restricted database with its limits in place eliminated the unrestricted startup window. Two five-wave checks then passed all seven limits, with worst combined p95 of 100.12 ms and 88.59 ms. DuckDB alone peaked at 101.35 ms and 92.59 ms. Repeat per-engine measurements on the installation.
 
 ## Remaining work
 
