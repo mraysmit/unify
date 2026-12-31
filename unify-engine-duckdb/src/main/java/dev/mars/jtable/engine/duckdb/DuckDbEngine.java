@@ -50,7 +50,7 @@ public final class DuckDbEngine extends JdbcEngine {
 
     /** An engine whose data lives only in memory (native memory, not the Java heap). */
     public static DuckDbEngine inMemory() throws IOException {
-        return connect("jdbc:duckdb:");
+        return connect("jdbc:duckdb:", new Properties());
     }
 
     /**
@@ -58,28 +58,23 @@ public final class DuckDbEngine extends JdbcEngine {
      * if it does not exist; the caller owns it and removes it when it is no longer needed.
      */
     public static DuckDbEngine open(Path databaseFile) throws IOException {
-        return connect("jdbc:duckdb:" + databaseFile.toAbsolutePath());
+        return connect("jdbc:duckdb:" + databaseFile.toAbsolutePath(), new Properties());
     }
 
     /** Isolated server execution without filesystem access, extension loading or disk spill. */
     public static DuckDbEngine restricted(int memoryMiB) throws IOException {
         if (memoryMiB < 16 || memoryMiB > 4096) throw new IllegalArgumentException("Invalid memory budget");
-        var engine = inMemory();
-        try (var setup = engine.connection.createStatement()) {
-            setup.execute("SET threads=1");
-            setup.execute("SET memory_limit='" + memoryMiB + "MiB'");
-            setup.execute("SET max_temp_directory_size='0B'");
-            setup.execute("SET enable_external_access=false");
-            setup.execute("SET lock_configuration=true");
-            return engine;
-        } catch (SQLException e) {
-            engine.close();
-            throw new IOException("Cannot restrict DuckDB", e);
-        }
+        // Set limits before DuckDB sizes its native worker pool and opens the database.
+        var properties = new Properties();
+        properties.setProperty("threads", "1");
+        properties.setProperty("memory_limit", memoryMiB + "MiB");
+        properties.setProperty("max_temp_directory_size", "0B");
+        properties.setProperty("enable_external_access", "false");
+        properties.setProperty("lock_configuration", "true");
+        return connect("jdbc:duckdb:", properties);
     }
 
-    private static DuckDbEngine connect(String url) throws IOException {
-        Properties properties = new Properties();
+    private static DuckDbEngine connect(String url, Properties properties) throws IOException {
         // Stream query results instead of materialising the whole result before the first row.
         properties.setProperty("jdbc_stream_results", "true");
         try {
