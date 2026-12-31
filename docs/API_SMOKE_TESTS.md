@@ -128,6 +128,8 @@ Run `mvn -pl unify-server -am verify "-Dit.test=ClusterIT"` with JDK 25 and Dock
 - Hold the completion update after the destination file appears. Kill the writer, verify `ABANDONED` with `UNKNOWN` and retry the same key. Restore a custom-format dump into a new database, then read the original pipeline and the newly saved provider. Verify the original run ID, destination and absence of another source request.
 - Present a sample cookie and handle to both instances. Check the peer rejects it while the owner accepts it. Verify queued sensitive work cannot transfer, a remote retry conflicts, cancellation works and losing the owner fails pending sensitive work without storing the supplied value.
 - Revoke a grant and verify immediate denial on the peer. Race workspace edits with the same revision. Exactly one succeeds and the stale request receives HTTP 412.
+- Reconnect the pool to a read-only PostgreSQL database. Read contexts, attempt a provider write and check that both the write and readiness return 503 while liveness stays at 200. Restore write access and retry the provider creation.
+- Revoke queue insert permission or draft sequence usage from an otherwise functional service role in separate cases. Confirm the generated client receives 503 on the affected write and the definition store reports DOWN. Restore the grant and verify readiness, a committed job and the first draft revision.
 - Check issuer key retrieval and both engine versions at first readiness. Mark V1 unsuccessful, then separately hide a required table. Expect readiness to return 503. During the table outage check liveness remains 200, the generated client receives 503 and normal requests recover after repair.
 
 For an upgrade and rollback rehearsal, retain the complete earlier Quarkus application directory. Use an absolute path to its runner and a compatible V1 schema.
@@ -170,6 +172,7 @@ mvn -pl unify-server -am verify "-Dit.test=ServerImageCheck" "-Dunify.image=unif
 2. Stop the owning container. Wait for the other route to return the same draft and revision. Check the previous sample handle returns 404. Supply a new sample and verify the result.
 3. Save the pipeline. Discard the first execution response body after HTTP 202, then retry with the original submission key. Cancel while the event stream reports `RUNNING`. Check `CANCELLED`, destination `NOT_STARTED`, a single history entry for the pipeline and no output file.
 4. In the disposable database only, mark the V1 migration unsuccessful. Wait for the proxy to return 503 for the Workbench even though the process is still live. Restore the migration flag and verify HTTP 200 returns.
+5. In the same disposable fixture, temporarily rename the draft revision sequence. Confirm the proxy again withdraws the backend and restores traffic after the sequence name is restored.
 
 Before release, repeat the user workflows through the actual ingress with a test namespace. Check certificate trust, session routing, progress delivery and cancellation. Use deployment health controls to drain an instance. Never modify migration history on a deployed store.
 
