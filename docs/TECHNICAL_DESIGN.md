@@ -619,9 +619,23 @@ HAProxy probes `/q/health/ready` once per second. Two consecutive failures remov
 
 ### Deployment and operations
 
-The service is one executable Java application, also packaged as a container image. It is configured through environment variables or a configuration file: database connection, identity providers, initial grants, worker pool size, limits, preview deadline, selection profile, and installed engines. Instances share state only through PostgreSQL, apart from in-memory design sessions and the jobs they are running. Liveness and readiness are reported separately. The service fetches the issuer's verification keys at startup. Before starting workers it opens SQLite and DuckDB once, closes them and records their versions for readiness. Each readiness probe checks PostgreSQL major version 18, successful Flyway V1, absence of failed migrations and read access to every baseline table. The store query has a two-second statement timeout. V1 requires no extra extensions. A missing table takes the instance out of rotation while liveness remains up. Logs are structured, never contain tokens, credentials or record values (FR022), and carry the operation identifier.
+The service is one executable Java application, also packaged as a container image. It is configured through environment variables or a configuration file: database connection, identity providers, initial grants, worker pool size, limits, preview deadline, selection profile, and installed engines. Instances share state only through PostgreSQL, apart from in-memory design sessions and the jobs they are running. Liveness and readiness are reported separately. The service fetches the issuer's verification keys at startup. Before starting workers it opens SQLite and DuckDB once, closes them and records their versions for readiness. Each probe checks [definition store readiness](#definition-store-readiness). V1 requires no extra extensions. A failed store check takes the instance out of rotation while liveness remains up. Logs are structured, never contain tokens, credentials or record values (FR022), and carry the operation identifier.
 
 The [JVM image](../README.md#package-the-server-image) runs as user 10001. Instances that publish files must see the same destination storage. PostgreSQL backups contain definitions and execution history. Back up the files separately. A process can stop after writing a file but before recording completion. On lease expiry, an interrupted publication has status `ABANDONED` with destination `UNKNOWN`. Reconcile the destination before requesting an explicit repeat. Restoring history or resubmitting a retained key must never trigger a second write.
+
+#### Definition store readiness
+
+[DefinitionStoreHealth](../unify-server/src/main/java/dev/mars/unify/postgres/DefinitionStoreHealth.java) runs one query with a two-second statement timeout. It checks PostgreSQL major version 18, a successful Flyway V1, no failed migrations and a writable current transaction. The connected role must be able to read every baseline table. The query also checks the following table-level permissions used by the V1 code and its triggers.
+
+| Tables | Additional permissions |
+|---|---|
+| `organisation`, `namespace`, `workspace`, `draft`, `run_record` | INSERT, UPDATE, DELETE |
+| `definition`, `workspace_preference` | INSERT, UPDATE |
+| `role_grant` | INSERT, DELETE |
+| `definition_version`, `dependency_pin`, `grant_event` | INSERT |
+| `run_retention` | None |
+
+The role needs USAGE or UPDATE on the `draft_revision` sequence for `nextval`. The check reads PostgreSQL metadata without advancing the sequence or writing test records. The check does not exercise row policies, storage capacity or external destinations. Flyway startup and the read-only monitoring account have separate requirements.
 
 ### User interface
 
