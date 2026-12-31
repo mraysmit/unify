@@ -288,7 +288,7 @@ mvn -pl unify-server -am verify "-Dit.test=ServerImageCheck" "-Dunify.image=unif
 
 The image runs as UID and GID 10001 on port 8080. Configure the same database, issuer and namespace variables as for the JVM. Mount the namespace data root at `/data` with appropriate permissions for this user. For multiple workers, each instance needs access to the same destination storage. Keep credentials in deployment configuration. Terminate HTTPS at the deployment boundary.
 
-Use `/q/health/live` to check the process. Direct traffic only to instances passing `/q/health/ready`. Startup opens both engines before starting workers. Readiness checks PostgreSQL 18, the successful V1 migration and read access to the baseline tables. The [packaging check](unify-server/src/test/java/dev/mars/unify/server/ServerImageCheck.java) uses disposable PostgreSQL and identity fixtures and the specified local tag.
+Use `/q/health/live` to check the process. Direct traffic only to instances passing `/q/health/ready`. Startup opens both engines before starting workers. Readiness checks PostgreSQL 18, the successful V1 migration, a writable transaction, the [table permissions used by the service](docs/TECHNICAL_DESIGN.md#definition-store-readiness) and access to the draft revision sequence. A store that still serves reads can return 503 on the readiness endpoint while liveness stays at 200. Check the connection's read-only setting and the service role's grants before restarting the process. The [packaging check](unify-server/src/test/java/dev/mars/unify/server/ServerImageCheck.java) uses disposable PostgreSQL and identity fixtures and the specified local tag.
 
 ### Run two instances behind HAProxy
 
