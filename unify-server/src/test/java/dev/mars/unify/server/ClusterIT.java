@@ -459,6 +459,118 @@ class ClusterIT extends PackagedNodes {
         }
     }
 
+    private void reconnectPool(java.sql.Statement sql) throws Exception {
+        try (var rows = sql.executeQuery("""
+                select pg_terminate_backend(pid,5000) from pg_stat_activity
+                where datname=current_database() and pid<>pg_backend_pid() and backend_type='client backend'
+                """)) {
+            assertTrue(rows.next(),"Expected an active server connection");
+            do { assertTrue(rows.getBoolean(1)); } while (rows.next());
+        }
+    }
+
+    private void awaitReadable(Node node) throws Exception {
+        var admin = new AdministrationResourceApi(node.client);
+        for (int attempt=0;attempt<20;attempt++) {
+            try {
+                assertFalse(admin.contexts().isEmpty());
+                return;
+            } catch (ApiException stale) {
+                if (stale.getCode()!=503) throw stale;
+                Thread.sleep(100);
+            }
+        }
+        fail("The pool did not regain read access");
+    }
+
+    private void assertStoreUnavailable(Node node) throws Exception {
+        node.health("live",200);
+        var checks = node.health("ready",503).required("checks");
+        assertTrue(checks.valueStream().anyMatch(check ->
+                "Unify definition store".equals(check.path("name").asText())
+                        && "DOWN".equals(check.path("status").asText())),checks::toString);
+    }
+
+    @Test void readOnlyStoreWithdrawsFromReadinessUntilWritesRecover() throws Exception {
+        try (var node = new Node("readonly",database.getJdbcUrl());
+             var db = database.createConnection(""); var sql = db.createStatement()) {
+            node.health("ready",200);
+            var designs = new DesignResourceApi(node.client);
+            var input = new ProviderInput().kind("READER_PROVIDER").name("Import")
+                    .description("").category("Files").connector("CSV");
+            var alter = "alter database "+sql.enquoteIdentifier(database.getDatabaseName(),true);
+            sql.execute(alter+" set default_transaction_read_only=on");
+            try {
+                reconnectPool(sql);
+                awaitReadable(node);
+                var rejected = assertThrows(ApiException.class,() -> designs.registerProvider(ns,org,input));
+                assertEquals(503,rejected.getCode());
+                assertStoreUnavailable(node);
+            } finally {
+                sql.execute(alter+" reset default_transaction_read_only");
+                reconnectPool(sql);
+            }
+            awaitReadable(node);
+            assertNotNull(designs.registerProvider(ns,org,input).getId());
+            node.health("ready",200);
+        }
+    }
+
+    private void useServiceRole(Node node, java.sql.Statement sql) throws Exception {
+        // Grant only the operations used by V1. In particular, version and audit rows are immutable.
+        sql.execute("create role service_writer");
+        sql.execute("grant select on all tables in schema public to service_writer");
+        sql.execute("grant insert on role_grant, grant_event, definition, definition_version, dependency_pin, "
+                +"organisation, namespace, workspace, draft, workspace_preference, run_record to service_writer");
+        sql.execute("grant update on organisation, namespace, workspace, definition, draft, "
+                +"workspace_preference, run_record to service_writer");
+        sql.execute("grant delete on organisation, namespace, workspace, role_grant, draft, run_record to service_writer");
+        sql.execute("grant usage on sequence draft_revision to service_writer");
+        sql.execute("alter database "+sql.enquoteIdentifier(database.getDatabaseName(),true)+" set role=service_writer");
+        reconnectPool(sql);
+        awaitReadable(node);
+        node.health("ready",200);
+    }
+
+    @Test void readinessRequiresDraftRevisionAllocation() throws Exception {
+        try (var node = new Node("draft-revision",database.getJdbcUrl());
+             var db = database.createConnection(""); var sql = db.createStatement()) {
+            var ws = new AdministrationResourceApi(node.client).contexts().getFirst().getWorkspace().getId();
+            var api = new DesignResourceApi(node.client);
+            var reader = api.registerProvider(ns,org,new ProviderInput().kind("READER_PROVIDER").name("Draft input")
+                    .description("").category("Files").connector("CSV")).getId();
+            var subject = "new:"+UUID.randomUUID();
+            var input = new DraftInput().baseVersion(0).design(new Design().name("Draft").description("")
+                    .readerId(reader).readerVersion(1));
+            useServiceRole(node,sql);
+            sql.execute("revoke usage on sequence draft_revision from service_writer");
+            var rejected = assertThrows(ApiException.class,() -> api.applyDraft(subject,ws,ns,org,input,"\"0\""));
+            assertEquals(503,rejected.getCode());
+            assertStoreUnavailable(node);
+            sql.execute("grant usage on sequence draft_revision to service_writer");
+            node.health("ready",200);
+            assertEquals(1L,api.applyDraft(subject,ws,ns,org,input,"\"0\"").getRevision(),
+                    "Readiness probes must not consume draft revisions");
+        }
+    }
+
+    @Test void readinessRequiresQueueWritesEvenWhenReadsSucceed() throws Exception {
+        try (var feed = new Source(); var node = new Node("privileges",database.getJdbcUrl());
+             var db = database.createConnection(""); var sql = db.createStatement()) {
+            var input = pipeline(node,feed);
+            useServiceRole(node,sql);
+            sql.execute("revoke insert on run_record from service_writer");
+            var rejected = assertThrows(ApiException.class,() -> node.runs.submitExecution(ns,org,input));
+            assertEquals(503,rejected.getCode());
+            assertStoreUnavailable(node);
+            sql.execute("grant insert on run_record to service_writer");
+            node.health("ready",200);
+            var id = node.runs.submitExecution(ns,org,input).getId();
+            feed.next().countDown();
+            assertEquals("COMMITTED",await(node,id,"COMPLETED").getDestination());
+        }
+    }
+
     @Test void readinessRequiresTheDefinitionStore() throws Exception {
         try (var primary = new Node("primary",database.getJdbcUrl());
              var db = database.createConnection(""); var sql = db.createStatement()) {
