@@ -16,6 +16,26 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Opt-in P07 workload. A fresh JVM and database are used for each independent measurement. */
 class ServerLoadCheck extends CsvLoad {
 
+    @Test @Timeout(120)
+    void rejectsMissingPreviewHistory() throws Exception {
+        try (var node = new Node("history",database.getJdbcUrl())) {
+            var workspace = new AdministrationResourceApi(node.client).contexts().getFirst().getWorkspace().getId();
+            var plan = setup(node.client,workspace,"duckdb");
+            var measured = preview(node.runs,workspace,plan);
+            // A second, unmeasured preview must not stand in for the missing one.
+            preview(node.runs,workspace,plan);
+            var times = List.of(measured);
+            assertEquals(measured.millis(),previewP95(times));
+            try (var db = database.createConnection("");
+                 var remove = db.prepareStatement("delete from run_record where mode='PREVIEW' and id=?")) {
+                remove.setObject(1,measured.id());
+                assertEquals(1,remove.executeUpdate());
+            }
+            var failure = assertThrows(AssertionError.class,() -> previewP95(times));
+            assertTrue(failure.getMessage().contains("Missing preview history"),failure::getMessage);
+        }
+    }
+
     @Test @Timeout(600)
     void concurrentPreviewsAndExecutions() throws Exception {
         var input = csv(ROWS);
@@ -75,17 +95,18 @@ class ServerLoadCheck extends CsvLoad {
     }
 
     private Map<String,Double> exercise(Node node, UUID workspace, List<Plan> plans, int wave) throws Exception {
-        List<Double> previews = new ArrayList<>(), waits = new ArrayList<>();
+        var previews = new ArrayList<PreviewTiming>();
+        var waits = new ArrayList<Double>();
         var jobs = new LinkedHashMap<UUID,Plan>();
         var gate = new CyclicBarrier(READERS+1);
         double elapsed;
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var readers = new ArrayList<Future<List<Double>>>();
+            var readers = new ArrayList<Future<List<PreviewTiming>>>();
             for (int i=0;i<READERS;i++) {
                 var plan = plans.get(i%plans.size());
                 readers.add(pool.submit(() -> {
                     gate.await(10,TimeUnit.SECONDS);
-                    var times = new ArrayList<Double>();
+                    var times = new ArrayList<PreviewTiming>();
                     for (int n=0;n<PREVIEWS;n++) times.add(preview(node.runs,workspace,plan));
                     return times;
                 }));
@@ -113,17 +134,13 @@ class ServerLoadCheck extends CsvLoad {
                 waits.add(Duration.between(Instant.parse(run.getSubmittedAt()),Instant.parse(run.getStartedAt())).toNanos()/1e6);
             }
             elapsed = (System.nanoTime()-start)/1e9;
-            for (int i=0;i<plans.size();i++) {
-                var times = new ArrayList<Double>();
-                for (int j=i;j<readers.size();j+=plans.size()) times.addAll(readers.get(j).get(30,TimeUnit.SECONDS));
-                System.out.println(plans.get(i).engine()+" preview p95 ms "+p95(times));
-                previews.addAll(times);
-            }
+            for (var reader : readers) previews.addAll(reader.get(30,TimeUnit.SECONDS));
         }
         for (var id : jobs.keySet()) assertEquals(-1L,Files.mismatch(folder().resolve("input.csv"),output(id)));
         try (var files = Files.list(folder())) { assertEquals(wave*JOBS+1,files.count()); }
         var result = new TreeMap<String,Double>();
-        result.put("previewP95Ms",p95(previews));
+        assertEquals(READERS*PREVIEWS,previews.size());
+        result.put("previewP95Ms",previewP95(previews));
         result.put("queueP95Ms",p95(waits));
         result.put("jobsPerSecond",JOBS/elapsed);
         return result;
