@@ -29,7 +29,7 @@ For latency, allow 50% above the slowest trial and round up to 10 ms for preview
 ### How to interpret measurements
 
 - Preview time includes the HTTP round trip and decoding. Queue wait is the PostgreSQL start time minus submission time. Percentiles use nearest rank. Throughput divides 48 by elapsed seconds from first submission to observing all terminal states.
-- [LoadResources](../unify-server/src/test/java/dev/mars/unify/server/LoadResources.java) uses a memory-only Java Flight Recorder configuration. Heap is the largest GC summary during the measurement. Native memory is the sum of the largest committed values for JVM memory tags other than Java Heap. Peaks may occur at different times. Native memory tracking omits third-party native allocations. Process resident memory includes the engines. Do not add these measurements together.
+- [LoadResources](../unify-server/src/test/java/dev/mars/unify/server/LoadResources.java) records memory, CPU load and garbage collection pauses with Java Flight Recorder. Heap is the largest GC summary during the measurement. Native memory is the sum of the largest committed values for JVM memory tags other than Java Heap. Peaks may occur at different times. Native memory tracking omits third-party native allocations. Process resident memory includes the engines. Do not add these measurements together.
 - Resident memory and native tags are sampled at 100 ms. Temporary bytes are sampled at 10 ms intervals by summing partial destination files and growth in the JVM temporary directory above the warmed baseline. The recording is stored separately. A Windows rename can deny access to a staging file during publication. The sampler verifies the file disappeared after a short delay and fails on persistent denial. Sampling can miss brief peaks. This case does not establish a spill limit or capacity for a production filesystem.
 
 ## Reproduction
@@ -111,6 +111,43 @@ The independent five-wave run used the same code and original limits. All seven 
 Repeating the original six-check Maven invocation without changes passed all six tests. Single-node combined preview p95 was 88.42 ms, SQLite was 65.52 ms and DuckDB was 95.58 ms. Queue p95 was 7,827.11 ms at 5.00 jobs/s. All seven limits passed.
 
 Host utilisation varied during the follow-up run. There is no CPU trace covering the original failure, so its cause remains undetermined.
+
+## Preview history and latency diagnostics
+
+Three fresh single-node trials with the previous harness measured combined preview p95 of 80.65, 112.25 and 112.44 ms. None reproduced the earlier 251.51 ms result. A fault trial discarded the measured preview rows with an after-insert trigger. All seven performance checks still passed. The output CSV alone could not establish whether a preview had been recorded.
+
+[ServerLoadCheck](../unify-server/src/test/java/dev/mars/unify/server/ServerLoadCheck.java) and [DeploymentCheck](../unify-server/src/test/java/dev/mars/unify/server/DeploymentCheck.java) now keep the ID, engine and HTTP time for each measured preview. A single PostgreSQL query after each wave checks all 256 IDs. It excludes setup and warm-up records. Missing or duplicate IDs, incorrect engines, incomplete previews and invalid recorded durations fail the check. The query runs after the execution timer and client timers stop.
+
+- **Round trip** measures the generated client's call, including decoding. The combined p95 still determines the 180 ms result.
+- **Recorded time** measures the pipeline and subsequent design checks up to the call to record history in [Runs.process](../unify-core/src/main/java/dev/mars/jtable/host/Runs.java). PostgreSQL stores this duration at whole-millisecond precision.
+- **Remainder** subtracts recorded time from the matching client time for each request before calculating p95. This includes work before processing, the history write and commit, HTTP handling, decoding and rounding. The two component percentiles need not sum to the round-trip p95.
+
+Java Flight Recorder reports mean and peak sampled machine CPU load and the longest JVM garbage collection pause over the measured interval for each process. These diagnostics do not set new thresholds. A run-wide peak cannot establish what caused a particular slow request.
+
+### Verification on 1 January 2027
+
+All three selected checks passed without skips. The regression removes a measured preview from PostgreSQL while a different preview remains. A second, temporary fault injection discarded all 256 measured rows and the updated harness rejected all 256 missing IDs. The normal runs verified 1,280 persisted previews and 240 executions on each topology. Both passed the original seven limits.
+
+| Five-wave run | Worst preview p95 | Worst queue p95 | Lowest throughput | Mean host CPU | Longest GC pause |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct, one JVM | 90.54 ms | 7,546.28 ms | 5.18 jobs/s | 42.4% | 6.57 ms |
+| HTTPS, two JVMs | 161.02 ms | 7,018.60 ms | 4.73 jobs/s | 54.9% | 14.65 ms |
+
+Both runs had their highest combined preview p95 in the first wave. The table below gives the separate first-wave percentiles. Each engine handled 128 measured requests per wave. The independent fault test's one-row control is excluded.
+
+| First wave | Engine | Round trip p95 | Recorded p95 | Remainder p95 |
+| --- | --- | ---: | ---: | ---: |
+| Direct | SQLite | 69.18 ms | 35 ms | 33.02 ms |
+| Direct | DuckDB | 98.60 ms | 67 ms | 32.60 ms |
+| HTTPS | SQLite | 134.41 ms | 51 ms | 90.06 ms |
+| HTTPS | DuckDB | 174.39 ms | 92 ms | 87.68 ms |
+
+The two runs differ in topology, routing, authentication and host utilisation. Those differences prevent attributing the entire gap to TLS or a particular engine. The original single-node spike remains unexplained.
+
+```powershell
+mvn -pl unify-server -am verify "-Dit.test=DeploymentCheck,ServerLoadCheck" "-Dunify.load.waves=5" "-Dunify.deployment.waves=5"
+if ($LASTEXITCODE) { throw "Preview history or load check failed" }
+```
 
 ## Operational alerts
 
