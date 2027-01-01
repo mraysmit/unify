@@ -2,6 +2,8 @@
 
 On 29 December 2026 the P07 workload used Windows 11 x64 (build 26340), an Intel Core Ultra 9 185H, OpenJDK 25+36-3489 and PostgreSQL 18.6 in Docker. The packaged JVM used two workers, a 128–512 MiB heap and `-XX:ActiveProcessorCount=4`. This setting controls JVM sizing. The host did not reserve four physical cores.
 
+The [1 January reference installation](DEPLOYMENT_REHEARSAL.md) applied these limits to two packaged JVMs through HTTPS. All five waves passed. The worst combined preview p95 was 160.14 ms. Peak resident memory was 391.63 MiB per JVM.
+
 ## Workload
 
 Each trial started a fresh JVM and database. After one warm-up preview per engine, four concurrent callers using the generated HTTP client issued 64 sequential previews each, split equally between SQLite and DuckDB. Each request supplied 100 CSV rows. A fifth caller submitted 48 execution jobs alternating between the same engines. Each job sorted and published 25,000 rows with an integer ID and text label. Inputs were already ordered to give a byte-for-byte answer key. All destinations were temporary. The measurement used the API over loopback, without a browser or proxy.
@@ -91,6 +93,24 @@ A separate local JDBC comparison timed opening, configuring and closing an empty
 ### 31 December readiness regression
 
 The clean package with the expanded PostgreSQL readiness probe passed five waves on one server using the unchanged profile. All 1,280 previews and 240 executions completed. The worst combined preview p95 was 126.30 ms, compared with the 180 ms limit. Per-engine peaks were 95.05 ms for SQLite and 145.45 ms for DuckDB. Queue p95 peaked at 8.35 seconds and the lowest throughput was 4.64 jobs/s. Peaks for heap, native, resident and temporary storage were 100.00, 318.88, 437.04 and 0.77 MiB. Both oversized jobs failed before publication and both engines recovered.
+
+## 1 January 2027 single-node retest
+
+In the first six-check Maven run, the five-wave [HTTPS rehearsal](DEPLOYMENT_REHEARSAL.md) passed. The separate single-node check at the end of that run failed the 180 ms combined preview limit at 251.51 ms. SQLite reached 98.98 ms and DuckDB 314.66 ms. The remaining six measurements were within limits.
+
+The independent five-wave run used the same code and original limits. All seven passed. The worst combined p95 was 102.16 ms, queue p95 reached 8,308.54 ms and throughput stayed at or above 4.88 jobs/s. Heap peaked at 99.84 MiB, native memory at 318.49 MiB, resident memory at 441.21 MiB and temporary storage at 0.7683 MiB.
+
+| Wave | SQLite preview p95 (ms) | DuckDB preview p95 (ms) | Combined p95 (ms) | Queue p95 (ms) | Jobs/s |
+|---|---:|---:|---:|---:|---:|
+| 1 | 75.72 | 116.82 | 102.16 | 7,695 | 4.91 |
+| 2 | 53.02 | 73.91 | 71.21 | 8,232 | 4.89 |
+| 3 | 63.14 | 98.22 | 89.55 | 8,035 | 4.92 |
+| 4 | 52.20 | 75.61 | 69.67 | 7,775 | 5.18 |
+| 5 | 45.72 | 70.29 | 67.94 | 8,309 | 4.96 |
+
+Repeating the original six-check Maven invocation without changes passed all six tests. Single-node combined preview p95 was 88.42 ms, SQLite was 65.52 ms and DuckDB was 95.58 ms. Queue p95 was 7,827.11 ms at 5.00 jobs/s. All seven limits passed.
+
+Host utilisation varied during the follow-up run. There is no CPU trace covering the original failure, so its cause remains undetermined.
 
 ## Operational alerts
 
