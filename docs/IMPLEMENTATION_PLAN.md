@@ -4,7 +4,7 @@
 
 Do not edit, move, delete, refactor, regenerate or migrate prototype files. Keep formatters, dependency installation, build output and test updates away from them. Use observed behavior to write independent production code and tests. Do not import or package prototype code, assets or fixtures.
 
-**Version 1.20 · Delivery plan · Updated 1 January 2027**
+**Version 1.21 · Delivery plan · Updated 1 January 2027**
 
 **Feature development paused · 30 December 2026.** The [stabilisation review](STABILISATION_REVIEW.md) covers settings, transaction integrity, durable delivery, resource ownership, recovery, API behaviour and test effectiveness. Reproduce each confirmed defect in a regression test before changing production code. Keep TR004 and new course modules on hold. First-time learner observations remain scheduled for the final pilot.
 
@@ -358,6 +358,8 @@ Use this register for status and sequencing. The [archived handover](archive/202
 **Packaging verification, 23 December 2026.** A clean JDK 25 build of the six modules passed 731 Java tests, including 20 packaged Workbench tests, and 31 UI tests. The optional MySQL demo was skipped. A standalone JPMS client ran with the consolidated library and no engine or server. The [module architecture](TECHNICAL_DESIGN.md#module-architecture) records the migration steps and coverage limitation.
 
 ### P07 deployment evidence
+
+**1 January 2027 · Preview history follow-up.** The [revised load tests](SERVER_QUALIFICATION.md#preview-history-and-latency-diagnostics) detect missing history even if every CSV response is correct. Both five-wave checks and the history regression passed. The earlier latency spike did not recur and its cause is still undetermined.
 
 **1 January 2027 · Reference installation.** The [rehearsal](DEPLOYMENT_REHEARSAL.md) verified real Keycloak group mapping, HTTPS affinity and failover, alert retry and resolution, five sustained waves and a populated backup restored to a new PostgreSQL 18.6 database and CSV directory. An HTTP/1.0 readiness probe removed both healthy JVMs. The regression passed with HTTP/1.1 and a Host header. All seven performance limits passed across 1,280 previews and 240 executions. A separate [single-node run](SERVER_QUALIFICATION.md#1-january-2027-single-node-retest) exceeded the preview limit once. It passed five independent waves and the unchanged six-check repeat.
 
