@@ -11,7 +11,7 @@ import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Record only memory events in the packaged JVM. Keep the recording outside measured storage. */
+/** Record memory, CPU load and GC pauses in the packaged JVM. Keep the recording outside measured storage. */
 final class LoadResources implements AutoCloseable {
     private final Path root, temp, data;
     private final ScheduledExecutorService sampler = Executors.newSingleThreadScheduledExecutor();
@@ -29,6 +29,10 @@ final class LoadResources implements AutoCloseable {
         var config = Files.writeString(root.resolve("memory.jfc"),"""
                 <?xml version="1.0" encoding="UTF-8"?>
                 <configuration version="2.0" label="Load memory">
+                  <event name="jdk.CPULoad">
+                    <setting name="enabled">true</setting><setting name="period">100 ms</setting>
+                  </event>
+                  <event name="jdk.GCPhasePause"><setting name="enabled">true</setting></event>
                   <event name="jdk.GCHeapSummary"><setting name="enabled">true</setting></event>
                   <event name="jdk.ResidentSetSize">
                     <setting name="enabled">true</setting><setting name="period">100 ms</setting>
@@ -89,19 +93,25 @@ final class LoadResources implements AutoCloseable {
             assertTrue(command.waitFor(20,TimeUnit.SECONDS));
             assertEquals(0,command.exitValue(),"JFR dump failed");
         } finally { if (command.isAlive()) command.destroyForcibly(); }
-        long heap=0, rss=0;
+        long heap=0, rss=0, longestPause=0;
+        var hostCpu = new DoubleSummaryStatistics();
         var nativeTags = new TreeMap<String,Long>();
         try (var recording = new RecordingFile(file)) {
             while (recording.hasMoreEvents()) {
                 var e = recording.readEvent();
                 if (e.getStartTime().isBefore(start) || e.getStartTime().isAfter(end)) continue;
                 switch (e.getEventType().getName()) {
+                    case "jdk.CPULoad" -> hostCpu.accept(e.getFloat("machineTotal")*100.0);
+                    case "jdk.GCPhasePause" -> longestPause = Math.max(longestPause,e.getDuration().toNanos());
                     case "jdk.GCHeapSummary" -> heap = Math.max(heap,e.getLong("heapUsed"));
                     case "jdk.ResidentSetSize" -> rss = Math.max(rss,e.getLong("size"));
                     case "jdk.NativeMemoryUsage" -> nativeTags.merge(e.getString("type"),e.getLong("committed"),Math::max);
                 }
             }
         }
+        assertTrue(hostCpu.getCount()>0,"Missing host CPU samples");
+        System.out.printf(Locale.ROOT,"Host CPU mean %.1f%% peak %.1f%% (%d samples), longest JVM GC pause %.2f ms%n",
+                hostCpu.getAverage(),hostCpu.getMax(),hostCpu.getCount(),longestPause/1e6);
         assertNotNull(nativeTags.remove("Java Heap"),nativeTags::toString);
         result.put("nativeMiB",nativeTags.values().stream().mapToLong(Long::longValue).sum()/1048576.0);
         result.put("heapMiB",heap/1048576.0);
