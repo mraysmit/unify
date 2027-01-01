@@ -32,7 +32,7 @@ record ProxyScenario(Path temp, String token, UUID org, UUID ns) {
 
     void verify(Network network, GenericContainer<?> first, Map<String,String> settings,
                 PostgreSQLContainer database) throws Exception {
-        var tls = certificate();
+        var tls = certificate(temp);
         try (var second = new GenericContainer<>(first.getDockerImageName()).withImagePullPolicy(ignored -> false)
                      .withNetwork(network).withNetworkAliases("unify-b").withEnv(settings).withExposedPorts(8080)
                      .waitingFor(Wait.forHttp("/q/health/ready"));
@@ -119,7 +119,7 @@ record ProxyScenario(Path temp, String token, UUID org, UUID ns) {
         assertEquals(expected,status);
     }
 
-    private static String route(CookieManager cookies) {
+    static String route(CookieManager cookies) {
         var route = cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals("UnifyRoute"))
                 .findFirst().orElseThrow(() -> new AssertionError("Missing HTTPS affinity cookie"));
         assertTrue(route.getSecure() && route.isHttpOnly());
@@ -210,9 +210,9 @@ record ProxyScenario(Path temp, String token, UUID org, UUID ns) {
         }
     }
 
-    private record Tls(SSLContext context, String pem) {}
+    record Tls(SSLContext context, String pem) {}
 
-    private Tls certificate() throws Exception {
+    static Tls certificate(Path temp) throws Exception {
         Path store = temp.resolve("edge.p12");
         var password = UUID.randomUUID().toString();
         var tool = new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","keytool").toString(),
