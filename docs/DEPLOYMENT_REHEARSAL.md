@@ -11,7 +11,7 @@ mvn -pl unify-server -am verify "-Dit.test=DeploymentCheck,AlertDeliveryCheck" "
 if ($LASTEXITCODE) { throw "Reference installation check failed" }
 ```
 
-To reproduce the six targeted checks, build the [local server image](../README.md#package-the-server-image) first. Use its local tag for `unify.image`. Both image tests use the same image. The direct load test defaults to one wave.
+To run the targeted checks, build the [local server image](../README.md#package-the-server-image) first. Use its local tag for `unify.image`. Both image tests use the same image. The direct load test defaults to one wave. The current selection includes a seventh test that deletes one generated history row to verify the load check detects it.
 
 ```powershell
 mvn -pl unify-server -am verify "-Dtest=NoUnitTests" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dit.test=DeploymentCheck,AlertDeliveryCheck,ServerLoadCheck,KeycloakCheck,ServerImageCheck" "-Dunify.image=unify/server:ready31" "-Dunify.deployment.waves=5"
@@ -26,7 +26,7 @@ The checks run on demand. The default is one wave. Use five for sustained qualif
 
 1. Keycloak issues both tokens with the API audience. Group membership grants access to the first account. The second receives 403 on the catalogue. A request without a token receives 401. The issuer is local HTTP in development mode.
 2. HAProxy terminates TLS using the [deployment configuration](../unify-server/src/main/docker/haproxy.cfg) with only the two backend addresses substituted. The default client rejects the generated certificate. A client trusting that certificate requires TLS 1.2 or 1.3. Separate cookie stores must reach both servers and retain secure, HTTP-only affinity cookies.
-3. Four clients per wave request 64 previews each, split evenly across SQLite and DuckDB on both routes. The runner submits 48 jobs with 25,000 rows each and reads status from the opposite route. Reverse-ordered input must produce sorted CSV. Every published file is compared byte for byte with an independently generated result.
+3. Four clients per wave request 64 previews each, split evenly across SQLite and DuckDB on both routes. The runner submits 48 jobs with 25,000 rows each and reads status from the opposite route. Reverse-ordered input must produce sorted CSV. Every published file is compared byte for byte with an independently generated result. The [preview history check](SERVER_QUALIFICATION.md#preview-history-and-latency-diagnostics) matches each measured response to its persisted run ID after the wave drains.
 4. The runner kills one server after the queue drains. The original client must reach its workspace through the other server. Reusing the original submission key must return the same execution ID.
 5. After both writers stop, the runner takes a PostgreSQL custom-format dump and copies the namespace. It stops the source database, restores the dump into a fresh PostgreSQL 18.6 instance and uses a different directory for the restored files. It verifies workspace identity, both drafts, every execution and file, then retries the submission and makes one new write. The original namespace must remain unchanged in size.
 
