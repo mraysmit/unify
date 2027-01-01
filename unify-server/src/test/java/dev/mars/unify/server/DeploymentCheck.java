@@ -166,17 +166,17 @@ class DeploymentCheck extends CsvLoad {
 
     private void wave(List<Session> clients, int number) throws Exception {
         var gate = new CyclicBarrier(READERS+1);
-        var readers = new ArrayList<Future<List<Double>>>();
+        var readers = new ArrayList<Future<List<PreviewTiming>>>();
         var pending = new ArrayList<UUID>();
         var waits = new ArrayList<Double>();
-        var previews = new ArrayList<Double>();
+        var previews = new ArrayList<PreviewTiming>();
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i=0; i<READERS; i++) {
                 var plan = plans.get(i%2);
                 var client = clients.get(i/2);
                 readers.add(pool.submit(() -> {
                     gate.await(10,TimeUnit.SECONDS);
-                    var times = new ArrayList<Double>();
+                    var times = new ArrayList<PreviewTiming>();
                     for (int n=0; n<PREVIEWS; n++) times.add(preview(client.runs,workspace,plan));
                     return times;
                 }));
@@ -196,14 +196,9 @@ class DeploymentCheck extends CsvLoad {
                         .toNanos()/1e6);
             }
             double seconds = (System.nanoTime()-start)/1e9;
-            for (int i=0; i<plans.size(); i++) {
-                var times = new ArrayList<Double>();
-                for (int j=i; j<READERS; j+=2) times.addAll(readers.get(j).get(30,TimeUnit.SECONDS));
-                System.out.println(plans.get(i).engine()+" preview p95 ms "+p95(times));
-                previews.addAll(times);
-            }
+            for (var reader : readers) previews.addAll(reader.get(30,TimeUnit.SECONDS));
             assertEquals(READERS*PREVIEWS,previews.size());
-            var metrics = Map.of("previewP95Ms",p95(previews),"queueP95Ms",p95(waits),"jobsPerSecond",JOBS/seconds);
+            var metrics = Map.of("previewP95Ms",previewP95(previews),"queueP95Ms",p95(waits),"jobsPerSecond",JOBS/seconds);
             System.out.println("HTTPS wave "+number+" "+json.writeValueAsString(metrics));
             evidence.put("wave-"+number,metrics);
             metrics.forEach((key,value) -> worst.merge(key,value,
