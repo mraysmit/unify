@@ -1,4 +1,4 @@
-# Stabilisation review · 31 December 2026
+# Stabilisation review · 1 January 2027
 
 Feature development is paused. The review starts from `a100ea2` on `master`. The release criteria remain in [P07 acceptance](RELEASE_ACCEPTANCE.md). All fault injection uses isolated fixtures. No production database, broker or delivery endpoint is involved.
 
@@ -6,6 +6,7 @@ Feature development is paused. The review starts from `a100ea2` on `master`. The
 
 | Area | Reproduction before the change | Expected behaviour after the change |
 | --- | --- | --- |
+| Proxy readiness probe | On two packaged JVMs, a direct HTTP/1.0 probe returned 400 while HTTP/1.1 with a Host header returned 200. HAProxy withdrew both healthy servers and the API returned 503. | Send HTTP/1.1 with `Host: localhost` and require 200. [DeploymentCheck](../unify-server/src/test/java/dev/mars/unify/server/DeploymentCheck.java) waits through both failure intervals, checks unauthenticated and authorised responses, requires both routes under load and kills one server to verify failover. |
 | Store readiness | The generated client received 503 on provider creation in read-only mode, job submission without queue INSERT or draft creation without sequence USAGE. Readiness reported 200 in all three cases. The previous image also stayed in HTTPS rotation with a missing draft revision sequence. | [Check transaction mode and effective grants](TECHNICAL_DESIGN.md#definition-store-readiness) without a test write. Report the definition store DOWN with readiness 503 and liveness 200. After repair, verify the provider, successful job delivery and first draft revision. |
 | Restricted DuckDB startup | The [driver test](../unify-engine-duckdb/src/test/java/dev/mars/jtable/engine/duckdb/DuckDbEngineTest.java) observed 22 threads, a 75 GiB memory limit, default spill space, external access enabled and unlocked settings before the engine ran its setup statements. The first load wave exceeded the combined preview limit at 240.55 ms. | The restricted factory passes all five settings to the native driver at connection creation. The first statement observes one thread, the requested 64 MiB test budget, zero spill space, disabled external access and locked settings. The server requests 128 MiB. File-backed and ordinary in-memory callers retain their existing defaults. |
 | Claim durability | A deferred PostgreSQL trigger rejected a claim at commit. The row was still queued but the next claim returned no job because the first attempt had consumed its private inputs. | The row lock selects one worker. SQL commit releases the inputs from the owner. Rollback leaves the same ID and values available to a retry. |
@@ -44,7 +45,7 @@ The readiness fault tests first perform a real API write under each fault. They 
 
 ## Local verification
 
-The clean six-module build passed 866 Java tests and 57 Workbench tests without failures or skips. The 95 packaged tests included 68 Workbench scenarios with 26 API smoke checks, 12 cluster checks, eight queue transaction tests, one catalogue query test, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot.
+On 31 December 2026 the clean six-module build passed 866 Java tests and 57 Workbench tests without failures or skips. The 95 packaged tests included 68 Workbench scenarios with 26 API smoke checks, 12 cluster checks, eight queue transaction tests, one catalogue query test, five role and identity tests and one real Keycloak check. The live and generated contracts matched the published OpenAPI snapshot.
 
 JaCoCo reported 85.17% lines and 72.39% branches across 362 classes. The [packaged coverage regression](../scripts/check-packaged-coverage.ps1) confirmed 5 of 5 lines for ConnectionResource, 40 of 40 for DesignResource and 133 of 145 for RunResource. The clean build emitted no class mismatch warnings. Vitest reported 91.57% branch coverage across the API and state directories. Strict TypeScript, ESLint and the production boundary check passed.
 
@@ -61,9 +62,15 @@ The following checks ran separately from the Maven regression suite.
 - The [31 December DuckDB check](SERVER_QUALIFICATION.md#31-december-duckdb-startup) reproduced the combined p95 failure at 240.55 ms. Starting the restricted database with its limits in place eliminated the unrestricted startup window. Two five-wave checks then passed all seven limits, with worst combined p95 of 100.12 ms and 88.59 ms. DuckDB alone peaked at 101.35 ms and 92.59 ms. Repeat per-engine measurements on the installation.
 - The [readiness retest](SERVER_QUALIFICATION.md#31-december-readiness-regression) passed all seven limits on the clean package. Worst combined preview p95 was 126.30 ms across five waves. No deployment traffic was used.
 
+## Reference installation on 1 January 2027
+
+The [two-node rehearsal](DEPLOYMENT_REHEARSAL.md) passed all seven original limits over five HTTPS waves. Keycloak group membership controlled access. HAProxy retained affinity, removed the failed server and routed the original client to its peer. The worst combined preview p95 was 160.14 ms. The slowest wave delivered 4.67 jobs/s. The restored PostgreSQL 18.6 store and separate namespace retained both drafts and all 240 committed files. A retry returned its original ID and a fresh execution published only to the restored namespace. Alertmanager retried after a 503 and delivered the recovery notification.
+
+The separate [single-node test](SERVER_QUALIFICATION.md#1-january-2027-single-node-retest) failed in the first Maven invocation at 251.51 ms combined preview p95. An independent five-wave run passed with a worst p95 of 102.16 ms. The second two-node rehearsal passed all seven limits again and verified a second restored store. Repeating the original six opt-in checks passed with no skips, including the single-node check at 88.42 ms. The initial latency spike remains unexplained. No thresholds changed. These targeted runs are separate from the 31 December regression totals.
+
 ## Remaining work
 
-Keep feature work paused. The local workload used synthetic data over loopback. Verify latency and memory with representative deployment traffic and the installation's resource limits. Repeat identity, TLS, routing and alert delivery checks on the deployment network. Rehearse transfer from an installation backup. TR004 remains incomplete. TR009 and the first-time learner portion of UX01 stay deferred to the final pilot.
+Keep feature work paused. The reference installation used generated traffic and local services. Before rollout elsewhere, verify the actual workload and resource limits, identity and logging policies, certificate chain, notification path and recovery from that site's backup. TR004 remains on hold. TR009 and the first-time learner portion of UX01 stay deferred to the final pilot.
 
 ## Reproduction
 
