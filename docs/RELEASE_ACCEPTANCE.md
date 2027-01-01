@@ -1,6 +1,6 @@
 # P07 release acceptance
 
-Reviewed on 30 December 2026 against [Functional Design](FUNCTIONAL_DESIGN.md). The checks below use disposable data. They establish local behaviour on Windows and JDK 25. The [deployment checks](IMPLEMENTATION_PLAN.md#p07-deployment-evidence) and the final pilot still need evidence from the installation.
+Reviewed on 1 January 2027 against [Functional Design](FUNCTIONAL_DESIGN.md). The checks below use disposable data. They establish local behaviour on Windows and JDK 25. The [deployment checks](IMPLEMENTATION_PLAN.md#p07-deployment-evidence) cover the local reference installation. The final pilot remains open.
 
 ## API and service
 
@@ -23,10 +23,10 @@ Reviewed on 30 December 2026 against [Functional Design](FUNCTIONAL_DESIGN.md). 
 | NFR006 · Concurrency | `cancellingOneOfTwoConcurrentEnginesKeepsTheOtherPublication`, `executionParametersAreIsolatedAndIdempotent`, `browserConcurrentEditorsAndViewerShortcuts`, `previewHistoryDoesNotBlockOnAnotherDesignReader` | A preview commits its own history while a concurrent reader holds the design open. Independent operations keep distinct parameters, cancellation state, results and revisions. Callers still coordinate access to a shared mutable table. |
 | NFR007 · Real boundaries | [P05 connector evidence](IMPLEMENTATION_PLAN.md#p05-connector-and-exchange-evidence), [engine qualification](ENGINE_QUALIFICATION.md), [API smoke suite](API_SMOKE_TESTS.md) | Real file formats, loopback HTTP, JDBC, PostgreSQL 18.6, SQLite and DuckDB run locally. The optional live database checks have separate evidence. See the dated suite results for skips. |
 
-The [stabilisation review](STABILISATION_REVIEW.md) records the regression tests, the packaged coverage correction and a [five-wave load run](SERVER_QUALIFICATION.md#30-december-stabilisation-run). The local monitor observed both the database outage and the subsequent expired lease. End-to-end delivery through the installation's alert service remains unverified.
+The [stabilisation review](STABILISATION_REVIEW.md) records the regression tests, the packaged coverage correction and a [five-wave load run](SERVER_QUALIFICATION.md#30-december-stabilisation-run). The local monitor observed both the database outage and the subsequent expired lease. The [reference installation](DEPLOYMENT_REHEARSAL.md) exercised Alertmanager delivery, retry after a 503 and resolution on recovery. Its five HTTPS waves met all seven limits and the fresh store recovered all 240 committed executions.
 
 ## Release boundaries
 
 - SQLite limits main database pages. Temporary structures and native allocations also use memory. DuckDB's engine allowance likewise does not cap the entire process. Repeat the [resource measurements](SERVER_QUALIFICATION.md) with representative workloads, deployment limits and sustained concurrency. The earlier engine timings predate the explicit SQLite temporary-storage setting.
-- Verify the actual identity provider's group mapping, signing-key policy, log collection and proxy routing on the target network. Recheck alert delivery and rehearse the documented transfer against a restored installation backup.
+- Before deploying elsewhere, verify the identity provider's group mapping, signing-key policy, log collection and proxy routing on the target network. Recheck alert delivery and rehearse the documented transfer against a restored installation backup.
 - Complete the independent TR004 walkthrough. Keep first-time learner observations for TR009 and UX01 in the final pilot.
