@@ -42,14 +42,68 @@ abstract class CsvLoad extends PackagedNodes {
         return text.toString();
     }
 
-    double preview(RunResourceApi runs, UUID ws, Plan plan) throws Exception {
+    record PreviewTiming(UUID id, String engine, double millis) {}
+
+    private static final class PreviewTimes {
+        final List<Double> roundTrips = new ArrayList<>(), recorded = new ArrayList<>(), remainder = new ArrayList<>();
+
+        void add(double millis, double duration) {
+            assertTrue(duration>=0 && duration<=millis,"Invalid preview duration");
+            roundTrips.add(millis);
+            recorded.add(duration);
+            remainder.add(millis-duration);
+        }
+
+        void report(String engine) {
+            System.out.printf(Locale.ROOT,"%s preview p95 ms %.2f recorded p95 ms %.2f remainder p95 ms %.2f%n",
+                    engine,p95(roundTrips),p95(recorded),p95(remainder));
+        }
+    }
+
+    // Join by the IDs returned over HTTP after the wave drains. Setup and warm-up rows
+    // must never count towards the measured workload.
+    double previewP95(List<PreviewTiming> timings) throws Exception {
+        var pending = new HashMap<UUID,PreviewTiming>();
+        var times = new ArrayList<Double>();
+        for (var timing : timings) {
+            assertNotNull(timing.id());
+            assertNull(pending.put(timing.id(),timing),"Duplicate preview ID");
+            times.add(timing.millis());
+        }
+        var engines = new TreeMap<String,PreviewTimes>();
+        try (var db = database.createConnection("");
+             var statement = db.prepareStatement("""
+                     select id, engine, status, extract(epoch from ended_at-started_at)*1000 as duration_ms
+                     from run_record where org=? and ns=? and mode='PREVIEW' and id=any(?)
+                     """)) {
+            statement.setObject(1,org);
+            statement.setObject(2,ns);
+            statement.setObject(3,pending.keySet().toArray(UUID[]::new));
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    var timing = pending.remove(rows.getObject("id",UUID.class));
+                    assertNotNull(timing);
+                    assertTrue(timing.engine().equalsIgnoreCase(rows.getString("engine")));
+                    assertEquals("COMPLETED",rows.getString("status"));
+                    double duration = rows.getDouble("duration_ms");
+                    assertFalse(rows.wasNull());
+                    engines.computeIfAbsent(timing.engine(),key -> new PreviewTimes()).add(timing.millis(),duration);
+                }
+            }
+        }
+        assertTrue(pending.isEmpty(),() -> "Missing preview history for "+pending.size()+" responses");
+        engines.forEach((engine,values) -> values.report(engine));
+        return p95(times);
+    }
+
+    PreviewTiming preview(RunResourceApi runs, UUID ws, Plan plan) throws Exception {
         var input = new PreviewInput().subject(plan.draft.getSubject()).revision(plan.draft.getRevision())
                 .sample(SAMPLE).limit(100).resultLimit(100);
         long start = System.nanoTime();
-        var sample = runs.previewCsv(ws,ns,org,input).getSample();
+        var response = runs.previewCsv(ws,ns,org,input);
         double millis = (System.nanoTime()-start)/1e6;
-        assertEquals(SAMPLE,sample.getCsv());
-        return millis;
+        assertEquals(SAMPLE,response.getSample().getCsv());
+        return new PreviewTiming(response.getId(),plan.engine(),millis);
     }
 
     void assertProfile(Map<String,Double> result) throws Exception {
